@@ -9,24 +9,28 @@ const SHA = "bb0f7767121baea962322d232a3181195fe49d43";
 const FILES = ["src/main.js", "src/preload-settings.js", "src/settings-renderer.js", "src/settings.html"];
 const project = path.resolve(__dirname, "../..");
 const read = file => fs.readFileSync(file, "utf8");
-const probe = file => read(path.join(__dirname, "probes", file));
+const hostFiles = ["host/runtime.js", "sdk/lifecycle.js", "plugins/android/manifest.json", "plugins/android/index.js"];
 
-function transform(sources, sha = SHA) {
+function transform(sources, sha = SHA, host = false) {
+  const entry = file => read(path.join(__dirname, host ? "../host" : "probes", file));
   const output = {};
   const handlers = [anchors.main, anchors.preload, anchors.renderer, anchors.html];
   FILES.forEach((file, i) => {
     try {
-      output[file] = handlers[i](sources[file], i === 1 ? probe("preload.js") : undefined);
+      output[file] = handlers[i](sources[file], i === 1 ? entry("preload.js") : host);
     } catch (error) {
       throw new Error(sha + " " + file + ": " + error.message, { cause: error });
     }
   });
-  output["src/companion/main.js"] = probe("main.js");
-  output["src/companion/renderer.js"] = probe("renderer.js");
+  output["src/companion/main.js"] = entry("main.js");
+  output["src/companion/renderer.js"] = entry("renderer.js");
+  if (host) {
+    for (const file of hostFiles) output["src/companion/" + file] = read(path.join(__dirname, "..", file));
+  }
   return output;
 }
 
-function build() {
+function build({ host = false } = {}) {
   const base = path.join(__dirname, ".work");
   fs.mkdirSync(base, { recursive: true });
   const run = fs.mkdtempSync(path.join(base, "build-"));
@@ -37,13 +41,14 @@ function build() {
     { cwd: project });
   execFileSync("tar", ["-xf", archive, "-C", original]);
   fs.unlinkSync(archive);
-  const output = transform(Object.fromEntries(FILES.map(file => [file, read(path.join(original, file))])));
+  const output = transform(Object.fromEntries(FILES.map(file => [file, read(path.join(original, file))])), SHA, host);
   const added = Object.keys(output).filter(file => !FILES.includes(file));
   const temp = path.join(run, "pending");
   const root = path.join(run, "enhanced");
   fs.cpSync(original, temp, { recursive: true });
   fs.mkdirSync(path.join(temp, "src", "companion"));
   for (const [file, data] of Object.entries(output)) {
+    fs.mkdirSync(path.dirname(path.join(temp, file)), { recursive: true });
     fs.writeFileSync(path.join(temp, file), data, { flag: added.includes(file) ? "wx" : "w" });
   }
   fs.renameSync(temp, root);
@@ -51,4 +56,4 @@ function build() {
 }
 
 module.exports = { SHA, FILES, transform, build };
-if (require.main === module) console.log(JSON.stringify(build(), null, 2));
+if (require.main === module) console.log(JSON.stringify(build({ host: process.argv.includes("--host") }), null, 2));

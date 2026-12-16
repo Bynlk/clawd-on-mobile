@@ -70,7 +70,7 @@ function insert(source, edits) {
   return source;
 }
 
-function main(source) {
+function main(source, host) {
   const tree = parse(source);
   check(!find(tree, "CallExpression", n => call(n, "require", 1)
     && ["./companion/main", "./companion/main.js"].includes(n.arguments[0].value)).length,
@@ -121,20 +121,34 @@ function main(source) {
   check(exit.body.some(s => name(s.expression?.left) === "isQuitting" && s.expression.right.value === true),
     "quit state changed");
 
+  if (host) {
+    one(tree.body.filter(n => n.type === "FunctionDeclaration" && name(n.id) === "getSettingsWindow"
+      && !n.params.length && call(n.body.body[0]?.argument, "settingsWindowRuntime.getWindow", 0)), "settings window");
+    const binding = one(tree.body.flatMap(n => n.declarations || []).filter(d =>
+      call(d.init, "require", 1) && d.init.arguments[0].value === "electron"
+      && d.id.properties?.some(p => name(p.key) === "ipcMain" && name(p.value) === "ipcMain")), "ipcMain");
+    check(binding.start < gate.start, "ipcMain order");
+  }
+  const load = host ? [
+    "let __clawdHost;",
+    'try { __clawdHost = require("./companion/main"); }',
+    'catch { console.warn("Companion plugin host could not load"); }',
+    "",
+  ].join("\n") : 'const __clawdHost = require("./companion/main");\n';
   return insert(source, [
-    [permissionStatement.start, 'const __clawdHost = require("./companion/main");\n'],
-    [ready.start + 1, "\n    __clawdHost.start(() => _state.buildSessionSnapshot());"],
-    [exit.start + 1, "\n    __clawdHost.stop();"],
-    [snapshot.start + 1, "\n    __clawdHost.snapshot(snapshot);"],
+    [permissionStatement.start, load],
+    [ready.start + 1, host ? "\n    if (__clawdHost) __clawdHost.start({ ipcMain, getSettingsWindow });" : "\n    __clawdHost.start(() => _state.buildSessionSnapshot());"],
+    [exit.start + 1, host ? "\n    __clawdHost?.stop();" : "\n    __clawdHost.stop();"],
+    ...(host ? [] : [[snapshot.start + 1, "\n    __clawdHost.snapshot(snapshot);"],
     [visual.start + 1, "\n    __clawdHost.visual(visual);"],
-    [result.start, "("], [result.end, ").concat(__clawdHost.clients())"],
+    [result.start, "("], [result.end, ").concat(__clawdHost.clients())"]]),
   ]);
 }
 
 function preload(source, bundle) {
   const tree = parse(source);
   check(!find(tree, "CallExpression", n => call(n, "contextBridge.exposeInMainWorld", 2)
-    && n.arguments[0].value === "companionProbe").length, "companionProbe already installed");
+    && ["companionProbe", "companionPlugins"].includes(n.arguments[0].value)).length, "companionProbe already installed");
   const bindings = one(tree.body.flatMap(s => s.declarations || []).filter(d =>
     call(d.init, "require", 1) && d.init.arguments[0].value === "electron"), "electron bindings");
   for (const id of ["contextBridge", "ipcRenderer"]) {
@@ -148,10 +162,10 @@ function preload(source, bundle) {
   return insert(source, [[source.length, "\n;" + bundle]]);
 }
 
-function renderer(source) {
+function renderer(source, host) {
   const tree = parse(source);
   check(!find(tree, "MemberExpression", n => name(n) === "globalThis.CompanionProbe"
-    || name(n) === "window.CompanionProbe").length, "renderer host already installed");
+    || name(n) === "window.CompanionProbe" || name(n) === "globalThis.CompanionSettings").length, "renderer host already installed");
   const core = declaration(tree, "core");
   const tabs = declaration(tree, "SIDEBAR_TABS");
   const render = statementCall(tree, "core.ops.installRenderHooks", 1);
@@ -160,7 +174,7 @@ function renderer(source) {
   check(name(core) === "globalThis.ClawdSettingsCore" && tabs.type === "ArrayExpression"
     && name(about.arguments[0]) === "core" && core.start < tabs.start && tabs.start < render.start
     && render.start < about.start && about.start < bootstrap.start, "settings renderer order changed");
-  return insert(source, [[about.end, ";\nglobalThis.CompanionProbe.init(core)"]]);
+  return insert(source, [[about.end, host ? ';\ntry { globalThis.CompanionSettings.init(core, SIDEBAR_TABS); } catch { console.warn("Companion settings unavailable"); }' : ";\nglobalThis.CompanionProbe.init(core)"]]);
 }
 
 function html(source) {

@@ -1,0 +1,10 @@
+{
+  "id": "android",
+  "version": "0.1.0",
+  "api": 1,
+  "entry": "index.js",
+  "platforms": ["win32", "darwin", "linux"],
+  "permissions": [],
+  "source": "builtin",
+  "integrity": "sha256-lf:8686ee515a06a7658d4e4baf1d863046bd4688b28df62e3a614023413f94e7a9"
+}

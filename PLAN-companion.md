@@ -1,6 +1,6 @@
 # Clawd 伴侣项目规格书
 
-文档版本 0.3 · 2026-12-16 · P0 构建验证通过 · 暂用名 Clawd Mobile
+文档版本 0.4 · 2026-12-16 · 桌面插件框架已验证 · 暂用名 Clawd Mobile
 
 **构建时可以接入插件宿主，上游源码保持原样。** 用户已授权通过后搭建框架。真实会话定向收发仍待独立验证，当前不启动真实终端、不安装集成、不发布。
 
@@ -50,11 +50,15 @@
 
 **复跑。** 在仓库根目录获取完整历史 `git fetch https://github.com/rullerzhou-afk/clawd-on-desk.git main`，执行 `npm ci --prefix companion/build --ignore-scripts`、`node --test companion/tests/build.test.js`、`node companion/build`。对输出的 original 和 root 目录分别执行 `npm ci --prefix <目录> --ignore-scripts --replace-registry-host=always` 和 `node companion/tests/regression.js <目录>`。需要 Git、tar 和 Node 24。每次生成独立目录，失败时不产出该次 enhanced。回退可直接使用 original。禁止用探针副本发布。
 
-**下一步框架范围。** companion/host、sdk、plugins/android 和 tests 只接入可信内置插件，以独立进程验证默认关闭、异常停用、回收和受限设置桥。动态管理页与 Android 侧栏须可反复启停、禁用时安全返回。companion/android 单独验证原生离线界面，不接入旧数据、真实配对或通信。风险为上游结构漂移、子进程失联、设置重复注册及 SDK 缺失。分别以拒绝构建、限时回收、交互测试、独立编译验证。
+**框架范围。** companion/host、sdk、plugins/android 和 tests 只接入可信内置插件，以独立进程验证默认关闭、异常停用、回收和受限设置桥。动态管理页与 Android 侧栏须可反复启停、禁用时安全返回。companion/android 单独验证原生离线界面，不接入旧数据、真实配对或通信。风险为上游结构漂移、子进程失联、设置重复注册及 SDK 缺失。分别以拒绝构建、限时回收、交互测试、独立编译验证。
 
 **上游同步目标。** 由 GitHub Actions 定期检查上游，按新 SHA 创建临时同步分支，向 develop 提交 PR，列出 Agent、协议、主题、接入点和测试变化。支持试合并与回退到上一已验证版本。同步 PR 须评审，不自动发布。当前尚未启用工作流或定时任务。
 
 ## 03　插件宿主与扩展契约
+
+**P1 内置框架检查完成度 100%，尚未完成整个插件平台。** 执行 `node companion/build --host` 生成框架副本，未带参数时仍生成 P0 探针。框架只接入启动、退出和设置界面，不接收会话正文、动画或审批。companion/host 校验设置窗口、主框架、文件 URL 和指令参数。companion/sdk 仅定义就绪与心跳。companion/plugins/android 只允许固定内置入口，版本 0.1.0，API 1，默认关闭，启用限本次运行。清单摘要用于发现打包错误，未建立第三方信任链。
+
+**验证与限制。** `node --test "companion/tests/*.test.js"` 共 32 项通过，含 P0 的 18 项。独立 Node 进程通过握手、超时、故障、重启和回收检查，Electron utilityProcess 接口以模拟环境验证。设置页支持五种上游语言，管理入口常驻，运行时添加 Android 页面。完整生成页在 jsdom 中模拟桥接连续启停三轮，无重复入口，停用后焦点回到管理页。宿主副本通过同组 874 项回归。尚未在原生 Electron 窗口验证，未提供第三方插件安装、持久启用、权限授予、配对或通信。
 
 宿主负责通用能力，Android 伴侣负责配对、通信、设备和手机专属流程。适配层隔离上游变化。会话与终端能力按需加载，未来可供其他插件复用。
 
@@ -188,7 +192,7 @@ Kotlin + Jetpack Compose，独立 APK，手机与平板自适应。首版以现�
 |---|---|---|
 | D0 · 文档基线 | 根目录规格、日志、手册、Agent 入口 | 需求已归档，离线 HTML 可读，日志一致。已获框架实施授权 |
 | P0 · 构建已验证，收发待验证 | companion/build、tests | 锁定上游，干净构建和历史样本接入；验证双同名会话、真实回复、不关闭终端和未知投递结果 |
-| P1 · 未开始 | host、sdk、plugins/android | 内置插件默认关，启停与崩溃隔离；管理和侧栏可用；禁用后原 PWA、主题、审批正常 |
+| P1 · 内置框架已验证，桌面实机待测 | host、sdk、plugins/android | 内置插件默认关，启停与崩溃隔离；管理和侧栏可用；禁用后原 PWA、主题、审批正常 |
 | P2 · 未开始 | protocol、android、plugins/android | 两台电脑配对与断线重连，四级导航，工作台、加密历史、两种 P0 Agent 家族按能力收发 |
 | P3 · 未开始 | 会话、审批、终端、桌宠 | 不重复审批，托管终端可撤权，支持主题回退与多机桌宠。逐环境列出实际能力 |
 | P4 · 未开始 | relay、部署向导、通知 | 异网与 LAN 切换，邀请隔离，证书续期与回滚，离线不存消息，可选 FCM 验证 |

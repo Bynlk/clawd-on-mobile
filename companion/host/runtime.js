@@ -1,0 +1,123 @@
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { createHash } = require("node:crypto");
+const { READY, PING, PONG } = require("../sdk/lifecycle");
+
+const directory = path.join(__dirname, "../plugins/android");
+const entry = path.join(directory, "index.js");
+const version = "0.1.0";
+
+// This is a fixed, bundled plugin. The manifest cannot select a file to run.
+// Its checksum detects packaging errors, not untrusted plugin publishers.
+function validPlugin() {
+  const manifest = JSON.parse(fs.readFileSync(path.join(directory, "manifest.json"), "utf8"));
+  const code = fs.readFileSync(entry, "utf8").replace(/\r\n/g, "\n");
+  const digest = createHash("sha256").update(code).digest("hex");
+  return manifest.id === "android" && manifest.version === version && manifest.api === 1
+    && manifest.source === "builtin" && manifest.entry === "index.js"
+    && Array.isArray(manifest.platforms) && manifest.platforms.includes(process.platform)
+    && Array.isArray(manifest.permissions) && manifest.permissions.length === 0
+    && manifest.integrity === "sha256-lf:" + digest;
+}
+
+function launch(file, args, options) {
+  return require("electron").utilityProcess.fork(file, args, options);
+}
+
+function createRuntime({ onChange = () => {}, fork = launch, startMs = 8_000, heartbeatMs = 10_000 } = {}) {
+  let stopped = false;
+  let current = null;
+  let state = Object.freeze({ enabled: false, status: "disabled", error: null, version });
+
+  function publish(status, error = null) {
+    if (state.status === status && state.error === error) return state;
+    const enabled = status === "starting" || status === "running";
+    state = Object.freeze({ enabled, status, error, version });
+    try { onChange(state); } catch { /* A closed settings window cannot own process lifetime. */ }
+    return state;
+  }
+
+  function retire(run, error, exited = false) {
+    if (run !== current) return state;
+    current = null;
+    clearTimeout(run.timer);
+    if (!exited && run.child) {
+      // An immediate toggle can arrive before Electron reports a PID.
+      const child = run.child;
+      const kill = () => {
+        try { return child.kill(); } catch { return false; }
+      };
+      if (!child.pid) child.once("spawn", kill);
+      if (!kill() && child.pid) {
+        // Retry the same handle, never a potentially recycled OS process ID.
+        const retry = setTimeout(kill, 500);
+        retry.unref();
+        child.once("exit", () => clearTimeout(retry));
+      }
+    }
+    return error ? publish("error", error) : publish("disabled");
+  }
+
+  function schedulePing(run) {
+    run.timer = setTimeout(() => {
+      if (run !== current) return;
+      run.expect = PONG;
+      run.timer = setTimeout(() => retire(run, "HEARTBEAT_TIMEOUT"), heartbeatMs);
+      try {
+        if (run.child.postMessage) run.child.postMessage(PING);
+        else run.child.send(PING);
+      } catch {
+        retire(run, "PROCESS_EXIT");
+      }
+    }, heartbeatMs);
+  }
+
+  function setEnabled(enabled) {
+    if (typeof enabled !== "boolean") throw new TypeError("Expected a boolean");
+    if (stopped) return state;
+    if (!enabled) return current ? retire(current) : publish("disabled");
+    if (current) return state;
+
+    try {
+      if (!validPlugin()) return publish("error", "INVALID_PLUGIN");
+    } catch {
+      return publish("error", "INVALID_PLUGIN");
+    }
+
+    const run = { child: null, expect: READY, timer: null };
+    current = run;
+    publish("starting");
+    if (run !== current) return state;
+    try {
+      // Avoid forwarding parent API keys, proxy settings or Node launch flags.
+      const env = process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {};
+      const child = fork(entry, [], { env, stdio: "ignore", execArgv: [], serviceName: "Android Companion" });
+      run.child = child;
+      run.timer = setTimeout(() => retire(run, "START_TIMEOUT"), startMs);
+      child.on("error", () => retire(run, "PROCESS_EXIT"));
+      child.once("exit", () => retire(run, "PROCESS_EXIT", true));
+      child.on("message", value => {
+        if (run !== current) return;
+        if (!run.expect || value !== run.expect) return retire(run, "PROTOCOL_ERROR");
+        clearTimeout(run.timer);
+        run.expect = null;
+        schedulePing(run);
+        publish("running");
+      });
+    } catch {
+      return retire(run, "START_FAILED");
+    }
+    return state;
+  }
+
+  function stop() {
+    stopped = true;
+    return current ? retire(current) : publish("disabled");
+  }
+
+  return Object.freeze({ snapshot: () => state, setEnabled, stop });
+}
+
+module.exports = { createRuntime };
