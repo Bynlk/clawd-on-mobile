@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Clawd Mobile</string>
+    <string name="workspace">工作台</string>
+    <string name="browse">浏览</string>
+    <string name="devices">设备</string>
+    <string name="offline">离线预览</string>
+    <string name="workspace_title">暂无最近会话</string>
+    <string name="workspace_body">配对电脑后，你可以在这里查看最近的对话和需要你处理的请求。</string>
+    <string name="browse_title">暂无可浏览的项目</string>
+    <string name="browse_body">配对后，先选择电脑，再按智能体、项目逐级查找会话。</string>
+    <string name="devices_title">尚未配对电脑</string>
+    <string name="devices_body">此预览版暂不支持配对，不会连接电脑或读取会话。</string>
+    <string name="view_devices">查看设备</string>
+</resources>

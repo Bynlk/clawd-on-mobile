@@ -1,0 +1,30 @@
+pluginManagement {
+    repositories {
+        if (providers.gradleProperty('useGoogleMirror').orNull == 'true') {
+            maven {
+                url = uri('https://maven.aliyun.com/repository/google')
+                content { includeGroupByRegex('com[.]android([.].*)?|androidx[.].*|com[.]google[.]testing[.].*') }
+            }
+        } else {
+            google()
+        }
+        mavenCentral()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        if (providers.gradleProperty('useGoogleMirror').orNull == 'true') {
+            maven {
+                url = uri('https://maven.aliyun.com/repository/google')
+                content { includeGroupByRegex('com[.]android([.].*)?|androidx[.].*|com[.]google[.]testing[.].*') }
+            }
+        } else {
+            google()
+        }
+        mavenCentral()
+    }
+}
+rootProject.name = 'ClawdCompanion'
+include ':app'

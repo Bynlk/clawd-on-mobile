@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Clawd Mobile</string>
+    <string name="workspace">Workspace</string>
+    <string name="browse">Browse</string>
+    <string name="devices">Devices</string>
+    <string name="offline">Offline preview</string>
+    <string name="workspace_title">No recent sessions</string>
+    <string name="workspace_body">Recent conversations and requests that need your attention will appear here after pairing.</string>
+    <string name="browse_title">No projects to browse</string>
+    <string name="browse_body">After pairing, choose a computer, then an agent and a project to find its sessions.</string>
+    <string name="devices_title">No computer paired</string>
+    <string name="devices_body">Pairing is unavailable in this preview. The app does not connect to your computer or read your sessions.</string>
+    <string name="view_devices">View devices</string>
+</resources>
