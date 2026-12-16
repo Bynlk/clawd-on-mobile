@@ -5,12 +5,15 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.5</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-16　·　第 05 次更新 · 桌面与 Android 离线框架已构建　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.6</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-16　·　第 06 次更新 · Electron 隔离加载通过　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l06">2026-12-16 · 06 · 真实 Electron 设置窗口通过隔离验证</h3>
+<p><strong>结果。</strong> Windows 上的 Electron 41.10.4 加载生成的设置页、沙箱预加载和独立插件进程。连续两轮启停通过。模拟插件进程崩溃后，设置页返回管理入口，支持手动重试。退出检查确认插件进程已回收。</p>
+<p><strong>范围。</strong> 使用独立目录和模拟的原版设置数据。未启动原桌宠，未接触真实会话，完整应用与安装包仍待验证。下一步验证本机双端模拟通信。</p>
 <h3 id="l05">2026-12-16 · 05 · Android 离线预览可独立构建</h3>
 <p><strong>可见变化。</strong> 工作台和浏览页可以进入设备页查看未配对说明。手机用底栏，空间充足时使用侧栏。提供中英文和深浅色。预览包不读取旧版数据，不连接电脑。</p>
 <p><strong>验证结果。</strong> 已生成调试 APK，锁定依赖后离线重建通过。四项导航单测覆盖默认入口、快捷返回、标签切换和失效状态恢复。v1/v2 签名校验通过，未申请网络、相机或通知权限。</p>
@@ -88,7 +91,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.5 · 2026-12-16 · 桌面与 Android 离线框架已构建 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.6 · 2026-12-16 · Electron 隔离加载通过 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。真实会话定向收发仍待独立验证，当前不启动真实终端、不安装集成、不发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -183,7 +186,8 @@
 <p><strong>上游同步目标。</strong> 由 GitHub Actions 定期检查上游，按新 SHA 创建临时同步分支，向 develop 提交 PR，列出 Agent、协议、主题、接入点和测试变化。支持试合并与回退到上一已验证版本。同步 PR 须评审，不自动发布。当前尚未启用工作流或定时任务。</p>
 <h2 id="s03">03　插件宿主与扩展契约</h2>
 <p><strong>P1 内置框架检查完成度 100%，尚未完成整个插件平台。</strong> 执行 <code>node companion/build --host</code> 生成框架副本，未带参数时仍生成 P0 探针。框架只接入启动、退出和设置界面，不接收会话正文、动画或审批。companion/host 校验设置窗口、主框架、文件 URL 和指令参数。companion/sdk 仅定义就绪与心跳。companion/plugins/android 只允许固定内置入口，版本 0.1.0，API 1，默认关闭，启用限本次运行。清单摘要用于发现打包错误，未建立第三方信任链。</p>
-<p><strong>验证与限制。</strong> <code>node --test &quot;companion/tests/*.test.js&quot;</code> 共 32 项通过，含 P0 的 18 项。独立 Node 进程通过握手、超时、故障、重启和回收检查，Electron utilityProcess 接口以模拟环境验证。设置页支持五种上游语言，管理入口常驻，运行时添加 Android 页面。完整生成页在 jsdom 和无头 Chrome 中分别模拟桥接连续启停三轮，无重复入口，停用后焦点回到管理页。宿主副本通过同组 874 项回归。尚未在原生 Electron 窗口验证，未提供第三方插件安装、持久启用、权限授予、配对或通信。</p>
+<p><strong>验证与限制。</strong> <code>node --test &quot;companion/tests/*.test.js&quot;</code> 共 32 项通过，含 P0 的 18 项。独立 Node 进程通过握手、超时、故障、重启和回收检查，早期自动化测试模拟 Electron utilityProcess 接口。设置页支持五种上游语言，管理入口常驻，运行时添加 Android 页面。完整生成页在 jsdom 和无头 Chrome 中分别模拟桥接连续启停三轮，无重复入口，停用后焦点回到管理页。宿主副本通过同组 874 项回归。未提供第三方插件安装、持久启用、权限授予、配对或通信。</p>
+<p><strong>Electron 隔离验证完成度 100%。</strong> Windows 上使用锁定的 Electron 41.10.4，独立用户目录、隐藏窗口、沙箱预加载和真实 utilityProcess。设置窗口完成两轮启停，测试插件进程异常退出后自动返回管理页，手动重试成功，连续停止两次后该进程数量归零。运行上游原版目录的 <code>npm rebuild electron</code>，再从仓库根目录执行 <code>node companion/tests/electron-smoke.js &lt;原版目录&gt;</code>。仅加载生成的设置页和宿主，原版偏好及诊断接口使用测试数据。没有运行完整桌宠、安装钩子或测试分发包。</p>
 <p>宿主负责通用能力，Android 伴侣负责配对、通信、设备和手机专属流程。适配层隔离上游变化。会话与终端能力按需加载，未来可供其他插件复用。</p>
 <div class="scroll"><table>
 <thead>
@@ -325,6 +329,9 @@
 <li>用户在桌面绑定中继，手机再扫电脑配对码，同时获得中继地址和对端身份。无需在手机重复填写服务器。局域网优先，VPN 与中继按配置切换，路由切换不得改变已认证对端。</li>
 <li>升级前备份必要配置，支持健康检查失败回退、证书异常告警、卸载和可选清理。不要保存明文 SSH 凭据。默认只转发在线流量，手机重连向电脑补齐，电脑离线时只能查看本地缓存。</li>
 </ol>
+<h3>本机协议验证范围</h3>
+<p>在 companion/protocol、companion/tests 和 companion/android 的 protocol 包内验证纯内存模拟。Kotlin 通过 JVM 测试进程管道向 Node 发送逐行 JSON，双方共用固定样本。只允许虚拟电脑 pc-a、pc-b，项目均为 Atlas，模拟手机 phone-1。预设身份仅用于测试，不能作为配对凭据。禁止监听网络、加载真实会话或向应用界面提供虚拟记录。</p>
+<p>验收覆盖版本与能力协商、明确目标、错误代次和权限拒绝、重复操作、丢失回执后的查询、按游标补齐及一次模拟回复。主要风险是混淆两台电脑、旧结果覆盖新状态、丢失回执后重复执行。本轮不承诺重启后持久去重或真实通信安全。另在独立测试入口加载生成的设置页面与插件进程，隔离用户目录并禁止启动原桌宠。</p>
 <h3>协议草案，尚未冻结</h3>
 <div class="scroll"><table>
 <thead>
@@ -429,7 +436,7 @@
 <td data-field="完成条件">锁定上游，干净构建和历史样本接入；验证双同名会话、真实回复、不关闭终端和未知投递结果</td>
 </tr>
 <tr>
-<td data-field="编号与状态">P1 · 内置框架已验证，桌面实机待测</td>
+<td data-field="编号与状态">P1 · Electron 隔离验证通过，整机联调待测</td>
 <td data-field="交付与主要目录">host、sdk、plugins/android</td>
 <td data-field="完成条件">内置插件默认关，启停与崩溃隔离；管理和侧栏可用；禁用后原 PWA、主题、审批正常</td>
 </tr>
@@ -501,4 +508,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.5</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.6</footer></main></div></body></html>
