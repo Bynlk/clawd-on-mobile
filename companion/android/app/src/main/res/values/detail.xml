@@ -1,0 +1,23 @@
+<resources>
+    <string name="detail_back">Back to sessions</string>
+    <string name="detail_command">Requested action</string>
+    <string name="detail_warning">Deletion request. Check the computer, folder and action before approving.</string>
+    <string name="detail_pending">Review the command in this folder before choosing a response.</string>
+    <string name="detail_running">The example session is editing a file. No action is needed.</string>
+    <string name="detail_queued">One request is queued. Execution has not been confirmed.</string>
+    <string name="detail_unknown">No receipt arrived. Check the original request without sending it again.</string>
+    <string name="detail_unresolved">No new receipt found. The result is still unknown. Nothing was resent.</string>
+    <string name="detail_handled">Already approved on the example computer. No further decision is needed.</string>
+    <string name="detail_readonly">This session only supports viewing status. Input and approvals are unavailable.</string>
+    <string name="detail_offline">Last sync was 18 minutes ago. Only the last known status is available.</string>
+    <string name="detail_approved">Approval recorded for this demo.</string>
+    <string name="detail_denied">Denial recorded for this demo.</string>
+    <string name="detail_simulated">Local demo only. Nothing runs on a computer.</string>
+    <string name="detail_check">Check status</string>
+    <string name="detail_approve">Approve</string>
+    <string name="detail_deny">Deny</string>
+    <string name="detail_cancel">Cancel</string>
+    <string name="detail_confirm_approve">Confirm approval</string>
+    <string name="detail_confirm_deny">Confirm denial</string>
+    <string name="detail_confirm_delete">Approve deletion in demo</string>
+</resources>

@@ -1,0 +1,26 @@
+<resources>
+    <string name="demo_enter">体验本地演示</string>
+    <string name="demo_hint">浏览 8 个虚构会话。退出演示后，所有操作记录都会清空。</string>
+    <string name="demo_banner">本地演示数据 · 未连接任何电脑</string>
+    <string name="demo_exit">退出演示</string>
+    <string name="demo_summary">%1$d 个会话 · %2$d 项待审批</string>
+    <string name="demo_grouped">按电脑</string>
+    <string name="demo_aggregate">按状态</string>
+    <string name="demo_search">搜索会话</string>
+    <string name="demo_close_search">关闭搜索</string>
+    <string name="demo_attention">待处理请求</string>
+    <string name="demo_remaining">其他会话</string>
+    <string name="demo_no_matches">没有找到匹配的会话。</string>
+    <string name="demo_pick">选择一条会话</string>
+    <string name="demo_pick_hint">处理请求前，请核对电脑、运行环境和完整路径。</string>
+    <string name="demo_pending">待审批</string>
+    <string name="demo_running">运行中</string>
+    <string name="demo_queued">已排队</string>
+    <string name="demo_unknown">结果未知</string>
+    <string name="demo_handled">桌面已处理</string>
+    <string name="demo_read_only">只读</string>
+    <string name="demo_offline">已断线</string>
+    <string name="demo_approved">模拟已批准</string>
+    <string name="demo_denied">模拟已拒绝</string>
+    <string name="demo_risk">有删除风险</string>
+</resources>

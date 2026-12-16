@@ -1,0 +1,26 @@
+<resources>
+    <string name="demo_enter">Try the local demo</string>
+    <string name="demo_hint">Explore eight fictional sessions. Changes disappear when you exit.</string>
+    <string name="demo_banner">Local demo · No computer connected</string>
+    <string name="demo_exit">Exit demo</string>
+    <string name="demo_summary">%1$d sessions · %2$d pending</string>
+    <string name="demo_grouped">By computer</string>
+    <string name="demo_aggregate">By status</string>
+    <string name="demo_search">Search sessions</string>
+    <string name="demo_close_search">Close search</string>
+    <string name="demo_attention">Review requests</string>
+    <string name="demo_remaining">Other sessions</string>
+    <string name="demo_no_matches">No sessions match your search.</string>
+    <string name="demo_pick">Select a session</string>
+    <string name="demo_pick_hint">Check the computer, environment and full path before reviewing a request.</string>
+    <string name="demo_pending">Pending review</string>
+    <string name="demo_running">Running</string>
+    <string name="demo_queued">Queued</string>
+    <string name="demo_unknown">Result unknown</string>
+    <string name="demo_handled">Handled on desktop</string>
+    <string name="demo_read_only">Read only</string>
+    <string name="demo_offline">Disconnected</string>
+    <string name="demo_approved">Approved in demo</string>
+    <string name="demo_denied">Denied in demo</string>
+    <string name="demo_risk">Destructive action</string>
+</resources>

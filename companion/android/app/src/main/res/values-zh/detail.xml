@@ -1,0 +1,23 @@
+<resources>
+    <string name="detail_back">返回会话列表</string>
+    <string name="detail_command">请求执行的操作</string>
+    <string name="detail_warning">涉及删除操作。批准前请核对电脑、目录和操作内容。</string>
+    <string name="detail_pending">请核对当前目录和命令，再选择是否批准。</string>
+    <string name="detail_running">示例会话正在编辑文件，无需操作。</string>
+    <string name="detail_queued">有 1 条请求排队中，尚未确认是否开始执行。</string>
+    <string name="detail_unknown">未收到电脑回执。可以核对原请求，请勿重复发送。</string>
+    <string name="detail_unresolved">核对后仍未找到回执，结果未知。没有重新发送。</string>
+    <string name="detail_handled">示例电脑上已批准此请求，无需重复处理。</string>
+    <string name="detail_readonly">此会话仅支持查看状态，无法输入或审批。</string>
+    <string name="detail_offline">上次同步在 18 分钟前。当前只能查看断线前的状态。</string>
+    <string name="detail_approved">本次演示已记录批准。</string>
+    <string name="detail_denied">本次演示已记录拒绝。</string>
+    <string name="detail_simulated">本地演示，未在电脑执行。</string>
+    <string name="detail_check">核对最新状态</string>
+    <string name="detail_approve">批准</string>
+    <string name="detail_deny">拒绝</string>
+    <string name="detail_cancel">取消</string>
+    <string name="detail_confirm_approve">确认批准</string>
+    <string name="detail_confirm_deny">确认拒绝</string>
+    <string name="detail_confirm_delete">模拟批准删除</string>
+</resources>

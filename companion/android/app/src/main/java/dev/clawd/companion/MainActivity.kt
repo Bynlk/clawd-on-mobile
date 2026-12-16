@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -49,6 +50,7 @@ private val Light = lightColorScheme(
     surface = Color.White,
     surfaceContainer = Color.White,
     onSurfaceVariant = Color(0xFF575861),
+    outlineVariant = Color(0xFFE2E5EC),
 )
 
 private val Dark = darkColorScheme(
@@ -60,6 +62,7 @@ private val Dark = darkColorScheme(
     surface = Color(0xFF1A1D26),
     surfaceContainer = Color(0xFF1A1D26),
     onSurfaceVariant = Color(0xFFC6C7D3),
+    outlineVariant = Color(0xFF272C3A),
 )
 
 private val NavigationSaver = listSaver<Navigation, String>(
@@ -82,6 +85,12 @@ private val Page.content: PageContent
 @Composable
 private fun CompanionApp() {
     var route by rememberSaveable(stateSaver = NavigationSaver) { mutableStateOf(Navigation()) }
+    // The demo owns its own in-memory state. Never restore it on launch.
+    var inDemo by remember { mutableStateOf(false) }
+    if (inDemo) {
+        DemoScreen(onExit = { inDemo = false })
+        return
+    }
     BackHandler(enabled = route.page != Page.Workspace) {
         route.back()?.let { route = it }
     }
@@ -118,7 +127,11 @@ private fun CompanionApp() {
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
                     key(route.page) {
-                        EmptyPage(route.page) { route = route.openDevices() }
+                        EmptyPage(
+                            page = route.page,
+                            viewDevices = { route = route.openDevices() },
+                            startDemo = { inDemo = true },
+                        )
                     }
                 }
             }
@@ -127,19 +140,26 @@ private fun CompanionApp() {
 }
 
 @Composable
-private fun EmptyPage(page: Page, viewDevices: () -> Unit) {
+private fun EmptyPage(page: Page, viewDevices: () -> Unit, startDemo: () -> Unit) {
     val content = page.content
     Column(
         Modifier.widthIn(max = 640.dp).fillMaxWidth()
             .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 32.dp),
     ) {
-        Text(stringResource(R.string.offline), style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PixelMark()
+            Text(stringResource(R.string.offline), style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Spacer(Modifier.height(8.dp))
         Text(stringResource(content.label), Modifier.semantics { heading() },
             style = MaterialTheme.typography.headlineLarge)
         Spacer(Modifier.height(24.dp))
-        Surface(shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             Column(Modifier.padding(24.dp)) {
                 Icon(content.icon, contentDescription = null, Modifier.size(32.dp),
                     tint = Color(0xFFD97757))
@@ -149,7 +169,18 @@ private fun EmptyPage(page: Page, viewDevices: () -> Unit) {
                 Text(stringResource(content.body), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (page != Page.Devices) {
                     Spacer(Modifier.height(20.dp))
-                    Button(onClick = viewDevices) { Text(stringResource(R.string.view_devices)) }
+                    Button(onClick = viewDevices, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.view_devices))
+                    }
+                }
+                if (page == Page.Workspace) {
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(onClick = startDemo, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.demo_enter))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.demo_hint), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

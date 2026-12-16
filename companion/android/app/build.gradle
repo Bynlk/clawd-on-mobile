@@ -39,3 +39,19 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'com.google.code.gson:gson:2.10.1'
 }
+
+// Optional JVM rendering tests use separate dependencies and build outputs.
+if (providers.gradleProperty('uiSmoke').orNull == 'true') {
+    layout.buildDirectory.set(file('build/ui-smoke'))
+    dependencyLocking.lockFile.set(file('ui-smoke.lockfile'))
+    android.testOptions.unitTests.includeAndroidResources = true
+    android.sourceSets.test.java.srcDir('src/uiSmoke/java')
+    dependencies {
+        testImplementation 'org.robolectric:robolectric:4.14.1'
+        testImplementation 'androidx.compose.ui:ui-test-junit4:1.7.6'
+    }
+    tasks.withType(Test).configureEach {
+        maxHeapSize = '1600m'
+        systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+    }
+}
