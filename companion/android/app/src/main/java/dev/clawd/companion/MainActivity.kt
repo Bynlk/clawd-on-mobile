@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,12 +32,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
+    private val preview by viewModels<DemoViewModel>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light) {
-                CompanionApp()
+                CompanionApp(preview)
             }
         }
     }
@@ -83,12 +87,14 @@ private val Page.content: PageContent
     }
 
 @Composable
-private fun CompanionApp() {
+private fun CompanionApp(preview: DemoViewModel) {
     var route by rememberSaveable(stateSaver = NavigationSaver) { mutableStateOf(Navigation()) }
-    // The demo owns its own in-memory state. Never restore it on launch.
-    var inDemo by remember { mutableStateOf(false) }
-    if (inDemo) {
-        DemoScreen(onExit = { inDemo = false })
+    val demo = preview.current
+    if (demo != null) {
+        // Demo inputs survive rotation in the ViewModel only, never in a saved instance bundle.
+        CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+            DemoScreen(demo, onExit = { preview.exit(demo) })
+        }
         return
     }
     BackHandler(enabled = route.page != Page.Workspace) {
@@ -130,7 +136,7 @@ private fun CompanionApp() {
                         EmptyPage(
                             page = route.page,
                             viewDevices = { route = route.openDevices() },
-                            startDemo = { inDemo = true },
+                            startDemo = preview::enter,
                         )
                     }
                 }

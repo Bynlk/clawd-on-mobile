@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 private val DetailShape = RoundedCornerShape(6.dp)
 
 @Composable
-internal fun DemoDetail(state: DemoState, onStateChange: (DemoState) -> Unit, showBack: Boolean) {
+internal fun DemoDetail(demo: DemoRun, state: DemoState, onStateChange: (DemoState) -> Unit, showBack: Boolean) {
     val session = state.selected ?: return
     val target = session.target
     val checked = state.checked(target)
@@ -80,6 +80,9 @@ internal fun DemoDetail(state: DemoState, onStateChange: (DemoState) -> Unit, sh
                     Text(stringResource(R.string.detail_simulated),
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     if (pending && session.command != null) {
+                        if (session.chatCapable) {
+                            Text(stringResource(R.string.chat_pending), color = colors.primary)
+                        }
                         DecisionButtons(warning) { choice = it }
                     } else if (session.status == DemoStatus.Unknown && !checked) {
                         Button(
@@ -89,6 +92,7 @@ internal fun DemoDetail(state: DemoState, onStateChange: (DemoState) -> Unit, sh
                     }
                 }
             }
+            demo.snapshot(target)?.let { ChatPanel(demo, session, it) }
         }
     }
     choice?.let { approve ->

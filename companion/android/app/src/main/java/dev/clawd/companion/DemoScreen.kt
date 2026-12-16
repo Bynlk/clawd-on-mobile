@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
@@ -88,12 +89,13 @@ internal fun PixelMark() {
 }
 
 @Composable
-internal fun DemoScreen(onExit: () -> Unit) {
-    var state by remember { mutableStateOf(DemoState.start()) }
-    var aggregate by remember { mutableStateOf(false) }
-    var searching by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var collapsed by remember { mutableStateOf(emptySet<String>()) }
+internal fun DemoScreen(demo: DemoRun, onExit: () -> Unit) {
+    var state by demo.state
+    var aggregate by demo.aggregate
+    var searching by demo.searching
+    var query by demo.query
+    var collapsed by demo.collapsed
+    var chatOnly by demo.chatOnly
     // Keep the list position while a phone displays only the detail pane.
     val scroll = remember { LazyListState() }
     fun closeSearch() {
@@ -105,6 +107,7 @@ internal fun DemoScreen(onExit: () -> Unit) {
         when {
             state.selected != null -> state = state.back()
             searching -> closeSearch()
+            chatOnly -> chatOnly = false
             else -> onExit()
         }
     }
@@ -119,7 +122,13 @@ internal fun DemoScreen(onExit: () -> Unit) {
                         val pane = if (wide) Modifier.width(listWidth) else Modifier.fillMaxWidth()
                         Column(pane.fillMaxHeight()) {
                             DemoToolbar(
-                                state, aggregate, searching, query,
+                                state, aggregate, searching, query, chatOnly,
+                                onChatFilter = {
+                                    state = state.back()
+                                    chatOnly = !chatOnly
+                                    collapsed = emptySet()
+                                    scroll.requestScrollToItem(0)
+                                },
                                 onToggleSearch = { if (searching) closeSearch() else searching = true },
                                 onQuery = {
                                     state = state.back()
@@ -128,7 +137,7 @@ internal fun DemoScreen(onExit: () -> Unit) {
                                 },
                                 onMode = { aggregate = it; scroll.requestScrollToItem(0) },
                             )
-                            SessionList(state, aggregate, query, scroll, collapsed,
+                            SessionList(demo, state, aggregate, query, scroll, collapsed,
                                 toggle = { id -> collapsed = if (id in collapsed) collapsed - id else collapsed + id },
                                 open = { state = state.open(it.target) })
                         }
@@ -144,7 +153,8 @@ internal fun DemoScreen(onExit: () -> Unit) {
                                     Text(stringResource(R.string.demo_pick_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             } else key(state.selected?.target) {
-                                DemoDetail(state, { state = it }, showBack = !wide)
+                                val opened = state
+                                DemoDetail(demo, opened, { if (state === opened) state = it }, showBack = !wide)
                             }
                         }
                     }
@@ -178,7 +188,8 @@ private fun DemoBanner(onExit: () -> Unit) {
 
 @Composable
 private fun DemoToolbar(
-    state: DemoState, aggregate: Boolean, searching: Boolean, query: String,
+    state: DemoState, aggregate: Boolean, searching: Boolean, query: String, chatOnly: Boolean,
+    onChatFilter: () -> Unit,
     onToggleSearch: () -> Unit, onQuery: (String) -> Unit, onMode: (Boolean) -> Unit,
 ) {
     Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -190,6 +201,9 @@ private fun DemoToolbar(
             Text(stringResource(R.string.demo_summary, state.sessions.size, state.pendingCount),
                 Modifier.weight(1f).padding(start = 8.dp).semantics { heading() },
                 fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            TextButton(onClick = onChatFilter, modifier = Modifier.testTag("chat-filter").heightIn(min = 48.dp)) {
+                Text(stringResource(if (chatOnly) R.string.chat_show_all else R.string.chat_filter))
+            }
         }
         IconButton(onClick = onToggleSearch, modifier = Modifier.size(48.dp)) {
             Icon(if (searching) Icons.Default.Close else Icons.Default.Search,
@@ -216,11 +230,12 @@ private fun DemoToolbar(
 
 @Composable
 private fun SessionList(
-    state: DemoState, aggregate: Boolean, query: String, scroll: LazyListState,
+    demo: DemoRun, state: DemoState, aggregate: Boolean, query: String, scroll: LazyListState,
     collapsed: Set<String>, toggle: (String) -> Unit, open: (DemoSession) -> Unit,
 ) {
     val filter = query.trim()
     val matching = state.aggregate.filter {
+        if (demo.chatOnly.value && !it.chatCapable) return@filter false
         listOf(it.title, it.path, it.identity(), it.command.orEmpty()).any { text -> text.contains(filter, true) }
     }
     val (pending, other) = matching.partition { it.status == DemoStatus.Pending }
@@ -239,7 +254,7 @@ private fun SessionList(
                     color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             }
             items(pending, key = { it.target.toString() }) { session ->
-                SessionRow(session, state.selected?.target == session.target) { open(session) }
+                SessionRow(demo, session, state.selected?.target == session.target) { open(session) }
             }
         }
         if (aggregate && other.isNotEmpty()) {
@@ -248,7 +263,7 @@ private fun SessionList(
                     fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             }
             items(other, key = { it.target.toString() }) { session ->
-                SessionRow(session, state.selected?.target == session.target) { open(session) }
+                SessionRow(demo, session, state.selected?.target == session.target) { open(session) }
             }
         } else for ((id, rows) in computers) {
             val closed = id in collapsed && filter.isEmpty()
@@ -264,19 +279,29 @@ private fun SessionList(
                 }
             }
             if (!closed) items(rows, key = { it.target.toString() }) { session ->
-                SessionRow(session, state.selected?.target == session.target) { open(session) }
+                SessionRow(demo, session, state.selected?.target == session.target) { open(session) }
             }
         }
     }
 }
 
 @Composable
-private fun SessionRow(session: DemoSession, active: Boolean, open: () -> Unit) {
+private fun SessionRow(demo: DemoRun, session: DemoSession, active: Boolean, open: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val pending = session.status == DemoStatus.Pending
     val risk = if (session.dangerous) stringResource(R.string.demo_risk) else null
+    val chat = demo.snapshot(session.target)
+    val hint = when {
+        !session.chatCapable -> null
+        pending -> stringResource(R.string.chat_pending)
+        chat?.enabled != true -> stringResource(R.string.chat_readonly)
+        chat.messages.lastOrNull()?.status == ChatStatus.Unknown -> stringResource(R.string.chat_unknown)
+        chat.messages.lastOrNull()?.status == ChatStatus.Queued -> stringResource(R.string.chat_queued)
+        chat.draft.isNotEmpty() -> stringResource(R.string.chat_draft)
+        else -> stringResource(R.string.chat_available)
+    }
     val spoken = listOfNotNull(session.status.label(), session.computer, session.environment, session.path,
-        session.agent, session.title, risk, session.command).joinToString(", ")
+        session.agent, session.title, risk, session.command, hint).joinToString(", ")
     Surface(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = open)
             .clearAndSetSemantics { contentDescription = spoken; selected = active },
@@ -295,6 +320,7 @@ private fun SessionRow(session: DemoSession, active: Boolean, open: () -> Unit) 
             }
             Text(session.identity(), fontSize = 12.sp, color = colors.onSurfaceVariant)
             Text(session.path, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = colors.onSurfaceVariant)
+            if (hint != null) Text(hint, fontSize = 12.sp, color = colors.primary)
             if (pending && session.command != null) {
                 Spacer(Modifier.height(4.dp))
                 if (risk != null) Text(risk, fontSize = 12.sp, color = colors.error)

@@ -217,3 +217,66 @@ class SimulationClientTest {
         send()
     }
 }
+
+/** Feed the exact same Kotlin requests to the APK's peer and an independent Node process. */
+class LocalPeerParityTest {
+    @Test fun twoSimultaneousPeersMatchAcrossALostReceiptAndCursorReplay() {
+        NodePeer("pc-a").use { a ->
+            NodePeer("pc-b").use { b ->
+                val base = fixture<Welcome>("welcome").sessions.single()
+                val bindings = listOf("pc-a" to a, "pc-b" to b)
+                val clients = bindings.map { (computer, _) -> SimulationClient(computer, "phone-1") }
+                val targets = bindings.map { (computer, _) -> base.target.copy(computer = computer) }
+                val peers = targets.map { LocalPeer(it, "phone-1", base.project) }
+                fun compare(i: Int, request: Any, reply: Any) {
+                    assertEquals(gson.toJsonTree(reply), bindings[i].second.exchange(request))
+                }
+                fun handshake(i: Int) {
+                    val hello = clients[i].hello()
+                    val welcome = peers[i].hello(hello)
+                    compare(i, hello, welcome)
+                    clients[i].accept(hello, welcome)
+                }
+                bindings.indices.forEach(::handshake)
+                val id = "same-operation"
+                val writes = clients.mapIndexed { i, client ->
+                    client.send(targets[i], id, "第" + (i + 1) + "台电脑\n请核对 📂", 2000, 1000)
+                }
+                for (i in bindings.indices) {
+                    val other = writes[1 - i]
+                    assertThrows(IllegalArgumentException::class.java) { peers[i].send(other) }
+                    assertEquals("WRONG_TARGET", bindings[i].second.exchange(other)["code"].asString)
+                    compare(i, writes[i], peers[i].send(writes[i]))
+                    // A duplicate in transit must not create another job or event.
+                    compare(i, writes[i], peers[i].send(writes[i]))
+                    assertEquals(1, peers[i].deliveries)
+                    clients[i].disconnect()
+                    peers[i].disconnect()
+                    assertEquals("disconnected", bindings[i].second.exchange(mapOf("type" to "disconnect"))["type"].asString)
+                }
+                for (i in bindings.indices.reversed()) {
+                    peers[i].finish(id)
+                    val result = bindings[i].second.exchange(mapOf("type" to "finish"))
+                    assertEquals("finished", result["type"].asString)
+                    handshake(i)
+                    val client = clients[i]
+                    val query = client.query(targets[i], id)
+                    val receipt = peers[i].query(query)
+                    compare(i, query, receipt)
+                    assertEquals("completed", client.accept(query, receipt))
+                    repeat(2) { page ->
+                        val replay = client.replay(targets[i])
+                        val batch = peers[i].replay(replay)
+                        compare(i, replay, batch)
+                        val events = client.accept(replay, batch)
+                        if (page == 0) {
+                            assertEquals(3, events.size)
+                            assertEquals("hello from " + targets[i].computer, events.last().reply)
+                        } else assertEquals(emptyList<Event>(), events)
+                    }
+                    assertEquals(1, peers[i].deliveries)
+                }
+            }
+        }
+    }
+}

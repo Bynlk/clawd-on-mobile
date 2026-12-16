@@ -1,0 +1,24 @@
+<resources>
+    <string name="chat_filter">聊天示例</string>
+    <string name="chat_show_all">显示全部</string>
+    <string name="chat_heading">本地模拟聊天</string>
+    <string name="chat_available">可体验本地聊天</string>
+    <string name="chat_pending">处理待审批请求后可体验本地聊天。</string>
+    <string name="chat_draft">本地聊天 · 有草稿</string>
+    <string name="chat_readonly">聊天已停用 · 只读</string>
+    <string name="chat_input">演示消息</string>
+    <string name="chat_send">模拟发送</string>
+    <string name="chat_lose">模拟发送并丢失回执</string>
+    <string name="chat_queued">演示消息已排队</string>
+    <string name="chat_unknown">模拟丢失回执 · 结果未知</string>
+    <string name="chat_no_retry">只核对原操作并补回回复，不会再次发送消息。</string>
+    <string name="chat_complete">模拟收到回复</string>
+    <string name="chat_recover">核对原操作</string>
+    <string name="chat_done">已收到模拟回复</string>
+    <string name="chat_revoke">撤销聊天权限并清空本会话</string>
+    <string name="chat_revoked">此会话已改为只读，聊天权限已撤销，消息和草稿已清空。</string>
+    <string name="chat_invalid">请输入非空白文本，不含空字符，UTF-8 编码后最多 4096 字节。</string>
+    <string name="chat_full">本会话的演示消息已满。退出演示可清空后重新体验。</string>
+    <string name="chat_older">更早消息</string>
+    <string name="chat_newer">较新消息</string>
+</resources>

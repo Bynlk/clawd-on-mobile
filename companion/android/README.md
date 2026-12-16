@@ -8,7 +8,14 @@
 
 在工作台点击“体验本地演示”。顶部始终显示未连接电脑的提示。按电脑浏览或按状态聚合，点击搜索可按会话标题、命令、机器、环境、Agent 或目录过滤。试着搜索 clawd-app，核对台式机与轻薄本的路径区别。
 
-打开清理请求，查看目标后选择批准或拒绝，再次确认才会改变本地状态。轻薄本上回执未知的任务只能核对，不提供重发。所有样例均为虚构数据，示例标题和机器名使用中文。退出演示时复位，旋转等操作导致 Activity 重建时也会返回离线空态。详见 [交互设计与评审步骤](DESIGN.md)。
+打开清理请求，查看目标后选择批准或拒绝，再次确认才会改变本地状态。轻薄本上回执未知的任务只能核对，不提供重发。所有样例均为虚构数据，示例标题和机器名使用中文。旋转等配置变化造成的 Activity 重建保留本轮草稿和操作，退出演示或进程结束时清空。详见 [交互设计与评审步骤](DESIGN.md)。
+
+## 体验两台电脑间的聊天隔离
+
+1. 点击“聊天示例”，选择出差轻薄本的“同步平板端导航”。在“演示消息”中输入文本，点“模拟发送”，看到排队状态后再点“模拟收到回复”。
+2. 打开主力台式机的“修复权限心跳超时”，完成模拟审批后也可输入。两台电脑的项目都叫 clawd-app。分别输入不同的草稿，返回各自会话核对内容。
+3. 点击“模拟发送并丢失回执”，在结果未知时点击“核对原操作”。演示客户端只查询原操作、补取缺少的事件。回复是预设的电脑标识，不调用模型或执行输入。另一个预置的未知状态样例没有可找回的回执，仍会显示未知。
+4. “撤销聊天权限并清空本会话”只影响当前目标，另一台电脑的草稿保留。退出演示会清空本轮所有操作。
 
 ## 复跑验证
 
@@ -47,7 +54,22 @@ JVM 测试通过标准输入输出连接仓库内的 Node 模拟端。测试读�
 在上述 Android 目录与环境中运行以下命令。首次执行会下载 Robolectric、Compose 测试库和 Android 框架测试包。测试独立使用 ui-smoke.lockfile 和 build/ui-smoke 目录，默认构建不需要这些依赖。
 
 ```powershell
-.\gradlew.bat --no-daemon --max-workers=3 :app:testDebugUnitTest --tests '*DemoUiSmoke' -PuiSmoke=true
+.\gradlew.bat --no-daemon --max-workers=3 :app:testDebugUnitTest --tests '*DemoUiSmoke' --tests '*DemoChatUiSmoke' -PuiSmoke=true
 ```
 
 此命令也可按需追加 `-PuseGoogleMirror=true`。测试基于 Android API 34。390 dp 手机用例覆盖主动进入、二次确认、退出清空、搜索和核对未知状态。960 dp 深色平板用例检查并排查看会话与风险提示。它们验证 Compose 交互语义，视觉细节和系统手势仍需真机核对。
+
+### 重新生成界面截图
+
+在上述隔离的 PowerShell 环境中，进入 companion/android 后运行以下命令。若已按前文使用 Google 镜像，请继续追加 `-PuseGoogleMirror=true`。首次运行需要联网下载测试依赖。Gradle 的离线参数不控制 Robolectric 首次获取 Android 框架包。
+
+```powershell
+$env:CLAWD_CAPTURE_ANDROID = '1'
+try {
+    .\gradlew.bat --no-daemon --max-workers=3 -PuiSmoke=true :app:testDebugUnitTest --tests '*Demo*Smoke' --rerun-tasks
+} finally {
+    Remove-Item Env:CLAWD_CAPTURE_ANDROID -ErrorAction SilentlyContinue
+}
+```
+
+输出位于仓库的 `companion/.work/android/screenshots/`。两项绘图测试在 Robolectric Native Graphics 中实际绘制 Android 14 Activity，生成离线首页、会话列表、回执未知、取回回复和深色平板共五张 PNG。截图不含物理设备系统栏或输入法，不代表真机验证。测试不调用外部 Agent。

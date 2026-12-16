@@ -17,7 +17,14 @@ data class DemoSession(
     val status: DemoStatus,
     val command: String? = null,
     val dangerous: Boolean = false,
-)
+    val chatCapable: Boolean = false,
+) {
+    val chatAvailable: Boolean
+        get() = chatCapable && when (status) {
+            DemoStatus.Running, DemoStatus.Approved, DemoStatus.Denied -> true
+            else -> false
+        }
+}
 
 private val DemoStatus.priority: Int
     get() = when (this) {
@@ -75,7 +82,7 @@ class DemoState private constructor(
             return DemoState(listOf(
                 DemoSession(
                     desktop("heartbeat", "claude-code"), "主力台式机", "Windows", "Claude Code",
-                    "D:\\dev\\clawd-app", "修复权限心跳超时", DemoStatus.Pending, command = "npm test",
+                    "D:\\dev\\clawd-app", "修复权限心跳超时", DemoStatus.Pending, command = "npm test", chatCapable = true,
                 ),
                 DemoSession(
                     desktop("notes", "claude-code"), "主力台式机", "Windows", "Claude Code",
@@ -96,7 +103,7 @@ class DemoState private constructor(
                 ),
                 DemoSession(
                     laptop("tablet", "claude-code"), "出差轻薄本", "macOS", "Claude Code",
-                    "/Users/demo/work/clawd-app", "同步平板端导航", DemoStatus.Running,
+                    "/Users/demo/work/clawd-app", "同步平板端导航", DemoStatus.Running, chatCapable = true,
                 ),
                 DemoSession(
                     laptop("build", "codex-cli"), "出差轻薄本", "macOS", "Codex CLI",

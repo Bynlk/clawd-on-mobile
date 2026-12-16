@@ -1,0 +1,24 @@
+<resources>
+    <string name="chat_filter">Chat demos</string>
+    <string name="chat_show_all">Show all</string>
+    <string name="chat_heading">Local chat simulation</string>
+    <string name="chat_available">Try local chat</string>
+    <string name="chat_pending">Review this request first to try local chat.</string>
+    <string name="chat_draft">Local chat · Draft</string>
+    <string name="chat_readonly">Chat disabled · Read only</string>
+    <string name="chat_input">Demo message</string>
+    <string name="chat_send">Simulate sending</string>
+    <string name="chat_lose">Simulate sending with a lost receipt</string>
+    <string name="chat_queued">Demo message queued</string>
+    <string name="chat_unknown">Demo receipt missing · Result unknown</string>
+    <string name="chat_no_retry">Check the original operation to retrieve its reply. This will not send another message.</string>
+    <string name="chat_complete">Simulate receiving a reply</string>
+    <string name="chat_recover">Check the original operation</string>
+    <string name="chat_done">Simulated reply received</string>
+    <string name="chat_revoke">Revoke chat and clear this conversation</string>
+    <string name="chat_revoked">Read only. Chat access was revoked for this session. Its messages and draft were cleared.</string>
+    <string name="chat_invalid">Use nonblank text without null characters, up to 4,096 UTF-8 bytes.</string>
+    <string name="chat_full">This demo conversation is full. Exit the demo to clear it and start over.</string>
+    <string name="chat_older">Older</string>
+    <string name="chat_newer">Newer</string>
+</resources>
