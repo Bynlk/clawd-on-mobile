@@ -1,0 +1,136 @@
+{
+  "hello": {
+    "type": "hello",
+    "major": 1,
+    "minor": 0,
+    "capabilities": [
+      "read",
+      "send"
+    ]
+  },
+  "welcome": {
+    "type": "welcome",
+    "major": 1,
+    "minor": 0,
+    "hostApi": 1,
+    "pluginVersion": "0.1.0",
+    "device": "phone-1",
+    "sessions": [
+      {
+        "target": {
+          "computer": "pc-a",
+          "environment": "local",
+          "agent": "codex",
+          "profile": "default",
+          "session": "thread-1",
+          "generation": 1
+        },
+        "project": "Atlas",
+        "capabilities": [
+          "read",
+          "send"
+        ]
+      }
+    ]
+  },
+  "send": {
+    "type": "send",
+    "target": {
+      "computer": "pc-a",
+      "environment": "local",
+      "agent": "codex",
+      "profile": "default",
+      "session": "thread-1",
+      "generation": 1
+    },
+    "operationId": "op-1",
+    "deadline": 2000,
+    "text": "hello"
+  },
+  "queued": {
+    "type": "receipt",
+    "target": {
+      "computer": "pc-a",
+      "environment": "local",
+      "agent": "codex",
+      "profile": "default",
+      "session": "thread-1",
+      "generation": 1
+    },
+    "operationId": "op-1",
+    "status": "queued"
+  },
+  "query": {
+    "type": "query",
+    "target": {
+      "computer": "pc-a",
+      "environment": "local",
+      "agent": "codex",
+      "profile": "default",
+      "session": "thread-1",
+      "generation": 1
+    },
+    "operationId": "op-1"
+  },
+  "completed": {
+    "type": "receipt",
+    "target": {
+      "computer": "pc-a",
+      "environment": "local",
+      "agent": "codex",
+      "profile": "default",
+      "session": "thread-1",
+      "generation": 1
+    },
+    "operationId": "op-1",
+    "status": "completed"
+  },
+  "replay": {
+    "type": "replay",
+    "target": {
+      "computer": "pc-a",
+      "environment": "local",
+      "agent": "codex",
+      "profile": "default",
+      "session": "thread-1",
+      "generation": 1
+    },
+    "after": 0
+  },
+  "events": {
+    "type": "events",
+    "target": {
+      "computer": "pc-a",
+      "environment": "local",
+      "agent": "codex",
+      "profile": "default",
+      "session": "thread-1",
+      "generation": 1
+    },
+    "cursor": 3,
+    "events": [
+      {
+        "id": "event-1",
+        "seq": 1,
+        "time": 1000,
+        "operationId": "op-1",
+        "status": "queued"
+      },
+      {
+        "id": "event-2",
+        "seq": 2,
+        "time": 1000,
+        "operationId": "op-1",
+        "status": "running"
+      },
+      {
+        "id": "event-3",
+        "seq": 3,
+        "time": 1000,
+        "operationId": "op-1",
+        "status": "completed",
+        "reply": "hello from pc-a"
+      }
+    ]
+  }
+}

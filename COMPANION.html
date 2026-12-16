@@ -5,12 +5,15 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.6</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-16　·　第 06 次更新 · Electron 隔离加载通过　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.7</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-16　·　第 07 次更新 · 双端模拟协议验证通过　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l07">2026-12-16 · 07 · 双端模拟验证同名会话和断线查询</h3>
+<p><strong>验证结果。</strong> Kotlin 测试客户端通过本机管道连接两个 Node 模拟端。同名项目使用相同的会话编号，仍能按电脑区分回复。丢弃排队回执后重新连接，只查询原操作并补取事件，没有重复投递。</p>
+<p><strong>边界。</strong> 41 项 Node 测试和 12 项 JVM 测试通过。使用固定身份、内存记录与模拟回复，没有网络监听或真实 Agent 调用。下一步提供明确标识的本地演示，真实配对与收发仍待验证。</p>
 <h3 id="l06">2026-12-16 · 06 · 真实 Electron 设置窗口通过隔离验证</h3>
 <p><strong>结果。</strong> Windows 上的 Electron 41.10.4 加载生成的设置页、沙箱预加载和独立插件进程。连续两轮启停通过。模拟插件进程崩溃后，设置页返回管理入口，支持手动重试。退出检查确认插件进程已回收。</p>
 <p><strong>范围。</strong> 使用独立目录和模拟的原版设置数据。未启动原桌宠，未接触真实会话，完整应用与安装包仍待验证。下一步验证本机双端模拟通信。</p>
@@ -91,7 +94,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.6 · 2026-12-16 · Electron 隔离加载通过 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.7 · 2026-12-16 · 双端模拟协议验证通过 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。真实会话定向收发仍待独立验证，当前不启动真实终端、不安装集成、不发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -332,6 +335,8 @@
 <h3>本机协议验证范围</h3>
 <p>在 companion/protocol、companion/tests 和 companion/android 的 protocol 包内验证纯内存模拟。Kotlin 通过 JVM 测试进程管道向 Node 发送逐行 JSON，双方共用固定样本。只允许虚拟电脑 pc-a、pc-b，项目均为 Atlas，模拟手机 phone-1。预设身份仅用于测试，不能作为配对凭据。禁止监听网络、加载真实会话或向应用界面提供虚拟记录。</p>
 <p>验收覆盖版本与能力协商、明确目标、错误代次和权限拒绝、重复操作、丢失回执后的查询、按游标补齐及一次模拟回复。主要风险是混淆两台电脑、旧结果覆盖新状态、丢失回执后重复执行。本轮不承诺重启后持久去重或真实通信安全。另在独立测试入口加载生成的设置页面与插件进程，隔离用户目录并禁止启动原桌宠。</p>
+<p><strong>本机模拟检查完成度 100%。</strong> Kotlin 测试依次启动两个独立 Node 进程，在电脑名不同、其余会话字段相同的条件下核对目标。刻意丢弃已排队回执，断线后重新协商，以原操作 ID 查询并按游标取回三条事件和所属电脑的模拟回复。重复操作不增加投递次数，未确认的操作只能查询，完成状态不能被过期回执覆盖。设备或会话撤权后拒绝新操作。每个模拟端内存最多保存 256 个操作，每次补取至多 64 条事件。退出测试进程即清空。</p>
+<p><strong>复跑。</strong> Node 24 执行 <code>node --test &quot;companion/tests/*.test.js&quot;</code>，41 项通过，其中 9 项为桌面模拟协议。按 Android 模块说明执行 JVM 测试，8 项协议、4 项导航通过。Gson 和测试进程桥仅用于 JVM 测试，APK 没有网络入口。本轮不证明真实 Agent 投递、配对、传输加密或持久化恢复。</p>
 <h3>协议草案，尚未冻结</h3>
 <div class="scroll"><table>
 <thead>
@@ -441,7 +446,7 @@
 <td data-field="完成条件">内置插件默认关，启停与崩溃隔离；管理和侧栏可用；禁用后原 PWA、主题、审批正常</td>
 </tr>
 <tr>
-<td data-field="编号与状态">P2 · 离线框架已构建，连接待开发</td>
+<td data-field="编号与状态">P2 · 本机模拟已验证，真实连接待开发</td>
 <td data-field="交付与主要目录">protocol、android、plugins/android</td>
 <td data-field="完成条件">两台电脑配对与断线重连，四级导航，工作台、加密历史、两种 P0 Agent 家族按能力收发</td>
 </tr>
@@ -508,4 +513,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.6</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.7</footer></main></div></body></html>

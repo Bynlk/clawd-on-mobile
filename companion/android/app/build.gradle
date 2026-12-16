@@ -26,10 +26,16 @@ dependencyLocking {
     lockAllConfigurations()
 }
 
+tasks.withType(Test).configureEach {
+    inputs.files('../../protocol/fixtures.json', '../../protocol/desktop.js', '../../tests/protocol-peer.js')
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 dependencies {
     implementation platform('androidx.compose:compose-bom:2024.12.01')
     implementation 'androidx.activity:activity-compose:1.10.0'
     implementation 'androidx.compose.material3:material3'
     implementation 'androidx.compose.material:material-icons-core'
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'com.google.code.gson:gson:2.10.1'
 }
