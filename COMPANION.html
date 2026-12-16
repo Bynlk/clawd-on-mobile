@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Clawd 伴侣 · 项目手册与更新日志</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:20px}body{margin:0;background:#f7f6f2;color:#21272c;font:16px/1.85 "Segoe UI","Microsoft YaHei",sans-serif;overflow-wrap:anywhere}a{color:#984129;text-underline-offset:4px}header{background:#171c24;color:#fdfbf6;border-top:5px solid #d97757}header>div,.layout{width:min(1240px,92%);margin:auto}header>div{padding:32px 0 38px}header p{color:#c6ccd5;margin:6px 0}header small,aside b{font:600 12px/1.5 Consolas,monospace;letter-spacing:1.7px;color:#f4a389}header small{display:flex;align-items:center;gap:14px}svg{width:49px;height:36px;flex:none}h1{font-size:clamp(28px,4vw,46px);line-height:1.28;letter-spacing:-1px;margin:22px 0 12px}header a{color:#ffb49a;text-decoration:none;display:inline-block;margin:15px 24px 0 0;font-weight:600}.layout{display:grid;grid-template-columns:240px minmax(0,1fr);gap:5%;align-items:start}aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:38px 0}aside b{color:#975138}nav a{display:block;color:#414951;font-size:14px;text-decoration:none;padding:7px 0;border-bottom:1px solid #deded8}nav a:hover,nav a:focus{color:#a34227;background:#f2e4da}main{min-width:0;padding:36px 0 85px}section{scroll-margin-top:12px}h2{font-size:26px;line-height:1.42;border-top:1px solid #c5c8c7;padding-top:32px;margin:50px 0 16px}h2:target{color:#a44222}h3{font-size:19px;line-height:1.5;margin:28px 0 8px}p{margin:12px 0}strong{color:#1b3442}ol,ul{padding-left:1.45em}li{padding:0 0 8px 4px}li::marker{color:#a74b2a;font-weight:bold}.scroll{overflow:auto;margin:18px 0;border:1px solid #d9dcdb;border-radius:10px;background:white}table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.75;text-align:left}th{background:#e9ecea;color:#31454a}th,td{padding:12px 15px;vertical-align:top}td{border-top:1px solid #e6e8e7}td:first-child{font-weight:600;width:23%;color:#253e46}tr:nth-child(even){background:#fbfbfa}#changes{background:#fffdf9;padding:24px 28px;border:1px solid #e3d4c8;border-left:4px solid #ca6b4b;border-radius:10px}#changes h2{margin:0;padding:0;border:0}#changes h3{color:#9c4225;margin:14px 0}#spec{margin-top:36px}#spec>h2:first-child{margin:0;border:0;padding:0}footer{border-top:1px solid #ccc;padding:22px 0;color:#59636b;font-size:14px}footer a{float:right}
+@media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
+@media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
+</style></head><body id="top">
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.1</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-16　·　需求已整理，等待确认　·　应用尚未开发</p>
+<p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
+<a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">待确认事项</a></div></header>
+<div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　待核验与暂定边界</a></nav></aside>
+<main><section id="changes"><h2>更新日志</h2>
+<h3 id="l01">2026-12-16 · 01 · 确定首版范围与协作流程</h3>
+<p><strong>文档基线 · 尚未发布应用。</strong> 本次可以直接阅读项目手册、核对首版边界，或将设计任务转交给 Gemini / Opus。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>范围</th>
+<th>本次变化</th>
+<th>用户能看到什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-field="范围">产品</td>
+<td data-field="本次变化">首批聚焦 Codex Desktop、Codex CLI 和 Claude Code。OpenCode 后续验证，Gemini CLI 不再单独维护</td>
+<td data-field="用户能看到什么">会话能力表明确何时可发、何时只读</td>
+</tr>
+<tr>
+<td data-field="范围">架构</td>
+<td data-field="本次变化">选定构建期接入优先、少量补丁兜底，分离宿主、Android 伴侣与自部署中继</td>
+<td data-field="用户能看到什么">规格书列出接入位置、兼容检查、离线和恢复规则</td>
+</tr>
+<tr>
+<td data-field="范围">设计</td>
+<td data-field="本次变化">汇总多电脑工作台、聊天、终端、审批、桌宠和配对场景</td>
+<td data-field="用户能看到什么">可直接交给设计模型的任务与评审样例</td>
+</tr>
+<tr>
+<td data-field="范围">协作</td>
+<td data-field="本次变化">采用两条长期分支、临时功能分支和逐功能本地提交</td>
+<td data-field="用户能看到什么">根目录手册首屏展示更新，记录与规格随功能一起提交</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
+<p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
+</section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
+<p>文档版本 0.1 · 2026-12-16 · 需求基线待确认 · 暂用名 Clawd Mobile</p>
+<p><strong>当前任务只交付文档。</strong> 新增应用功能尚未实施。首个技术验证是保留原终端，用手机向正确的现有会话发送消息并看到回复。不要将已讨论、已调研或已通过的上游测试写成新版交付。</p>
+<h2 id="s01">01　目标与决策边界</h2>
+<p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>类别</th>
+<th>执行口径</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-field="类别">已确定</td>
+<td data-field="执行口径">原生 Kotlin + Compose 从零开发。不迁移旧版数据，不要求兼容旧协议，保留旧仓库历史。单仓库分目录，产品名暂缓。</td>
+</tr>
+<tr>
+<td data-field="类别">已确定</td>
+<td data-field="执行口径">普通启动方式优先。已打开的会话默认继续运行。禁止自动关闭终端、按窗口焦点猜目标、静默切换会话或重发不确定操作。</td>
+</tr>
+<tr>
+<td data-field="类别">已确定</td>
+<td data-field="执行口径">通用宿主支持第三方扩展。Android 只渲染声明式扩展页面。自部署为基础，外部推送可选。</td>
+</tr>
+<tr>
+<td data-field="类别">技术建议</td>
+<td data-field="执行口径">AST 转换、Go、SQLite、WSS、Noise、目录和接口名称是候选实现。以验证结果决定，变更授权、功能范围和用户习惯须先确认。</td>
+</tr>
+<tr>
+<td data-field="类别">暂缓</td>
+<td data-field="执行口径">插件市场网站、独立 Git 管理插件、统一品牌、旧版迁移、任意外部终端强制接管、所有 Agent 同等聊天能力。</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>资料优先级。</strong> 用户最新决定 → 本规格中的已确定项 → 通过验证的实现 → 旧版仅作参考。不要把旧讨论中“四个 Agent 同时深度适配”或“必须保留旧功能实现”的提议重新列为首版要求。</p>
+<h3>基线与证据</h3>
+<ul>
+<li>用户仓库 <a href="https://github.com/Bynlk/clawd-on-mobile/tree/a481c6b">Bynlk/clawd-on-mobile</a> 的 main 为 a481c6b。旧版有 67 个 Kotlin 主文件和 28 个测试文件。旧 Gradle 未解析 AGP 8.7.3，未完成真机验证。不要把旧桌面补丁整体合入新基线。</li>
+<li>调研上游 <a href="https://github.com/rullerzhou-afk/clawd-on-desk/tree/bb0f7767">clawd-on-desk</a> 的 main 为 bb0f7767。首次实施前重新核对上游 SHA 和变更，锁定可回退的版本，禁止重写用户 main 历史。</li>
+<li>对照 <a href="https://github.com/rullerzhou-afk/clawd-on-desk/issues/665">插件提议 #665</a> 与 <a href="https://github.com/rullerzhou-afk/clawd-on-desk/issues/365">移动端 #365</a>。下游独立实验，不承诺上游接受。未来可提通用能力 RFC。</li>
+<li>交互参考 <a href="https://orca.dev/docs/mobile">Orca 移动端</a> 与 <a href="https://github.com/stablyai/orca/tree/f97c5b1d">源码快照</a>。借鉴交互和协议分层，使用原生界面。若复制实现，核对对应文件许可证、保留声明并记录来源。</li>
+<li>2026-12-16 在上游执行队列、会话定位、Windows 输入、远程发送和 OpenCode 接入五组现有测试，38 + 87 通过。未向真实会话发消息。开发机桌面内置 Codex 支持 queue，npm 入口缺 Windows 原生依赖；实施时按实际能力探测。</li>
+</ul>
+<h2 id="s02">02　仓库与构建接入</h2>
+<p><strong>首选在临时副本接入，无法稳定匹配时保留最小显式补丁。</strong> 建议把产品源码放在 companion/ 下，分别维护 build、host、sdk、plugins/android、android、relay、protocol、tests。根目录保留说明和日志，独立增加下游工作流。开发时先在隔离分支或工作树验证上游干净基线，旧版继续可追溯。</p>
+<ol>
+<li>固定上游提交，取得干净源码副本。将下游代码和发布配置作为独立输入。生成目录不得写回源码树或进入提交。</li>
+<li>通过 AST 识别函数及所属作用域，检查结构、参数、执行顺序和唯一性。仅在能够访问内部变量的位置传入受限回调。普通 import 无法取得 main.js 的模块私有变量。</li>
+<li>从模块化源码生成主进程、预加载、设置渲染三个入口。目标是每个环境一个宿主入口，新增插件无需分别改上游。禁止动态替换私有模块或以行号定位。</li>
+<li>运行原有测试、下游契约测试及安装包冒烟，比较原版与增强版的变更清单。保留 Electron Builder 原有 afterPack、原生依赖、解包规则与签名顺序。开发启动与正式打包走相同接入过程。</li>
+<li>任一必要接入点缺失、重复、语义变化或测试失败时停止出包，给出上游 SHA、失败项与最小差异。若改用补丁，记录理由、范围、移除条件和回滚方式。</li>
+</ol>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>上游位置</th>
+<th>用途</th>
+<th>约束</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-field="上游位置">src/main.js</td>
+<td data-field="用途">应用 ready 后初始化，退出时先停插件，清理可重复调用</td>
+<td data-field="约束">不阻塞原应用启动或退出</td>
+</tr>
+<tr>
+<td data-field="上游位置">同文件的 broadcastSessionSnapshot、onCommit</td>
+<td data-field="用途">订阅会话和实际显示动画，首次读取当前快照</td>
+<td data-field="约束">仅传授权字段，慢客户端不阻塞桌面</td>
+</tr>
+<tr>
+<td data-field="上游位置">同文件的 getRemoteApprovalClients</td>
+<td data-field="用途">注册插件审批客户端</td>
+<td data-field="约束">不改 permission.js 的资格判断和最终裁决</td>
+</tr>
+<tr>
+<td data-field="上游位置">src/settings-renderer.js、src/settings.html、src/preload-settings.js</td>
+<td data-field="用途">追加动态分组，注册 core.tabs，桥接受控指令</td>
+<td data-field="约束">复用 UI Core、翻译、样式和导航。保留上下文隔离与内容安全策略</td>
+</tr>
+<tr>
+<td data-field="上游位置">package.json、src/updater.js、构建工作流</td>
+<td data-field="用途">独立应用身份、数据目录、产物名、更新源</td>
+<td data-field="约束">校验所有升级和回退地址，禁止增强版被官方原版覆盖或误发布至上游</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>独立版本。</strong> 桌面增强版、Android Companion 插件和 APK 分别更新，宿主 API 随桌面版发布。内置插件仅作默认分发和恢复来源，升级桌面版不得静默覆盖用户已升级的兼容插件。冲突时保留数据、暂停不兼容插件并说明升级或回退路径。中继单独发布，接入时协商协议版本。</p>
+<p><strong>已有证据。</strong> 从 2026-11-16 到基线提交，主线 35 个改动 main.js 的版本中，启动、快照、审批、动画提交、退出五个文本标记均各匹配一次。尚未验证 AST、作用域、安装包和运行时兼容性。将这 35 版作为历史样本，增加缺失、重复与改名的反例。</p>
+<p><strong>上游同步目标。</strong> 由 GitHub Actions 定期检查上游，按新 SHA 创建临时同步分支，向 develop 提交 PR，列出 Agent、协议、主题、接入点和测试变化。支持试合并与回退到上一已验证版本。同步 PR 须评审，不自动发布。当前尚未启用工作流或定时任务。</p>
+<h2 id="s03">03　插件宿主与扩展契约</h2>
+<p>宿主负责通用能力，Android 伴侣负责配对、通信、设备和手机专属流程。适配层隔离上游变化。会话与终端能力按需加载，未来可供其他插件复用。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>模块</th>
+<th>处理范围</th>
+<th>必须通过的检查</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-field="模块">生命周期</td>
+<td data-field="处理范围">发现、校验、安装、授权、启用、停用、升级、回滚、卸载</td>
+<td data-field="必须通过的检查">关闭后撤销订阅、端口和操作权，移除入口。卸载时可选择删除配对及数据</td>
+</tr>
+<tr>
+<td data-field="模块">插件来源</td>
+<td data-field="处理范围">内置、本地包、GitHub Release。Android 插件随包提供，默认关闭</td>
+<td data-field="必须通过的检查">清单含 ID、版本、API 范围、入口、平台、权限、来源和完整性信息。校验可信发布者、签名和摘要，拒绝不兼容包</td>
+</tr>
+<tr>
+<td data-field="模块">运行时</td>
+<td data-field="处理范围">目标支持 JS/TS 和独立进程标准协议。首版先验证内置可信插件</td>
+<td data-field="必须通过的检查">第三方代码不直接运行在主进程。进程隔离不等于系统沙箱，未实现强制权限前不得开放不可信执行</td>
+</tr>
+<tr>
+<td data-field="模块">可靠性</td>
+<td data-field="处理范围">每插件独立数据空间、限时调用、日志、失败隔离、异常停用</td>
+<td data-field="必须通过的检查">插件崩溃时原应用仍可用，错误可见，可恢复上一个已验证版本</td>
+</tr>
+<tr>
+<td data-field="模块">设置</td>
+<td data-field="处理范围">固定插件管理入口 + 启用后独立侧边栏</td>
+<td data-field="必须通过的检查">禁用当前页面后回到稳定页面；重复启用不产生重复导航。宿主渲染声明式开关、表单、表格与动作</td>
+</tr>
+</tbody>
+</table></div>
+<p>授权分三层：宿主给插件授权，电脑给手机授权，运行中的具体会话再次校验。读取会话、查看正文、发送、审批、终端控制、主题资源、文件与网络分别声明。扩权升级需重新确认，停用或撤销即时阻止新操作。不得向插件暴露 Electron 主进程对象、任意 IPC、任意文件路径或未筛选的快照。</p>
+<p><strong>审批。</strong> 沿用上游 <a href="https://github.com/rullerzhou-afk/clawd-on-desk/blob/bb0f7767/src/permission.js#L3798">远程审批入口</a>。只处理允许下发的请求。允许、拒绝、建议选项及单选、多选、自由输入、多步提问按上游能力出现。首个有效结果由电脑裁决并通知所有设备撤卡。超时、断线、免打扰和不可处理请求遵循上游回退逻辑。无响应不等于拒绝。日志记录操作者、时间、请求标识、结果，不记录正文或密钥。</p>
+<p><strong>官方移动端。</strong> <a href="https://github.com/rullerzhou-afk/clawd-on-desk/blob/bb0f7767/docs/mobile-protocol-v1.md">Mobile Protocol v1</a> 只提供只读预览和有限事件。可复用字段、配对体验和状态语义，保留原 PWA 独立工作。禁止将预览令牌升级成审批、终端或聊天授权，禁止把原明文端口直接暴露到公网。</p>
+<h2 id="s04">04　已有会话与双向聊天</h2>
+<p><strong>目标路径。</strong> 用户照常打开 PowerShell、Windows Terminal、Codex Desktop、Claude Code、VS Code 或 Cursor。Clawd 发现会话，适配器核实身份与能力，手机打开历史并订阅更新，消息投递到同一目标。无需指定启动器。WSL、SSH、macOS 同样支持能力协商，无法可靠发送时保留可读部分。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>目标</th>
+<th>历史与增量</th>
+<th>投递策略与限制</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-field="目标">P0 · Codex Desktop / CLI</td>
+<td data-field="历史与增量">绑定正确的存储根、线程 UUID 和 Rollout；可用时用 App Server 读取或订阅</td>
+<td data-field="投递策略与限制">优先复用 <a href="https://github.com/rullerzhou-afk/clawd-on-desk/blob/bb0f7767/src/codex-queue-delivery.js">Queue 适配器</a>。按 UUID 投递文本。拒绝不明来源、临时线程或存储不匹配。已排队不代表执行</td>
+</tr>
+<tr>
+<td data-field="目标">P0 · Claude Code</td>
+<td data-field="历史与增量">已授权 JSONL、Hook、增量记录；写盘延迟不承诺逐字同步</td>
+<td data-field="投递策略与限制">仅使用会话已启用的 <a href="https://code.claude.com/docs/en/channels">Channels</a> 或已验证的终端集成。普通旧终端无可靠路径时只读。新托管会话可验证 Stream JSON</td>
+</tr>
+<tr>
+<td data-field="目标">P1 · OpenCode</td>
+<td data-field="历史与增量">只读 SQLite 或已授权服务事件，按版本识别</td>
+<td data-field="投递策略与限制">优先受支持的插件客户端或 <a href="https://opencode.ai/docs/server/">服务 API</a>。默认 TUI 的内部 URL 不代表外部端口可用</td>
+</tr>
+<tr>
+<td data-field="目标">继承上游</td>
+<td data-field="历史与增量">Antigravity CLI 与其他 Agent 接收上游状态、图标和明确开放的能力</td>
+<td data-field="投递策略与限制">不独立维护旧 Gemini CLI。未提供的审批、聊天和历史不推断可用</td>
+</tr>
+</tbody>
+</table></div>
+<h3>目标绑定与读写顺序</h3>
+<ol>
+<li><strong>识别。</strong> 以设备公钥身份、环境（本地、WSL 发行版、SSH 主机）、Agent、配置档、原始会话 ID、运行代次绑定会话。项目按机器与环境内的规范目录标识，跨机合并需用户明确关联。同名目录、显示名、PID 和前台焦点均不能单独决定发送目标。</li>
+<li><strong>读取。</strong> 授权后分页加载最近消息，记录游标与快照边界，订阅增量并按消息 ID 去重。处理半行、轮转、截断、压缩、长工具输出和历史分支。遇序号缺口先补齐，无法续读时重新取快照。只有状态时显示事件时间线，禁止虚构助手回复。</li>
+<li><strong>发送。</strong> 以设备、会话、运行代次和唯一操作 ID 绑定请求。发送前重验授权、原会话、待审批状态及目标能力。支持的渠道才接受附件。排队、运行、完成、失败、结果未知分别呈现；超时先查结果，禁止换渠道盲目重试。</li>
+<li><strong>只读退路。</strong> 无可靠通道时保留原终端。用户可选择恢复已保存会话或复制成新会话，明确目标、新 ID、上下文缺失和潜在关闭影响。仅提供真实支持的动作。原进程仍占用时优先复制，禁止两个运行时同时写同一会话。需要关闭原终端时单独确认。</li>
+<li><strong>可选增强。</strong> 逐 Agent 选择是否配置 Hook 或编辑器扩展，显示改动、备份并支持卸载恢复。增强启动器只用于主动创建的托管会话。WSL/SSH 伴侣支持授权后自动安装更新和手动安装，两者均可卸载。新会话只允许从已授权项目创建。</li>
+</ol>
+<h3>终端控制与证明</h3>
+<p>完整交互终端是目标功能，独立于聊天授权。Windows Console 仅在确认准确目标时投递；VS Code 与 Cursor 优先验证编辑器扩展；WSL、SSH 和 macOS 先验证原生接口和受控伴侣。仅在确认可控的 PTY、已授权编辑器或远端伴侣上开放。控制开始、占用、释放、断线和切换设备都要有可见状态。电脑可以收回控制。终端输出和聊天历史分离，禁止把输入写到当前焦点窗口或剪贴板当作成功。会话结束回到 Shell 后立即作废原写权限。</p>
+<p><strong>验收样例。</strong> 两个同名项目并发运行，电脑切换焦点、重启其中一个 Agent、发消息后立刻断网、电脑先审批、手机重连。正确结果是原终端不被关闭、错误目标零投递、同一操作至多执行一次、未知结果可查询、过期审批不可点。先在隔离测试会话验证，不在用户真实任务中试发。</p>
+<h2 id="s05">05　Android 原生应用</h2>
+<p>Kotlin + Jetpack Compose，独立 APK，手机与平板自适应。首版以现有用户的日常工作流为中心。构建工具和依赖实施时选择相互兼容的稳定版并锁定，单独核验系统版本、后台服务和通知限制。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>区域</th>
+<th>用户任务</th>
+<th>必须覆盖</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-field="区域">工作台</td>
+<td data-field="用户任务">聚合多机最近会话，优先审批、提问和异常</td>
+<td data-field="必须覆盖">一步进最近任务，过滤、搜索、置顶、收藏、按状态或活动排序</td>
+</tr>
+<tr>
+<td data-field="区域">浏览</td>
+<td data-field="用户任务">默认电脑 → Agent → 项目 → 会话</td>
+<td data-field="必须覆盖">允许改分组顺序、跨机聚合。保留筛选和滚动位置。明确离线机器与同名目录</td>
+</tr>
+<tr>
+<td data-field="区域">会话</td>
+<td data-field="用户任务">原生聊天、历史与实时回复、审批卡片、终端切换</td>
+<td data-field="必须覆盖">Markdown、代码、可折叠工具调用、图片、文件、语音转文字、引用文件及代码片段均按能力展示。按会话隔离草稿</td>
+</tr>
+<tr>
+<td data-field="区域">设备与设置</td>
+<td data-field="用户任务">多机同时在线；扫码、手动配对、设备权限、断开、撤销和更新</td>
+<td data-field="必须覆盖">LAN、VPN、自部署 Relay、重连、网络诊断、多语言、通知分类、脱敏日志、关于与版本</td>
+</tr>
+<tr>
+<td data-field="区域">扩展</td>
+<td data-field="用户任务">原生渲染已授权插件声明的内容</td>
+<td data-field="必须覆盖">页面、列表、图表、按钮与表单按版本协商。未知组件显示不可用。文件树、Diff 和 Git 管理另作插件</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>缓存与通知。</strong> 本地加密缓存按需加载的历史，密钥交由系统安全存储。提供缓存上限、保留期限、手动清理与撤销策略，默认锁屏不暴露正文。离线显示最后同步时间，允许保留草稿，禁止排队执行远程操作。自建长连接优先，FCM 自愿开启，仅作唤醒提示。区分审批、状态、异常，重连不重复通知。后台被系统暂停时展示实际状态。</p>
+<h3>桌宠</h3>
+<ul>
+<li>桌面端作为视觉来源，优先复用实际提交的显示状态、主题 ID、资源版本及交互区域。手机管理悬浮窗、资源缓存与播放，避免复制整套上游状态机。</li>
+<li>支持聚合所有电脑、多宠、指定设备、指定 Agent 或项目。聚合展示需明确关联会话，点击提示进入准确目标。聚合优先级建议待处理、异常、工作、空闲。</li>
+<li>覆盖拖动、单击、双击、三击、长按、大小、穿透、休眠、气泡和快速回复。手势映射交互评审后确定。无悬浮权限时聊天与通知独立可用。</li>
+<li>按内容摘要拉取兼容的 SVG、APNG 与主题资源，缓存去重、限制大小、校验格式。不执行未信任主题脚本。新资源不支持时使用备用动画并说明原因。用户主题和旧角色差异需逐一验证。</li>
+</ul>
+<h2 id="s06">06　自部署中继与通信协议</h2>
+<p><strong>目标体验。</strong> 用户有公网可达服务器即可部署。桌面插件引导 SSH 部署，另提供一条命令和 Docker，配简单 Web 管理页。无需用户手动维护数据库、反向代理或证书。建议首发 Linux 单文件 Go 服务配嵌入式 SQLite，不依赖 Redis。服务器架构范围在部署验证时确定。</p>
+<ol>
+<li>桌面预检系统、CPU、磁盘、端口、DNS 或公网 IP、云安全组可达性和权限。显示将要安装的文件、服务和开放端口。用户确认主机指纹和部署计划后再执行。已占用端口给替代方案，禁止覆盖已有站点。</li>
+<li>校验发行包，使用独立服务身份和数据目录，配置开机自启、健康检查、日志轮转、自动续证。支持有域名证书和仅 IP 的短期证书；后者必须验证 ACME 兼容性和自动续期。不能签发时说明原因，不静默降级到公网明文。</li>
+<li>初次管理员绑定使用一次性短时凭据。管理员邀请其他用户，各自管理设备。区分管理员、普通用户与设备权限。管理员不能因此解密其他人的业务内容。支持撤销、限流、连接统计和过期邀请清理。</li>
+<li>用户在桌面绑定中继，手机再扫电脑配对码，同时获得中继地址和对端身份。无需在手机重复填写服务器。局域网优先，VPN 与中继按配置切换，路由切换不得改变已认证对端。</li>
+<li>升级前备份必要配置，支持健康检查失败回退、证书异常告警、卸载和可选清理。不要保存明文 SSH 凭据。默认只转发在线流量，手机重连向电脑补齐，电脑离线时只能查看本地缓存。</li>
+</ol>
+<h3>协议草案，尚未冻结</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>层</th>
+<th>约定</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-field="层">传输</td>
+<td data-field="约定">直连与中继共用业务语义。建议 WSS + 成熟端到端加密实现，评估 Noise。电脑和手机主动建立出站连接。中继只需知道连接、必要路由、流量和时间，不持久化业务消息</td>
+</tr>
+<tr>
+<td data-field="层">配对</td>
+<td data-field="约定">扫码或短码，短期单次挑战、限速、核对设备身份，绑定长期设备密钥。配对不默认授予审批或终端权限。支持轮换、设备吊销和重新配对。离线设备无法即时远程擦除</td>
+</tr>
+<tr>
+<td data-field="层">协商</td>
+<td data-field="约定">握手报告协议主次版本、宿主 API、插件版本、设备权限与逐会话能力。未知可选字段忽略，主版本不兼容时停止敏感操作并给出升级指引</td>
+</tr>
+<tr>
+<td data-field="层">事件</td>
+<td data-field="约定">消息带版本、设备、环境、会话、运行代次、事件 ID、序号和时间。快照、增量、删除、审批出现与撤回、视觉更新、设备撤销分类型。时间用于展示，顺序以游标为准</td>
+</tr>
+<tr>
+<td data-field="层">请求</td>
+<td data-field="约定">操作带操作 ID、目标、预期代次与截止条件。电脑去重并保存必要结果索引；断线重连先查询，无法确认时不自动重投。附件分片校验、终端限流，审批优先，慢读方触发背压</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>安全验收。</strong> 复用配对码、跨用户访问、旧设备令牌、重复审批、过期写入和错误对端都应被拒绝。中继重启后重新协商，不依赖离线转发。抽查服务器磁盘、日志和通知，确认没有聊天、文件、凭据、终端内容或审批正文。协议冻结前复核密钥保存、重放防护和跨平台实现。<a href="https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability/">IP 证书说明</a> · <a href="https://noiseprotocol.org/noise.html">Noise 规范</a></p>
+<h2 id="s07">07　前端设计交接 · Gemini / Opus</h2>
+<p>请为一款原生 Kotlin + Jetpack Compose 应用设计手机和平板体验。本轮输出可评审的界面设计与交互说明。品牌名暂用 Clawd Mobile，可以替换。先展示「同时运行 8 个会话时，用户如何在 10 秒内找到等待自己的请求、确认是哪台电脑、回复后返回原位置」这条流程。</p>
+<h3>产品与视觉</h3>
+<p>用户通过手机连接多台桌面电脑，跨 Windows、WSL、SSH、macOS 监控 AI 编程任务、处理审批、继续聊天和操作已授权终端。首批深度适配 Codex Desktop、Codex CLI、Claude Code。OpenCode 在下一阶段验证，Antigravity CLI 先展示状态，旧 Gemini CLI 不单独适配。每个会话可用的操作由桌面端实时提供。手机端不承诺所有平台都具备完整能力。</p>
+<p>参考 <a href="https://orca.dev/docs/mobile">Orca 手机端的交互</a>、<a href="https://github.com/rullerzhou-afk/clawd-on-desk/blob/bb0f7767/pwa/style.css">Clawd 移动端样式</a> 和 <a href="https://github.com/rullerzhou-afk/clawd-on-desk/blob/bb0f7767/src/settings.css">桌面端设置样式</a>。沿用 Clawd 的陶橙强调色 #D97757、深色底 #111318、卡片 #1A1D26、浅色底 #F5F5F7 和白色面板。以 14dp 圆角作为起点，使用已有 Agent 图标与桌宠素材。兼顾信息密度、系统字号、屏幕阅读器、单手操作和深浅色。运行状态同时有文字或形状提示。页面布局、字体层级和导航细节由设计者提出方案。</p>
+<h3>关键流程</h3>
+<ol>
+<li><strong>配对与设备</strong>。桌面端从插件管理启用随附的 Android 伴侣，侧边栏出现独立页面。手机扫码或输入配对码，核对电脑身份和授权范围。支持局域网、VPN、Relay。表现首次连接、重新连接、撤销、离线和多机部分断线。旧版用户重新配对。</li>
+<li><strong>首页与浏览</strong>。合并工作台和最近会话，待审批、提问和异常优先。默认按电脑 → Agent → 项目 → 会话浏览，也能按项目跨机聚合、筛选、搜索和收藏。高频会话可一步打开。保留分组及滚动位置。相同项目名要能通过电脑、环境和目录提示区分。仅允许在已授权项目中启动新会话。</li>
+<li><strong>对话</strong>。显示电脑、Agent、项目与会话，长对话向上按需加载，阅读历史时不要自动跳到底部。展示 Markdown、代码、折叠工具过程、流式回复、提问、审批和附件。支持图片、文件、语音转文字、项目文件引用和代码片段，按能力启用。切换会话保留独立草稿。用户看得到目标机器和发送状态。</li>
+<li><strong>终端与审批</strong>。聊天和交互终端可切换，进入终端时明确目标与控制权限。只有被授权且可定位到正确终端时才允许输入。聊天输入、终端输入和审批操作分开。审批包含来源、请求内容、风险、允许与拒绝。覆盖多选、自由回答、已由电脑处理、过期和断线。文件树、Diff、Git 管理由另一个可选插件提供。</li>
+<li><strong>桌宠与扩展</strong>。支持聚合、多宠、指定电脑、Agent 或项目。点击气泡定位到正确会话。设计无悬浮权限、资源未缓存、主题不兼容的回退。Android 以原生控件展示插件声明的页面，插件关闭后入口消失。提供离线加密缓存的清理、保留期限和通知隐私设置。</li>
+</ol>
+<h3>同一会话页必须画出的差异</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>状态</th>
+<th>交互要求</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-field="状态">外部会话仅可监控</td>
+<td data-field="交互要求">显示事件时间线，明确告知当前只可查看。事件不伪装成聊天消息</td>
+</tr>
+<tr>
+<td data-field="状态">可读历史，无法接管</td>
+<td data-field="交互要求">允许浏览和搜索。若可恢复，标明会继续原会话还是另开分支，操作前由用户确认</td>
+</tr>
+<tr>
+<td data-field="状态">支持双向聊天</td>
+<td data-field="交互要求">分清发送中、已排队、运行中、完成与失败。发送后断网时显示待核实，避免重复提交</td>
+</tr>
+<tr>
+<td data-field="状态">离线或权限撤销</td>
+<td data-field="交互要求">缓存内容标明最后同步时间。停用远程操作。撤销后按缓存策略处理本地数据</td>
+</tr>
+<tr>
+<td data-field="状态">多端同时操作</td>
+<td data-field="交互要求">电脑已处理的审批立即失效。切换设备或运行实例变化时保留草稿并重新确认目标</td>
+</tr>
+</tbody>
+</table></div>
+<h3>评审样例与交付</h3>
+<p>使用虚构数据。Windows 主机同时运行 Claude Code 和 Codex，同名项目也存在于 WSL。MacBook 正在等待 Claude Code 提问，Linux 通过 SSH 提供一个只读会话，另有 Antigravity CLI 状态卡。共 8 个会话，其中 2 个待处理、1 台电脑暂时离线。让用户能够从通知进入准确的会话，回复后返回原分组。</p>
+<p>第一轮请提交 3 张关键高保真手机界面（工作台、聊天含审批、终端）和 1 张平板双栏方案。附导航关系、状态差异、可复用组件、间距与色彩规范。第二轮再补配对、插件管理、桌宠和设置。请明确标注需要桌面端额外支持的功能，避免把设计稿当作已实现能力。</p>
+<h3>桌面插件与中继管理</h3>
+<p>桌面沿用上游设置控件，展示插件列表、安装来源、版本兼容、授权差异、启停、错误日志、回滚与卸载。启用 Android 后出现独立侧栏，包含配对、在线设备、分设备授权、网络、APK 获取与版本状态。中继向导提供 SSH、单命令、Docker 三种方式，覆盖端口冲突、证书失败和部署回滚。Web 管理页展示邀请、用户与连接，不展示聊天正文。</p>
+<h3>首轮交互验收</h3>
+<p>先验证 8 个会话中能否快速找到需处理请求，再验证两台电脑同名项目不会误发。补充弱网重连、队列等待、发出后未知、切换设备保留草稿、只读恢复与复制的差异。恢复可能影响原终端时显示确认页。交付中区分首版和后续插件能力。不得在设计稿中承诺所有会话均可发送消息或远程控制。</p>
+<h2 id="s08">08　交付阶段与验收</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>编号与状态</th>
+<th>交付与主要目录</th>
+<th>完成条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-field="编号与状态">D0 · 文档基线</td>
+<td data-field="交付与主要目录">根目录规格、日志、手册、Agent 入口</td>
+<td data-field="完成条件">需求已归档，离线 HTML 可读，日志一致。实施须等用户确认</td>
+</tr>
+<tr>
+<td data-field="编号与状态">P0 · 未开始</td>
+<td data-field="交付与主要目录">companion/build、tests</td>
+<td data-field="完成条件">锁定上游，干净构建和历史样本接入；验证双同名会话、真实回复、不关闭终端和未知投递结果</td>
+</tr>
+<tr>
+<td data-field="编号与状态">P1 · 未开始</td>
+<td data-field="交付与主要目录">host、sdk、plugins/android</td>
+<td data-field="完成条件">内置插件默认关，启停与崩溃隔离；管理和侧栏可用；禁用后原 PWA、主题、审批正常</td>
+</tr>
+<tr>
+<td data-field="编号与状态">P2 · 未开始</td>
+<td data-field="交付与主要目录">protocol、android、plugins/android</td>
+<td data-field="完成条件">两台电脑配对与断线重连，四级导航，工作台、加密历史、两种 P0 Agent 家族按能力收发</td>
+</tr>
+<tr>
+<td data-field="编号与状态">P3 · 未开始</td>
+<td data-field="交付与主要目录">会话、审批、终端、桌宠</td>
+<td data-field="完成条件">不重复审批，托管终端可撤权，支持主题回退与多机桌宠。逐环境列出实际能力</td>
+</tr>
+<tr>
+<td data-field="编号与状态">P4 · 未开始</td>
+<td data-field="交付与主要目录">relay、部署向导、通知</td>
+<td data-field="完成条件">异网与 LAN 切换，邀请隔离，证书续期与回滚，离线不存消息，可选 FCM 验证</td>
+</tr>
+<tr>
+<td data-field="编号与状态">P5 · 未开始</td>
+<td data-field="交付与主要目录">扩展、发布、同步 CI</td>
+<td data-field="完成条件">OpenCode 分阶段适配；插件包和 GitHub 安装校验，独立发布与升级回退，自动同步 PR 完成演练</td>
+</tr>
+</tbody>
+</table></div>
+<p>Agent 的 P0/P1 指适配优先级，表中 P0–P5 指实施阶段。先以技术验证结果决定每个平台开放哪些能力。每项记录目标版本、操作系统、会话类型、证据和遗留限制。单测不能替代实机。</p>
+<h2 id="s09">09　分支、提交与日志维护</h2>
+<p><strong>分支操作由 Agent 代管。</strong> 平时 Agent 处理功能分支、测试、文档、提交和本地集成。当前为协作约定，未安装 Git 钩子或后台提交程序。自动同步上游 PR 是未来项目能力。</p>
+<ol>
+<li>开始前读 AGENTS.md、本规格和最新日志。确认工作区、基线与目标，保护用户改动。从 develop 新建短期 feat/名称 或 fix/名称；同步用 sync/上游短提交。一个分支聚焦一个可验收目标。</li>
+<li>编码前遵循项目规格确认规则。记录范围、文件和验收；同一已批准范围内自主实施。测试是功能分支和 develop 的检查步骤，无永久 test 分支。用隔离环境处理真实会话、部署和升级实验。</li>
+<li>每次可交付更新先写根目录 CHANGELOG.md，最新在前，保留历史。使用日期与当日序号，写清用户可见变化、涉及范围、验证结果、未验证项和下一步。同步本规格阶段和 COMPANION.html。日志不得把计划当成果。</li>
+<li>对照规格逐项验证、独立复核，检查暂存差异。每完成一个功能自动执行一次本地提交，中文标题带阶段编号与规格名，包含功能、测试和三份文档；禁止顺带提交用户文件、密钥与生成缓存。核对提交与状态。无法通过验收时保留功能分支并记录阻塞，不宣称完成。</li>
+<li>验收通过后本地合入 develop 并复检。main 只在用户明确要求晋级且回归通过后更新。推送、远端 PR、打标签和发布分别遵循授权。每次正式发布保留可回退标签与发行说明。紧急修复从稳定版本隔离，验证后同步回 develop。</li>
+</ol>
+<h3>每次更新 HTML 的固定步骤</h3>
+<p>以 PLAN-companion.md 为需求源，CHANGELOG.md 为唯一日志源。COMPANION.html 是存放在项目根目录的离线阅读版。更新时保留页面样式，替换日志区与正文区，更新首屏日期、最近变更、状态和章节导航。可使用 Markdown 表格渲染器生成静态内容。日后若获准再做自动生成和 CI 一致性检查。</p>
+<p>验收时按顺序核对每条日志标题、表格行及正文；核对目录锚点、离线资源、窄屏、打印和无脚本可读性。变更条目使用稳定日期与序号，避免把当前提交哈希写入自身文件。旧版忽略 PLAN-*.md，首次纳入 Git 要单独确认文件受跟踪，禁止批量强制添加其他计划。</p>
+<h2 id="s10">10　待核验与暂定边界</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>决策点</th>
+<th>当前处理</th>
+<th>何时需要确认</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-field="决策点">旧 fork 与干净上游如何交接</td>
+<td data-field="当前处理">保留 main 及既有远端分支；先隔离验证，不重写历史</td>
+<td data-field="何时需要确认">首次替换产品基线前确认</td>
+</tr>
+<tr>
+<td data-field="决策点">首发平台和系统下限</td>
+<td data-field="当前处理">优先 Windows 本机和 Android 真机；macOS、WSL、SSH 逐项验证。旧版 Android 8 支持不自动继承</td>
+<td data-field="何时需要确认">首轮设备兼容测试前确定最低 API</td>
+</tr>
+<tr>
+<td data-field="决策点">软件身份与发布</td>
+<td data-field="当前处理">暂用名，单仓库独立版本。签名、更新密钥、应用 ID 和发行渠道未定</td>
+<td data-field="何时需要确认">首个可分发构建前确定</td>
+</tr>
+<tr>
+<td data-field="决策点">运行时与协议</td>
+<td data-field="当前处理">先验证可信内置插件、会话身份与重连。第三方隔离、加密库、语音服务及默认留存时限未冻结</td>
+<td data-field="何时需要确认">开放第三方执行、联网服务或数据持久化前复核</td>
+</tr>
+</tbody>
+</table></div>
+<p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。当前没有发布、部署、定时任务或修改远端的授权。</p>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.1</footer></main></div></body></html>

@@ -1,5 +1,7 @@
 # AGENTS.md
 
+**Android 伴侣项目**：先读根目录 `PLAN-companion.md` 的任务状态和验收条件。每次可交付更新都要同步根目录 `CHANGELOG.md`、规格书和 `COMPANION.html`（含完整日志）。逐项检查、独立复核后自动本地提交本功能及文档，核验提交和工作区。未获明确指示不推送、不发布。仅文档阶段不开始写业务代码。
+
 This file is the entry point for coding agents working in this repository. Keep it short and operational. Deep background lives in `docs/project/`.
 
 ## Project Overview
@@ -143,9 +145,9 @@ Copilot CLI 同步走 `<COPILOT_HOME 或 ~/.copilot>/hooks/hooks.json`，marker-
 
 ### 2. 分支开发
 
-- 每个功能从 `main` 开新分支，命名格式 `feat/<feature-name>`
-- 所有改动在分支上进行，功能完成后合并回 `main`
-- 不要直接在 `main` 上做功能改动
+- 从 `develop` 开临时 `feat/<feature-name>` 或 `fix/<name>`，每完成一个可验收功能自动提交一次。仅暂存本任务内容，不覆盖别人的工作。
+- 功能测试和独立复核通过后在本地合入 `develop`，保留检查结果。测试是检查步骤，无常驻 test 分支。遇到冲突或失败先解决，不能验证则记录阻塞，禁止合入。
+- `main` 只接收通过发布回归且用户明确要求发布或晋级的版本。不要在主分支直接开发。完整交接规则见 `PLAN-companion.md`。
 
 ### 3. 决策边界
 
@@ -169,7 +171,7 @@ Copilot CLI 同步走 `<COPILOT_HOME 或 ~/.copilot>/hooks/hooks.json`，marker-
 
 - 每次 commit 都应关联 spec 文档的某个阶段或步骤
 - spec 文档是活文档，随开发进展持续更新
-- 功能合并到 main 时，spec 文档应标记为"已完成"
+- 按实际进展区分已验证、已集成和已发布；仅实际发布后标为已发布。
 
 ### 6. Git Commit 规范
 
