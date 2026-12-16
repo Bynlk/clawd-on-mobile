@@ -7,6 +7,8 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 const { pathToFileURL } = require("node:url");
 
+const preview = process.argv.includes("--preview");
+const capture = process.argv.includes("--capture");
 if (!process.versions.electron) {
   const { spawnSync } = require("node:child_process");
   const { build } = require("../build");
@@ -20,11 +22,11 @@ if (!process.versions.electron) {
     if (process.env[key]) env[key] = process.env[key];
   }
   const result = spawnSync(executable, ["--user-data-dir=" + profile, "--disable-background-networking",
-    __filename, root], { cwd: profile, env, windowsHide: true, timeout: 45000, stdio: "inherit" });
+    __filename, ...process.argv.slice(3), root], { cwd: profile, env, windowsHide: true, timeout: preview ? 0 : 45000, stdio: "inherit" });
   if (result.error) throw result.error;
   assert.equal(result.status, 0);
   assert.equal(fs.readFileSync(path.join(profile, "result"), "utf8"), "passed");
-  console.log("Electron settings, sandbox bridge and utility process passed");
+  console.log(preview ? "Preview closed" : "Electron settings, sandbox bridge and utility process passed");
 } else {
   const { app, BrowserWindow, ipcMain, session } = require("electron");
   const root = process.argv.at(-1);
@@ -44,7 +46,9 @@ if (!process.versions.electron) {
       "get-pet-mouth-accessory-options", "getShortcutFailures", "list-agents", "end-text-scale-preview"]) {
       ipcMain.handle("settings:" + key, () => []);
     }
-    ipcMain.handle("settings:companions", () => []);
+    ipcMain.handle("settings:companions", (_event, payload) => payload?.op === "list"
+      ? { status: "ok", enabled: false, pets: [], assignments: {} }
+      : { status: "error", message: "Read-only preview" });
     ipcMain.handle("settings:get-text-scale-context", () => ({}));
     ipcMain.handle("settings:get-startup-render-state", () => ({}));
     ipcMain.handle("doctor:run-checks", () => []);
@@ -54,6 +58,7 @@ if (!process.versions.electron) {
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
         backgroundThrottling: false, preload: path.join(src, "preload-settings.js") },
     });
+    win.removeMenu();
     const wc = win.webContents;
     const failures = [];
     wc.on("preload-error", (_event, _file, error) => failures.push(error.message));
@@ -79,12 +84,50 @@ if (!process.versions.electron) {
     const toggle = "document.querySelector('#content [data-settings-focus-key=companion-toggle]')";
     await until("!!" + manager);
     await run(manager + ".click()");
+    if (preview || capture) {
+      // Keep only the plugin pages interactive. Never enable general settings writes.
+      await wc.insertCSS('.sidebar-item:not([id^="settings-navigation-companion-"]) { display:none !important; }');
+      await run(`(() => {
+        document.title = 'Clawd · 插件试运行 · 隔离环境';
+        document.addEventListener("keydown", event => {
+          const tabs = [...document.querySelectorAll('.sidebar-item[id^="settings-navigation-companion-"]')];
+          const current = tabs.indexOf(event.target);
+          if (current < 0 || !["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 :
+            (current + (event.key === "ArrowDown" ? 1 : -1) + tabs.length) % tabs.length;
+          tabs[next].focus();
+        }, true);
+      })()`);
+      await until("!!" + toggle + " && !" + toggle + ".disabled");
+      assert.equal(await run("document.getElementById('toastStack').childElementCount"), 0);
+      if (preview) {
+        const closed = new Promise(resolve => win.once("closed", resolve));
+        win.show();
+        await closed;
+        host.stop();
+        fs.writeFileSync(path.join(profile, "result"), "passed");
+        return;
+      }
+    }
+    async function screenshot(name) {
+      if (!capture) return;
+      await run("document.fonts.ready.then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))))");
+      const image = await wc.capturePage();
+      assert.ok(!image.isEmpty());
+      const output = path.join(profile, name + ".png");
+      fs.writeFileSync(output, image.toPNG());
+      console.log(output);
+    }
+    await screenshot("plugins");
     for (let cycle = 0; cycle < 2; cycle++) {
       await until("!!" + toggle + " && !" + toggle + ".disabled");
       await run(toggle + ".click()");
       await until("!!" + android);
       assert.equal((await read()).status, "running");
       await run(android + ".click()");
+      if (cycle === 0) await screenshot("android");
       await run(toggle + ".click()");
       await until("!" + android + " && document.activeElement === " + manager);
       assert.equal((await read()).status, "disabled");

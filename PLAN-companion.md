@@ -1,6 +1,6 @@
 # Clawd 伴侣项目规格书
 
-文档版本 0.8 · 2026-12-16 · Android 本地演示已构建 · 暂用名 Clawd Mobile
+文档版本 0.9 · 2026-12-16 · Windows 隔离试运行可复跑 · 暂用名 Clawd Mobile
 
 **构建时可以接入插件宿主，上游源码保持原样。** 用户已授权通过后搭建框架。真实会话定向收发仍待独立验证，当前不启动真实终端、不安装集成、不发布。
 
@@ -51,6 +51,8 @@
 **复跑。** 在仓库根目录获取完整历史 `git fetch https://github.com/rullerzhou-afk/clawd-on-desk.git main`，执行 `npm ci --prefix companion/build --ignore-scripts`、`node --test companion/tests/build.test.js`、`node companion/build`。对输出的 original 和 root 目录分别执行 `npm ci --prefix <目录> --ignore-scripts --replace-registry-host=always` 和 `node companion/tests/regression.js <目录>`。需要 Git、tar 和 Node 24。每次生成独立目录，失败时不产出该次 enhanced。回退可直接使用 original。禁止用探针副本发布。
 
 **框架范围。** companion/host、sdk、plugins/android 和 tests 只接入可信内置插件，以独立进程验证默认关闭、异常停用、回收和受限设置桥。动态管理页与 Android 侧栏须可反复启停、禁用时安全返回。companion/android 单独验证原生离线界面，不接入旧数据、真实配对或通信。风险为上游结构漂移、子进程失联、设置重复注册及 SDK 缺失。分别以拒绝构建、限时回收、交互测试、独立编译验证。
+
+**Windows 入口检查完成度 100%。** 按 [Windows 复跑说明](companion/README.md) 在根目录执行 `powershell.exe -NoProfile -File .\companion\preview.ps1 -CheckLatest -Capture`。PowerShell 5.1 与 7 已运行检查，核对上游 bb0f7767，19 项接入与桥接测试通过，真实 Electron 可生成插件页截图。使用 -Open 可进入交互预览。仅对隔离窗口提供插件页面，未测试完整桌宠或安装包。
 
 **上游同步目标。** 由 GitHub Actions 定期检查上游，按新 SHA 创建临时同步分支，向 develop 提交 PR，列出 Agent、协议、主题、接入点和测试变化。支持试合并与回退到上一已验证版本。同步 PR 须评审，不自动发布。当前尚未启用工作流或定时任务。
 
@@ -147,6 +149,11 @@ Kotlin + Jetpack Compose，独立 APK，手机与平板自适应。首版以现�
 3. 初次管理员绑定使用一次性短时凭据。管理员邀请其他用户，各自管理设备。区分管理员、普通用户与设备权限。管理员不能因此解密其他人的业务内容。支持撤销、限流、连接统计和过期邀请清理。
 4. 用户在桌面绑定中继，手机再扫电脑配对码，同时获得中继地址和对端身份。无需在手机重复填写服务器。局域网优先，VPN 与中继按配置切换，路由切换不得改变已认证对端。
 5. 升级前备份必要配置，支持健康检查失败回退、证书异常告警、卸载和可选清理。不要保存明文 SSH 凭据。默认只转发在线流量，手机重连向电脑补齐，电脑离线时只能查看本地缓存。
+
+### 新一轮框架验收
+
+- Windows 入口限定在 companion 目录。按固定 SHA 获取原版依赖，校验历史与接入点，默认仅执行隐藏窗口验证，可显式打开独立设置窗口，禁止对原用户设置、集成和会话产生写入。未知版本或安装失败中止，不自动改锁。
+- Android 仅在显式演示中增加文字往返。复用 SimulationClient，模拟电脑保留原操作结果，禁止访问真实网络或执行文本。完整目标隔离草稿、队列与回执，重建保留内存状态，退出清空。核对丢失回执时只查询原操作，撤权后禁止写入。验收包含两机同名目录、重建、过期结果、Kotlin 与 Node 契约及界面自动化。主要风险是跨会话写入、重发和演示误导。
 
 ### 本机协议验证范围
 
