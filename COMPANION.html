@@ -5,13 +5,42 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.1</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-16　·　需求已整理，等待确认　·　应用尚未开发</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.2</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-16　·　第 02 次更新 · 协作与迁移策略已确认　·　应用尚未开发</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
-<a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">待确认事项</a></div></header>
-<div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　待核验与暂定边界</a></nav></aside>
+<a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
+<div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
-<h3 id="l01">2026-12-16 · 01 · 确定首版范围与协作流程</h3>
+<h3 id="l01">2026-12-16 · 02 · 自动推送开发分支，保留旧版回退路径</h3>
+<p><strong>文档 0.2 · 协作规则已确认。</strong> 今后每完成一个功能，由 Agent 负责提交和推送，用户无需手动提醒。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>决定</th>
+<th>执行方式</th>
+<th>当前边界</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-field="决定">1B · 自动推送</td>
+<td data-field="执行方式">验收后提交，合入 develop，复检后自动推送 origin/develop 并比对提交号</td>
+<td data-field="当前边界">仅推开发分支，不强推，不自动发布</td>
+</tr>
+<tr>
+<td data-field="决定">2A + B · 保留旧版</td>
+<td data-field="执行方式">旧版继续留在 main。新版从最新上游独立起步，迁移前用历史标签和归档分支保留同一稳定提交</td>
+<td data-field="当前边界">本次未创建归档或标签。新版稳定并获准晋级后才替换 main</td>
+</tr>
+<tr>
+<td data-field="决定">3D · Android 最低版本</td>
+<td data-field="执行方式">委托实施 Agent 根据依赖、系统功能和设备测试确定 minSdk，记录依据</td>
+<td data-field="当前边界">尚未选定具体版本，未修改构建配置</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>核验与下一步。</strong> 本轮仅更新文档和 Agent 协作规则。核对 HTML 与 Markdown 内容、页面导航和分支范围。下一步仍为隔离验证，等待开始开发的指示。</p>
+<h3 id="l02">2026-12-16 · 01 · 确定首版范围与协作流程</h3>
 <p><strong>文档基线 · 尚未发布应用。</strong> 本次可以直接阅读项目手册、核对首版边界，或将设计任务转交给 Gemini / Opus。</p>
 <div class="scroll"><table>
 <thead>
@@ -47,7 +76,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.1 · 2026-12-16 · 需求基线待确认 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.2 · 2026-12-16 · 协作与迁移策略已确认 · 暂用名 Clawd Mobile</p>
 <p><strong>当前任务只交付文档。</strong> 新增应用功能尚未实施。首个技术验证是保留原终端，用手机向正确的现有会话发送消息并看到回复。不要将已讨论、已调研或已通过的上游测试写成新版交付。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -416,12 +445,12 @@
 <li>编码前遵循项目规格确认规则。记录范围、文件和验收；同一已批准范围内自主实施。测试是功能分支和 develop 的检查步骤，无永久 test 分支。用隔离环境处理真实会话、部署和升级实验。</li>
 <li>每次可交付更新先写根目录 CHANGELOG.md，最新在前，保留历史。使用日期与当日序号，写清用户可见变化、涉及范围、验证结果、未验证项和下一步。同步本规格阶段和 COMPANION.html。日志不得把计划当成果。</li>
 <li>对照规格逐项验证、独立复核，检查暂存差异。每完成一个功能自动执行一次本地提交，中文标题带阶段编号与规格名，包含功能、测试和三份文档；禁止顺带提交用户文件、密钥与生成缓存。核对提交与状态。无法通过验收时保留功能分支并记录阻塞，不宣称完成。</li>
-<li>验收通过后本地合入 develop 并复检。main 只在用户明确要求晋级且回归通过后更新。推送、远端 PR、打标签和发布分别遵循授权。每次正式发布保留可回退标签与发行说明。紧急修复从稳定版本隔离，验证后同步回 develop。</li>
+<li>每个功能或独立文档更新验收通过后，本地合入 develop 并复检，自动推送到 Bynlk/clawd-on-mobile 的 origin/develop。核对远端 SHA 与本地一致再报告成功。远端领先时先安全同步并重新验证；若有冲突或认证失败，保留本地提交，明确报告未同步，禁止强推。main 只在用户明确要求晋级且回归通过后更新。其他分支、标签、远端 PR 和发布另行授权。每次正式发布保留可回退标签与发行说明。紧急修复从稳定版本隔离，验证后同步回 develop。</li>
 </ol>
 <h3>每次更新 HTML 的固定步骤</h3>
 <p>以 PLAN-companion.md 为需求源，CHANGELOG.md 为唯一日志源。COMPANION.html 是存放在项目根目录的离线阅读版。更新时保留页面样式，替换日志区与正文区，更新首屏日期、最近变更、状态和章节导航。可使用 Markdown 表格渲染器生成静态内容。日后若获准再做自动生成和 CI 一致性检查。</p>
 <p>验收时按顺序核对每条日志标题、表格行及正文；核对目录锚点、离线资源、窄屏、打印和无脚本可读性。变更条目使用稳定日期与序号，避免把当前提交哈希写入自身文件。旧版忽略 PLAN-*.md，首次纳入 Git 要单独确认文件受跟踪，禁止批量强制添加其他计划。</p>
-<h2 id="s10">10　待核验与暂定边界</h2>
+<h2 id="s10">10　已定策略与待核验项</h2>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -432,14 +461,14 @@
 </thead>
 <tbody>
 <tr>
-<td data-field="决策点">旧 fork 与干净上游如何交接</td>
-<td data-field="当前处理">保留 main 及既有远端分支；先隔离验证，不重写历史</td>
-<td data-field="何时需要确认">首次替换产品基线前确认</td>
+<td data-field="决策点">旧版保留（已定）</td>
+<td data-field="当前处理">新版从实施时核对的最新上游开始，旧版继续留在 main。迁移前以同一旧版稳定提交建立历史标签和归档分支，核对两者均可回退</td>
+<td data-field="何时需要确认">本次只记录方案。新版稳定、回归通过并获准晋级后才替换 main，不重写历史</td>
 </tr>
 <tr>
-<td data-field="决策点">首发平台和系统下限</td>
-<td data-field="当前处理">优先 Windows 本机和 Android 真机；macOS、WSL、SSH 逐项验证。旧版 Android 8 支持不自动继承</td>
-<td data-field="何时需要确认">首轮设备兼容测试前确定最低 API</td>
+<td data-field="决策点">Android 系统下限（已委托 Agent）</td>
+<td data-field="当前处理">由实施 Agent 根据 Compose 与依赖最低要求、悬浮窗、前台服务、通知和实机覆盖确定 minSdk，不预设旧版 Android 8 下限</td>
+<td data-field="何时需要确认">首轮兼容测试前记录选择依据和设备矩阵，并验证最低版本。优先 Windows 与 Android 真机，macOS、WSL、SSH 分别验证</td>
 </tr>
 <tr>
 <td data-field="决策点">软件身份与发布</td>
@@ -453,5 +482,5 @@
 </tr>
 </tbody>
 </table></div>
-<p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。当前没有发布、部署、定时任务或修改远端的授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.1</footer></main></div></body></html>
+<p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.2</footer></main></div></body></html>

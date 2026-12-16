@@ -1,6 +1,6 @@
 # AGENTS.md
 
-**Android 伴侣项目**：先读根目录 `PLAN-companion.md` 的任务状态和验收条件。每次可交付更新都要同步根目录 `CHANGELOG.md`、规格书和 `COMPANION.html`（含完整日志）。逐项检查、独立复核后自动本地提交本功能及文档，核验提交和工作区。未获明确指示不推送、不发布。仅文档阶段不开始写业务代码。
+**Android 伴侣项目**：先读根目录 `PLAN-companion.md` 的任务状态和验收条件。每次可交付更新都要同步根目录 `CHANGELOG.md`、规格书和 `COMPANION.html`（含完整日志）。逐项检查、独立复核后自动本地提交本功能及文档，核验提交和工作区。检查通过并合入 develop 后自动推送至 origin/develop，核对远端提交。禁止强推。其余分支、标签、PR 和发布需另有明确指示。仅文档阶段不开始写业务代码。
 
 This file is the entry point for coding agents working in this repository. Keep it short and operational. Deep background lives in `docs/project/`.
 
@@ -146,7 +146,7 @@ Copilot CLI 同步走 `<COPILOT_HOME 或 ~/.copilot>/hooks/hooks.json`，marker-
 ### 2. 分支开发
 
 - 从 `develop` 开临时 `feat/<feature-name>` 或 `fix/<name>`，每完成一个可验收功能自动提交一次。仅暂存本任务内容，不覆盖别人的工作。
-- 功能测试和独立复核通过后在本地合入 `develop`，保留检查结果。测试是检查步骤，无常驻 test 分支。遇到冲突或失败先解决，不能验证则记录阻塞，禁止合入。
+- 功能测试和独立复核通过后在本地合入 `develop`，复检并自动推送 develop。远端领先时先安全同步、重新验证，遇冲突停止推送。测试是检查步骤，无常驻 test 分支。遇到冲突或失败先解决，不能验证则记录阻塞，禁止合入。
 - `main` 只接收通过发布回归且用户明确要求发布或晋级的版本。不要在主分支直接开发。完整交接规则见 `PLAN-companion.md`。
 
 ### 3. 决策边界
