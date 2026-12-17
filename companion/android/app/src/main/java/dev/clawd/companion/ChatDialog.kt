@@ -30,10 +30,8 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-internal fun ChatDialog(row: SessionRow, chat: LanChat, close: () -> Unit) {
-    Dialog(onDismissRequest = close, properties = DialogProperties(
-        usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn
-    )) {
+internal fun ChatDialog(row: SessionRow, chat: LanChat, embedded: Boolean = false, close: () -> Unit) {
+    val content: @Composable () -> Unit = {
         val scope = rememberCoroutineScope()
         val colors = MaterialTheme.colorScheme
         val list = rememberLazyListState()
@@ -198,6 +196,10 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, close: () -> Unit) {
             }
         }
     }
+    if (embedded) content()
+    else Dialog(onDismissRequest = close, properties = DialogProperties(
+        usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn
+    ), content = content)
 }
 
 @Composable

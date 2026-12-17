@@ -59,7 +59,7 @@ internal fun visibleSessions(devices: List<LanDevice>, now: Long = System.curren
 }
 
 @Composable
-internal fun SessionInfo(row: SessionRow, reply: LanReply? = null, close: () -> Unit) {
+internal fun SessionInfo(row: SessionRow, reply: LanReply? = null, embedded: Boolean = false, close: () -> Unit) {
     val deadline = reply?.expires
     var expired by remember(deadline) { mutableStateOf(false) }
     LaunchedEffect(deadline) {
@@ -68,24 +68,38 @@ internal fun SessionInfo(row: SessionRow, reply: LanReply? = null, close: () -> 
             expired = true
         }
     }
-    AlertDialog(onDismissRequest = close, title = { Text(stringResource(R.string.link_read)) },
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(row.title, style = MaterialTheme.typography.titleLarge)
-                Text(row.device + " · " + row.agent)
-                Text(row.project)
-                ActivityLabel(row)
-                if (row.needsAttention) Text(stringResource(R.string.browser_event_note),
-                    style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.link_time, DateFormat.getDateTimeInstance().format(Date(row.updatedAtMillis))))
-                if (reply != null && reply.sessionId == row.id && !expired && reply.expires > System.currentTimeMillis()) {
-                    SharedReply(row.agent, reply)
-                } else {
-                    Text(stringResource(R.string.link_privacy), style = MaterialTheme.typography.bodySmall)
-                }
+    val content: @Composable () -> Unit = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(row.title, style = MaterialTheme.typography.titleLarge)
+            Text(row.device + " · " + row.agent)
+            Text(row.project)
+            ActivityLabel(row)
+            if (row.needsAttention) Text(stringResource(R.string.browser_event_note),
+                style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.link_time, DateFormat.getDateTimeInstance().format(Date(row.updatedAtMillis))))
+            if (reply != null && reply.sessionId == row.id && !expired && reply.expires > System.currentTimeMillis()) {
+                SharedReply(row.agent, reply)
+            } else {
+                Text(stringResource(R.string.link_privacy), style = MaterialTheme.typography.bodySmall)
             }
-        }, confirmButton = { TextButton(onClick = close) { Text(stringResource(android.R.string.ok)) } })
+        }
+    }
+    val confirm: @Composable () -> Unit = {
+        TextButton(onClick = close) { Text(stringResource(android.R.string.ok)) }
+    }
+    if (embedded) {
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(stringResource(R.string.link_read), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                confirm()
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+        }
+    } else {
+        AlertDialog(onDismissRequest = close, title = { Text(stringResource(R.string.link_read)) },
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            text = content, confirmButton = confirm)
+    }
 }
 
 @Composable

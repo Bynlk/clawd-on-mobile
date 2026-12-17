@@ -66,65 +66,114 @@ internal class SessionSelection {
 @Composable
 internal fun BranchApp(prefs: Preferences, lan: LanController) {
     var tab by rememberSaveable { mutableStateOf(Tab.Sessions) }
-    val sessions = visibleSessions(lan.devices)
     val filters = remember { BrowserFilter() }
-    val selection = remember { SessionSelection() }
-    val selected = if (tab == Tab.Sessions) selection.current(sessions) else null
-    fun selectTab(next: Tab) {
-        if (next != Tab.Sessions) selection.close()
-        tab = next
-    }
-    if (selected != null) {
-        val lifecycle = (LocalActivityResultRegistryOwner.current as LifecycleOwner).lifecycle
-        DisposableEffect(lifecycle) {
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_PAUSE) selection.close()
-            }
-            lifecycle.addObserver(observer)
-            onDispose { lifecycle.removeObserver(observer) }
-        }
-        if (selected.chat != null) {
-            key(selected.stableKey, selected.chatEpoch, selected.chat) { ChatDialog(selected, lan.chat, selection::close) }
-        } else SessionInfo(selected, sharedReplyFor(selected, lan.devices), selection::close)
-    }
     val pages = rememberSaveableStateHolder()
-    BackHandler(tab != Tab.Sessions) { selectTab(Tab.Sessions) }
+    BackHandler(tab != Tab.Sessions) { tab = Tab.Sessions }
     Surface(color = MaterialTheme.colorScheme.background) {
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(Modifier.widthIn(max = 760.dp).fillMaxWidth().weight(1f)) {
-                Text(
-                    if (tab == Tab.Sessions) "Clawd" else stringResource(tab.label),
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).semantics { heading() },
-                    fontSize = 27.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.6).sp
-                )
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    when (tab) {
-                        Tab.Sessions -> SessionBrowser(
-                            feed = SessionFeed(
-                                sessions,
-                                emptySessionHint(lan.devices),
-                                canMark = { row -> tab == Tab.Sessions && row in visibleSessions(lan.devices) },
-                            ) {
-                                if (tab == Tab.Sessions) selection.open(it, lan.devices)
-                            },
-                            preferences = prefs,
-                            filters = filters,
-                            marks = lan.marks,
-                            onDevices = { selectTab(Tab.Devices) }
-                        )
-                        Tab.Devices -> pages.SaveableStateProvider(tab.name) {
-                            DevicesPage(lan) { Glyph(Tab.Devices, MaterialTheme.colorScheme.primary, Modifier.size(38.dp)) }
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+                if (tab == Tab.Sessions) {
+                    SessionWorkspace(prefs, { lan.devices }, lan.chat, filters, lan.marks,
+                        active = { tab == Tab.Sessions }, onDevices = { tab = Tab.Devices })
+                } else {
+                    Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+                        PageTitle(stringResource(tab.label))
+                        pages.SaveableStateProvider(tab.name) {
+                            if (tab == Tab.Devices) {
+                                DevicesPage(lan) { Glyph(Tab.Devices, MaterialTheme.colorScheme.primary, Modifier.size(38.dp)) }
+                            } else PreferencesPage(prefs)
                         }
-                        Tab.Me -> pages.SaveableStateProvider(tab.name) { PreferencesPage(prefs) }
                     }
                 }
             }
-            BranchBar(tab, ::selectTab)
+            BranchBar(tab) { tab = it }
         }
+    }
+}
+
+@Composable
+private fun PageTitle(title: String) {
+    Text(title, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).semantics { heading() },
+        fontSize = 27.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
+}
+
+@Composable
+internal fun SessionWorkspace(
+    prefs: Preferences,
+    devices: () -> List<LanDevice>,
+    chat: LanChat,
+    filters: BrowserFilter = remember { BrowserFilter() },
+    marks: SessionMarks? = null,
+    active: () -> Boolean = { true },
+    onDevices: () -> Unit = {},
+) {
+    // Host insets have already been consumed. A breakpoint change discards the
+    // selection and all old click handlers, but keeps the host's browser state.
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val wide = useSessionPanes(maxWidth.value.toInt())
+        val selection = remember(wide) { SessionSelection() }
+        val lifecycle = (LocalActivityResultRegistryOwner.current as LifecycleOwner).lifecycle
+        var generation by remember { mutableIntStateOf(0) }
+        DisposableEffect(lifecycle, selection) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE) {
+                    selection.close()
+                    generation++
+                }
+            }
+            lifecycle.addObserver(observer)
+            onDispose { lifecycle.removeObserver(observer) }
+        }
+        val snapshot = devices()
+        val sessions = visibleSessions(snapshot)
+        val selected = selection.current(sessions)
+        val mounted = generation
+        fun interactive() = mounted == generation && active() && lifecycle.currentState == Lifecycle.State.RESUMED
+        val browser: @Composable () -> Unit = {
+            key(mounted) {
+                SessionBrowser(
+                    feed = SessionFeed(sessions, emptySessionHint(snapshot),
+                        canMark = { interactive() && it in visibleSessions(devices()) }) {
+                        if (interactive()) selection.open(it, devices())
+                    },
+                    preferences = prefs, filters = filters, marks = marks,
+                    detailOpen = selected != null,
+                    onDevices = { if (interactive()) onDevices() }
+                )
+            }
+        }
+        val detail: (@Composable () -> Unit)? = if (selected == null) null else ({
+            SecureSessionPane(onClose = selection::close) {
+                SessionDetail(selected, snapshot, chat, embedded = true, close = selection::close)
+            }
+        })
+        Column((if (wide) Modifier else Modifier.widthIn(max = 760.dp)).fillMaxSize()) {
+            PageTitle("Clawd")
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                if (wide) {
+                    SessionPanes(browser, detail)
+                } else {
+                    browser()
+                    if (selected != null) {
+                        SessionDetail(selected, snapshot, chat, embedded = false, close = selection::close)
+                    }
+                }
+            }
+        }
+        BackHandler(wide && selected != null) { selection.close() }
+    }
+}
+
+@Composable
+private fun SessionDetail(
+    row: SessionRow, devices: List<LanDevice>, chat: LanChat, embedded: Boolean, close: () -> Unit,
+) {
+    key(row.stableKey, row.chatEpoch, row.chat) {
+        if (row.chat != null) ChatDialog(row, chat, embedded, close)
+        else SessionInfo(row, sharedReplyFor(row, devices), embedded, close)
     }
 }
 

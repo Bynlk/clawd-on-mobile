@@ -92,6 +92,7 @@ internal fun SessionBrowser(
     preferences: Preferences,
     filters: BrowserFilter = remember { BrowserFilter() },
     marks: SessionMarks? = null,
+    detailOpen: Boolean = false,
     onDevices: () -> Unit,
 ) {
     val sessions = feed?.sessions.orEmpty()
@@ -181,7 +182,7 @@ internal fun SessionBrowser(
         filters.query = ""
         filters.search = false
     }
-    BackHandler(search || attentionOnly || (browsing && steps && current != null)) {
+    BackHandler(!detailOpen && (search || attentionOnly || (browsing && steps && current != null))) {
         if (browsing && steps && current != null) navigate(path.dropLast(1))
         else if (search) closeSearch() else filters.attentionOnly = false
     }
