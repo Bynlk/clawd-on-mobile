@@ -5,12 +5,17 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.20</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 20 次更新 · Android　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.21</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 21 次更新 · 审批请求身份验证　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l21">2026-12-18 · 21 · 隔离验证审批与提问的请求身份</h3>
+<ul>
+<li>使用锁定上游的审批逻辑和自建测试请求，核对同名并发、电脑先处理、连接关闭和请求被替换的情况。手机仍按原权限显示待处理提示，尚未开放审批操作。</li>
+<li>10 组隔离测试通过，两个测试客户端提交相反决定时电脑仅回包一次。真实 Agent 和手机审批待验证，未发布。</li>
+</ul>
 <h3 id="l20">2026-12-18 · 20 · 桌宠跟随系统窗口跨应用显示</h3>
 <ul>
 <li>在「我的」选宠，点击「开启系统桌宠」并允许显示在其他应用上层。按 Home 或打开其他应用后，桌宠继续上下浮动。按住角色拖动，点击透明处可直接操作下层应用。</li>
@@ -176,7 +181,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.20 · 2026-12-18 · Android 系统悬浮桌宠 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.21 · 2026-12-18 · 审批请求身份验证 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -344,6 +349,42 @@
 <td data-field="目标">继承上游</td>
 <td data-field="历史与增量">Antigravity CLI 与其他 Agent 接收上游状态、图标和明确开放的能力</td>
 <td data-field="投递策略与限制">不独立维护旧 Gemini CLI。未提供的审批、聊天和历史不推断可用</td>
+</tr>
+</tbody>
+</table></div>
+<h3>P3 · 审批请求身份验证</h3>
+<p>按第 03 章先验证锁定上游的远程审批入口。仅在隔离测试中调用 bb0f7767 的 permission 模块，使用自建请求和客户端。宿主根据远端客户端对象及 AbortSignal 唯一绑定具体待处理对象，再逐次核验存活状态和原对象身份。严禁标题、目录及正文匹配，不给手机下发请求或授予决策权。</p>
+<p>修改 companion/host 的独立绑定模块和 companion/tests 的隔离测试，验证同名并发不串线、缺失或歧义拒绝、连接结束或对象替换后旧请求失效、电脑先处理时迟到决定无效。验证提问和普通审批的注册时序，明确可信会话匹配仍需哪些条件。风险是上游先调用客户端再登记请求、延迟移除和客户端覆盖。此步骤不启用生产审批。</p>
+<p><strong>第 21 次更新，隔离身份验证 100%。</strong> 10 组专项测试使用锁定上游的审批注册和裁决代码，自建客户端及 EventEmitter 模拟 HTTP 响应。确认普通审批、提问均在回调之后登记，跨绑定器不能重复认领。同一请求的两个客户端给出相反决定时只产生一次回包。同步检查中断开、原对象换绑、电脑先处理后迟到决定均无法重新生效。</p>
+<p>信任边界是锁定上游在主进程内建立的首份登记记录。首次读取之前，若有人复制登记记录且保留全部相同的客户端、控制器和信号引用，无法辨别副本。首次定位后绑定原对象。接入手机前仍需唯一匹配当前电脑、设备、会话、Agent、运行实例和环境，再核对独立审批授权。本轮未注册生产客户端，未向插件传递请求，也未实测真实 Claude Code 或 Codex 审批。</p>
+<p>后续手机接入的验收约束如下。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>合格表现</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-field="场景">仅工作状态或已有聊天授权</td>
+<td data-field="合格表现">可按原权限提醒，不下发命令和问题，不出现决策按钮</td>
+</tr>
+<tr>
+<td data-field="场景">审批已独立授权，未授权聊天</td>
+<td data-field="合格表现">仍可进入目标请求，不能查看历史或把回答当聊天投递</td>
+</tr>
+<tr>
+<td data-field="场景">电脑和两部手机同时决定</td>
+<td data-field="合格表现">仅首个有效决定生效，其他设备撤卡。请求消失不能作为执行成功的证据</td>
+</tr>
+<tr>
+<td data-field="场景">断网、后台、过期、切换设备和目标变化</td>
+<td data-field="合格表现">原操作失效，不补发，不自动选择。恢复后仅显示电脑重新核实的请求</td>
+</tr>
+<tr>
+<td data-field="场景">多选、自由回答和多步提问</td>
+<td data-field="合格表现">仅展示上游允许的操作。问题答案不与聊天草稿混用，返回或取消不能代为拒绝</td>
 </tr>
 </tbody>
 </table></div>
@@ -676,4 +717,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.20</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.21</footer></main></div></body></html>
