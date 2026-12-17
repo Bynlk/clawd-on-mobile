@@ -69,7 +69,11 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
     val sessions = visibleSessions(lan.devices)
     val filters = remember { BrowserFilter() }
     val selection = remember { SessionSelection() }
-    val selected = selection.current(sessions)
+    val selected = if (tab == Tab.Sessions) selection.current(sessions) else null
+    fun selectTab(next: Tab) {
+        if (next != Tab.Sessions) selection.close()
+        tab = next
+    }
     if (selected != null) {
         val lifecycle = (LocalActivityResultRegistryOwner.current as LifecycleOwner).lifecycle
         DisposableEffect(lifecycle) {
@@ -84,7 +88,7 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
         } else SessionInfo(selected, sharedReplyFor(selected, lan.devices), selection::close)
     }
     val pages = rememberSaveableStateHolder()
-    BackHandler(tab != Tab.Sessions) { tab = Tab.Sessions }
+    BackHandler(tab != Tab.Sessions) { selectTab(Tab.Sessions) }
     Surface(color = MaterialTheme.colorScheme.background) {
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
@@ -98,23 +102,23 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
                     letterSpacing = (-0.6).sp
                 )
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    pages.SaveableStateProvider(tab.name) {
-                        when (tab) {
-                            Tab.Sessions -> SessionBrowser(
-                                feed = SessionFeed(sessions, emptySessionHint(lan.devices)) {
-                                    selection.open(it, lan.devices)
-                                },
-                                preferences = prefs,
-                                filters = filters,
-                                onDevices = { tab = Tab.Devices }
-                            )
-                            Tab.Devices -> DevicesPage(lan) { Glyph(Tab.Devices, MaterialTheme.colorScheme.primary, Modifier.size(38.dp)) }
-                            Tab.Me -> PreferencesPage(prefs)
+                    when (tab) {
+                        Tab.Sessions -> SessionBrowser(
+                            feed = SessionFeed(sessions, emptySessionHint(lan.devices)) {
+                                if (tab == Tab.Sessions) selection.open(it, lan.devices)
+                            },
+                            preferences = prefs,
+                            filters = filters,
+                            onDevices = { selectTab(Tab.Devices) }
+                        )
+                        Tab.Devices -> pages.SaveableStateProvider(tab.name) {
+                            DevicesPage(lan) { Glyph(Tab.Devices, MaterialTheme.colorScheme.primary, Modifier.size(38.dp)) }
                         }
+                        Tab.Me -> pages.SaveableStateProvider(tab.name) { PreferencesPage(prefs) }
                     }
                 }
             }
-            BranchBar(tab) { tab = it }
+            BranchBar(tab, ::selectTab)
         }
     }
 }

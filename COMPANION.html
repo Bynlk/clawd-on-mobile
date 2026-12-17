@@ -5,12 +5,17 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.26</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 26 次更新 · 会话分组顺序　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.27</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 27 次更新 · 跨页保留浏览位置　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l27">2026-12-18 · 27 · 跨页保留浏览位置</h3>
+<ul>
+<li>从会话页切到设备或我的再返回时，目标是回到原来的会话、展开位置和搜索光标。只在本次页面宿主内存中保留，不写入持久存储。</li>
+<li>最近、项目和组合分别保留浏览位置。列表重排时按来源寻找原会话，原目标失效时返回有效上级或起点。离页前的旧点击失效。Android 单元 88 项通过，含界面套件 131 项通过、2 项截图测试跳过。已修复返回时短暂闪顶的问题，MuMu 录到的四次返回均直接显示原位置。未验证实体双机。下一步为收藏、置顶和排序。未发布。</li>
+</ul>
 <h3 id="l26">2026-12-18 · 26 · 按电脑、Agent 或项目浏览会话</h3>
 <ul>
 <li>在会话的项目区或“我的”页选择六种分组顺序。项目优先时可以把多台电脑的同名项目放在一起，打开会话前仍能看清来源。首次使用保留电脑、Agent、项目、会话的顺序。已配对时设备页先列出电脑，再显示添加入口。</li>
@@ -208,7 +213,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.26 · 2026-12-18 · 会话分组顺序 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.27 · 2026-12-18 · 跨页保留浏览位置 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -468,10 +473,11 @@
 </ul>
 <p><strong>0.26 实装。</strong> 设备页先列已配对电脑再显示添加入口，未配对时直接显示添加入口。项目和组合页空态允许预设分组顺序，组合页折叠时也显示入口。全局需关注快捷入口与当前浏览层级分开标识。同名电脑显示局域网地址，名称和地址都相同时再按配对顺序显示本机编号。显示标签不参与路由。选择会话时与弹窗刷新时都核对设备、会话、Agent、项目、权限类型和授权代次，换权后需要重新选择。标题和更新时间的正常刷新保留弹窗。搜索词只保留在本次页面宿主内存，切换标签不丢失，未写入存储。</p>
 <p><strong>0.26 盲审修复后自动化验收 100%。</strong> Android 单元 83 项通过，含界面套件共 118 项通过，2 项截图测试跳过。GroupOrderSmoke 的同名目标测试使用正式选择逻辑，先由全局入口打开编号 2，再进入编号 1 的同名会话，核对设备和会话标识，并确认旧入口失效。详情保留防截屏，录屏本身不证明打开目标。GroupOrderSmoke 在模拟界面覆盖六种顺序下的同名电脑和会话、跨页切换恢复搜索与需关注、逐级返回、撤销后旧点击失效、320 dp 深色模式重建。SessionSelectionSmoke 用正式选择逻辑与详情弹窗模拟摘要转聊天、读写变化、授权代次直接替换和撤权。未运行真实会话或实体双机测试。</p>
-<p>A05 下一项 · 跨页保留浏览位置（规格准备，0.26 合入后实施）。在同一页面宿主生命周期内，从会话切到设备或我的再返回，保留最近、项目、组合各自的可见位置、组合展开、树形展开、逐级路径、搜索文字与光标选区、需关注条件。返回时不自动弹出键盘或重开详情。改变分组顺序、浏览方式或筛选条件时清除不适用的位置和路径，保留仍有效的筛选。</p>
+<p>A05 · 0.27 跨页保留浏览位置。在同一页面宿主生命周期内，从会话切到设备或我的再返回，保留最近、项目、组合各自的可见位置、组合展开、树形展开、逐级路径、搜索文字与光标选区、需关注条件。返回时不自动弹出键盘或重开详情。改变分组顺序、浏览方式或筛选条件时清除不适用的位置和路径，保留仍有效的筛选。</p>
 <p>方案与分工。前端调整 BranchShell.kt、SessionBrowser.kt，将浏览状态留在宿主内存，区分首次进入、主动改筛选和跨页返回，避免首次组合强制回顶。后端在 SessionIndex.kt 或独立模型及单测中按设备和会话稳定键、分组完整路径恢复锚点与像素偏移，数据更新仅使用当前获准行，目标消失时退回有效上级或列表起点，禁止按标题或旧索引选中替代行。搜索词、选区、路径及会话内容不写入持久存储或系统保存状态。</p>
 <p>设计核对焦点和路径可读性，交互体验用隔离双机长列表实录。验收覆盖三种页面模式、树形与逐级、搜索中间插入、设备和我的往返、同名重排、目标撤权及换序。未变列表返回时首个可见内容及偏移保持，重排后仍定位同一来源，旧回调不得打开已失效目标。补模拟界面与单元回归，独立代码审查及新盲审分别记录。风险包括长分支内部重排、滚动重置、隐私泄露及误操作。跨进程位置恢复、收藏和审批另列。</p>
 <p>接续记录。0.26 固定代码审查与修复后三人独立盲审均通过。MuMu 1 修订实录 01、02、03 和 03a 覆盖双机编号、在线状态、跨页筛选、未配对入口和重启后按 Agent 浏览。盲审依据录屏与截图，详情目标另由隔离界面断言核验。恢复时核对 develop 与远端提交、Android 两套测试报告和体验包哈希，下一项按 A05 跨页保留浏览位置规格处理回顶和光标变化。</p>
+<p>0.27 自动化验收 100%。Android 单元 88 项通过，含界面共 131 项通过、2 项截图测试跳过。BrowserReturnSmoke 覆盖长列表三种模式往返、离页重排、逐级撤权回退、搜索选区与焦点、旧点击失效及逐帧检查。固定审查发现的离页回调问题已修复复核。针对盲审发现的短暂闪顶，首次布局前即恢复位置。MuMu 1 使用两台隔离服务各 36 条合成记录，离页插入一条后返回。两名新盲审员核对最近与组合长分支实录，四次返回的首个可见列表帧均在原位。结论限录到的画面，自动选区由模拟界面测试验证。未验证实体双机或真实用户会话。恢复时核对 develop 与远端、anchor27-r4-prod 和 order-anchor27-r5-ui 日志及体验包哈希，下一项为 A05 收藏、置顶及状态或活动排序。</p>
 <h3>P2 · 实时会话工作台</h3>
 <p>按第 07 章继续。复用已授权的会话摘要渠道，限定为工作状态、需关注提示和更新时间，拒绝正文与命令。新增状态必须按设备显式授权，不自动扩展旧授权。上游状态只能证明最近事件，不能当作仍有效的审批。Android 近期列表与树形优先展示中断、提示，支持筛选和一键定位；保留同名电脑隔离及无数据回退。</p>
 <p>修改 host 的摘要适配与授权面板、插件白名单、Android 会话模型与浏览页、测试。验收旧版字段缺失、未知状态、取消授权、更新重排、搜索、无结果与设备断线，检查真实插件到 JVM 的状态变化。风险为状态过时、越权及动态列表误触。禁止启动真实终端。</p>
@@ -761,8 +767,8 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A05 Branch 导航</td>
-<td data-field="当前证据">实装，最近、项目、组合，逐级或树形。0.26 支持六种顺序、项目跨机聚合、搜索和需关注，JVM 与模拟界面覆盖</td>
-<td data-field="剩余与下一步验收">双实机同名目标验收。恢复路径、展开与滚动，补齐置顶收藏、排序及平板双栏</td>
+<td data-field="当前证据">实装，最近、项目、组合，逐级或树形。0.26 支持六种顺序、项目跨机聚合、搜索和需关注，0.27 支持在同一页面宿主内恢复路径、展开状态、滚动位置和选区，JVM 与模拟界面覆盖</td>
+<td data-field="剩余与下一步验收">双实机同名目标验收。补齐置顶收藏、排序及平板双栏</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A06 工作台与状态</td>
@@ -876,4 +882,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.26</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.27</footer></main></div></body></html>
