@@ -103,20 +103,78 @@ def apng_frames(data):
     return [(frames[a][0], sum(ms for _, ms in frames[a:b])) for a, b in zip(cuts, cuts[1:])]
 
 
-def atlas(frames, dest):
+def union(boxes):
+    x, y, r, b = zip(*boxes)
+    return min(x), min(y), max(r), max(b)
+
+
+def span(box):
+    return max(box[2] - box[0], box[3] - box[1])
+
+
+def project(box, scale, dx, dy):
+    return tuple(p * scale + shift for p, shift in zip(box, (dx, dy, dx, dy)))
+
+
+def placement(theme, name, frames):
+    """Map source pixels to desktop CSS pixels relative to centerX and baselineY."""
+    layout = theme['layout']
+    view = theme.get('fileViewBoxes', {}).get(name, theme['viewBox'])
+    obj = theme['objectScale']
+    factor = obj.get('fileScales', {}).get(name, 1)
+    shift = obj.get('fileOffsets', {}).get(name, {})
+    unit = 576 * layout['visibleHeightRatio'] / layout['contentBox']['height'] * factor
+    width, height = frames[0][0].size
+    # Desktop IMG aligns the intrinsic image bottom to the viewBox bottom.
+    # Our 576 square Calico SVG capture contains vertical letterboxing (4:3).
+    if name == 'calico-idle-follow.svg':
+        bottom = (height + width * 1152 / 1536) / 2
+    elif name.endswith('.apng'):
+        bottom = height
+    else:
+        bottom = (height + width * view['height'] / view['width']) / 2
+    scale = unit * view['width'] / width
+    dx = (view['x'] - layout['centerX']) * unit + shift.get('x', 0)
+    dy = (view['y'] + view['height'] - layout['baselineY']) * unit - shift.get('y', 0) - bottom * scale
     bounds = [im.getbbox() for im, _ in frames]
     if not all(bounds):
-        raise ValueError(f'Blank frame in {dest}')
-    x, y, r, b = zip(*bounds)
-    box = min(x), min(y), max(r), max(b)
-    w, h = box[2] - box[0], box[3] - box[1]
-    scale = (SIZE - 8) / max(w, h)
-    dims = round(w * scale), round(h * scale)
-    offset = [(SIZE - n) // 2 for n in dims]
+        raise ValueError(f'Blank frame in {name}')
+    box = union(bounds)
+    # Keep the crop origin. Cropping here only reduces intermediate memory.
+    cropped = [(im.crop(box), ms) for im, ms in frames]
+    return cropped, project(box, scale, dx, dy)
+
+
+def raster_mapping(source_size, bounds, common):
+    # Preserve subpixel alignment. Round only the enclosing destination rectangle.
+    scale = (SIZE - 8) / span(common)
+    dx = (SIZE - (common[0] + common[2]) * scale) / 2
+    dy = (SIZE - (common[1] + common[3]) * scale) / 2
+    l, t, r, b = project(bounds, scale, dx, dy)
+    x, y = math.floor(l + 1e-8), math.floor(t + 1e-8)
+    right, bottom = math.ceil(r - 1e-8), math.ceil(b - 1e-8)
+    if min(x, y, SIZE - right, SIZE - bottom) < 4:
+        raise ValueError(f'Insufficient margin for {bounds}')
+    w, h = source_size
+    ratio = w / (r - l)
+    if abs(h / (b - t) - ratio) > 1e-6:
+        raise ValueError('Nonuniform scaling')
+    dims = right - x, bottom - y
+    pad = math.ceil(ratio) + 1
+    sample = project((x - l, y - t, right - l, bottom - t), ratio, pad, pad)
+    return (x, y), dims, pad, sample, (dx, dy)
+
+
+def atlas(frames, dest, bounds, common, canvas_scale, verify=None):
+    (x, y), dims, pad, sample, (dx, dy) = raster_mapping(frames[0][0].size, bounds, common)
+    w, h = frames[0][0].size
+    right, bottom = x + dims[0], y + dims[1]
     cells, durations = [], []
     for frame, ms in frames:
         cell = Image.new('RGBA', (SIZE, SIZE))
-        cell.paste(frame.crop(box).resize(dims, Image.Resampling.LANCZOS), offset)
+        src = Image.new('RGBA', (w + 2 * pad, h + 2 * pad))
+        src.paste(frame, (pad, pad))
+        cell.paste(src.resize(dims, Image.Resampling.LANCZOS, box=sample), (x, y))
         if cells and cells[-1].tobytes() == cell.tobytes():
             durations[-1] += ms
         else:
@@ -127,11 +185,40 @@ def atlas(frames, dest):
     sheet = Image.new('RGBA', (SIZE * COLS, SIZE * math.ceil(len(cells) / COLS)))
     for i, cell in enumerate(cells):
         sheet.paste(cell, (i % COLS * SIZE, i // COLS * SIZE))
+    meta = dict(size=SIZE, columns=COLS, canvasScale=canvas_scale, durations=durations)
+    if verify is not None:
+        verify(dest, sheet, meta, (x, y), dims, pad, sample)
+        return
     dest.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(dest.with_suffix('.png'), compress_level=9)
-    meta = dict(size=SIZE, columns=COLS, durations=durations)
     dest.with_suffix('.json').write_text(json.dumps(meta) + '\n', encoding='utf8')
-    print(f'{dest.parent.name}/{dest.name}: {len(cells)} frames {sum(durations)}ms crop={box}', flush=True)
+    print(f'{dest.parent.name}/{dest.name}: {len(cells)} frames {sum(durations)}ms bounds={(x, y, right, bottom)} anchor={dx:.3f},{dy:.3f}', flush=True)
+
+
+def generate(browser, theme, windows, only_state=None, audit=None):
+    config = json.loads(source(f'themes/{theme}/theme.json'))
+    mapping = config['states']
+    poses = {}
+    prefix = 'assets/svg/' if theme == 'clawd' else f'themes/{theme}/assets/'
+    for state, period in zip(STATES, windows):
+        name = mapping[state][0]
+        data = source(prefix + name)
+        frames = apng_frames(data) if name.endswith('.apng') else svg_frames(browser, data, period)
+        if audit:
+            audit.record(config, state, name, frames)
+        else:
+            print(name, flush=True)
+        poses[state] = placement(config, name, frames)
+        del frames
+    common = union(bounds for _, bounds in poses.values())
+    canvas_scale = round(span(common) / span(poses['idle'][1]), 7)
+    if not 1 <= canvas_scale <= 4:
+        raise ValueError(f'Unsupported multiplier: {canvas_scale}')
+    print(f'{theme}: canvasScale={canvas_scale} joint={common}', flush=True)
+    for state, (frames, bounds) in poses.items():
+        if only_state is None or only_state == state:
+            atlas(frames, OUT / theme / state, bounds, common, canvas_scale,
+                  verify=audit.verify if audit else None)
 
 
 def main():
@@ -145,16 +232,7 @@ def main():
         for theme, windows in WINDOW.items():
             if args.theme and theme != args.theme:
                 continue
-            mapping = json.loads(source(f'themes/{theme}/theme.json'))['states']
-            prefix = 'assets/svg/' if theme == 'clawd' else f'themes/{theme}/assets/'
-            for state, period in zip(STATES, windows):
-                if args.state and state != args.state:
-                    continue
-                name = mapping[state][0]
-                data = source(prefix + name)
-                print(name, flush=True)
-                frames = apng_frames(data) if name.endswith('.apng') else svg_frames(browser, data, period)
-                atlas(frames, OUT / theme / state)
+            generate(browser, theme, windows, args.state)
         browser.close()
 
 

@@ -22,7 +22,36 @@ import android.view.WindowManager.LayoutParams
 import java.io.File
 import kotlin.math.roundToInt
 
-internal data class PetFrame(val image: Bitmap, val region: Region?, val tiles: List<PetBox>)
+internal data class PetFrame(
+    val image: Bitmap, val region: Region?, val tiles: List<PetBox>,
+    val width: Int = image.width, val height: Int = image.height,
+    val offsetX: Int = 0, val offsetY: Int = 0,
+)
+
+// Raster and mask are local to the small bitmap. Translate both exactly once into
+// the fixed canvas. Legacy tile windows also use canvas coordinates for placement.
+internal fun motionFrame(
+    bitmap: Bitmap, legacy: Boolean, side: Int, ox: Int, oy: Int, source: IntArray, cellSize: Int,
+): PetFrame {
+    val sampled = bitmap.argb()
+    if (sampled.none { it ushr 24 != 0 }) {
+        // Extremely small windows may miss thin strokes. Project from the original cell
+        // in canvas coordinates, never from a cropped or already empty bitmap.
+        val projected = projectPetPixels(source, cellSize, cellSize, side, side)
+        val full = Bitmap.createBitmap(projected, side, side, Bitmap.Config.ARGB_8888)
+        return maskedFrame(full, projected, projected, legacy)
+    }
+    if (legacy) {
+        val layout = petCanvasTiles(sampled, PetBox(ox, oy, ox + bitmap.width, oy + bitmap.height), side)
+        val bounds = layout.bounds
+        val raster = if (layout.pixels === sampled) bitmap else Bitmap.createBitmap(
+            layout.pixels, bounds.width, bounds.height, Bitmap.Config.ARGB_8888)
+        return PetFrame(raster, null, layout.boxes, side, side, bounds.left, bounds.top)
+    }
+    val local = maskedFrame(bitmap, sampled, sampled, false)
+    local.region?.translate(ox, oy)
+    return PetFrame(local.image, local.region, listOf(PetBox(0, 0, side, side)), side, side, ox, oy)
+}
 
 private fun Bitmap.argb(): IntArray = IntArray(width * height).also {
     getPixels(it, 0, width, 0, 0, width, height)
@@ -47,11 +76,17 @@ internal fun renderPetFrame(source: Bitmap, size: Int, legacy: Boolean): PetFram
     val scale = size.toFloat() / maxOf(source.width, source.height)
     val w = (source.width * scale).roundToInt().coerceAtLeast(1)
     val h = (source.height * scale).roundToInt().coerceAtLeast(1)
-    val scaled = Bitmap.createScaledBitmap(source, w, h, true)
+    val scaled = if (w == source.width && h == source.height) source else Bitmap.createScaledBitmap(source, w, h, true)
     val sampled = scaled.argb()
     val pixels = if (sampled.any { it ushr 24 != 0 }) sampled
         else projectPetPixels(source.argb(), source.width, source.height, w, h)
     require(pixels.any { it ushr 24 != 0 }) { "Empty pet" }
+    return maskedFrame(scaled, sampled, pixels, legacy)
+}
+
+private fun maskedFrame(scaled: Bitmap, sampled: IntArray, pixels: IntArray, legacy: Boolean): PetFrame {
+    val w = scaled.width
+    val h = scaled.height
     fun raster(argb: IntArray) = if (argb === sampled) scaled
         else Bitmap.createBitmap(argb, w, h, Bitmap.Config.ARGB_8888)
     if (legacy) {
@@ -83,15 +118,8 @@ internal class PetOverlayWindow(
     } else service
     private val manager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val position = service.getSharedPreferences("pet_position", Context.MODE_PRIVATE)
-    private var fx = position.getFloat("x", .82f)
-    private var fy = position.getFloat("y", .54f)
-    private var maxX = 0
-    private var maxY = 0
-    private var x = 0
-    private var y = 0
-    private var downX = 0f
-    private var downY = 0f
-    private var dragging = false
+    private val horizontal = PetDragAxis(position.getFloat("x", .82f))
+    private val vertical = PetDragAxis(position.getFloat("y", .54f))
     private val windows = mutableListOf<Tile>()
     private var pressed: Tile? = null
     private var left = 0
@@ -106,6 +134,8 @@ internal class PetOverlayWindow(
         private val src = Rect()
         private val dst = Rect()
         private var image: Bitmap? = null
+        private var boxLeft = 0
+        private var boxTop = 0
         val params = WindowManager.LayoutParams(
             1, 1, this@PetOverlayWindow.type, LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT
@@ -122,7 +152,8 @@ internal class PetOverlayWindow(
             image?.let { canvas.drawBitmap(it, src, dst, paint) }
         }
 
-        fun bind(bitmap: Bitmap, box: PetBox?, opacity: Float) {
+        fun bind(frame: PetFrame, box: PetBox?, opacity: Float) {
+            val bitmap = frame.image
             val wasActive = image != null
             if (!wasActive && box == null) return
             image = if (box == null) null else bitmap
@@ -133,8 +164,17 @@ internal class PetOverlayWindow(
                 params.height = 1
                 true
             } else {
-                src.set(box.left, box.top, box.right, box.bottom)
-                dst.set(0, 0, box.width, box.height)
+                boxLeft = box.left
+                boxTop = box.top
+                if (native) {
+                    src.set(0, 0, bitmap.width, bitmap.height)
+                    dst.set(src)
+                    dst.offset(frame.offsetX, frame.offsetY)
+                } else {
+                    src.set(box.left, box.top, box.right, box.bottom)
+                    src.offset(-frame.offsetX, -frame.offsetY)
+                    dst.set(0, 0, box.width, box.height)
+                }
                 val changed = !wasActive || params.width != box.width || params.height != box.height ||
                     params.x != this@PetOverlayWindow.left + box.left || params.y != this@PetOverlayWindow.top + box.top
                 params.width = box.width
@@ -151,16 +191,14 @@ internal class PetOverlayWindow(
 
         fun place() {
             if (image == null) return
-            params.x = this@PetOverlayWindow.left + src.left
-            params.y = this@PetOverlayWindow.top + src.top
+            params.x = this@PetOverlayWindow.left + boxLeft
+            params.y = this@PetOverlayWindow.top + boxTop
             manager.updateViewLayout(this, params)
         }
     }
 
-    private fun positionFor(image: Bitmap) {
-        frameWidth = image.width
-        frameHeight = image.height
-        val bounds = if (Build.VERSION.SDK_INT >= 30) {
+    private fun availableBounds(): Rect {
+        return if (Build.VERSION.SDK_INT >= 30) {
             val metrics = manager.currentWindowMetrics
             val bars = metrics.windowInsets.getInsetsIgnoringVisibility(
                 WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
@@ -170,16 +208,31 @@ internal class PetOverlayWindow(
             val metrics = context.resources.displayMetrics
             Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
         }
-        maxX = (bounds.width() - image.width).coerceAtLeast(0)
-        maxY = (bounds.height() - image.height).coerceAtLeast(0)
-        x = (if (dragging) x else (fx * maxX).roundToInt()).coerceIn(0, maxX)
-        y = (if (dragging) y else (fy * maxY).roundToInt()).coerceIn(0, maxY)
-        left = x
-        top = y
+    }
+
+    fun canvasLimit(): Int = availableBounds().let { minOf(it.width(), it.height()).coerceAtLeast(1) }
+
+    private fun positionFor(frame: PetFrame) {
+        frameWidth = frame.width
+        frameHeight = frame.height
+        val bounds = availableBounds()
+        horizontal.layout(bounds.width() - frame.width)
+        vertical.layout(bounds.height() - frame.height)
+        left = horizontal.pixel
+        top = vertical.pixel
     }
 
     fun configurationChanged() {
+        // Pointer coordinates from the old display must never become a new saved anchor.
+        cancelDrag()
         frameWidth = 0
+    }
+
+    private fun cancelDrag() {
+        pressed = null
+        windows.firstOrNull()?.removeCallbacks(dragFrame)
+        horizontal.cancel()
+        vertical.cancel()
     }
 
     private var currentMask: Region? = null
@@ -193,7 +246,7 @@ internal class PetOverlayWindow(
         if (switching && next.region != null) return
         if (windows.isNotEmpty() && native != (next.region != null)) close()
         native = next.region != null
-        if (frameWidth != next.image.width || frameHeight != next.image.height) positionFor(next.image)
+        if (frameWidth != next.width || frameHeight != next.height) positionFor(next)
         val initial = windows.isEmpty()
         // Keep a bounded pool for pre-33 Android. Unused slots are invisible and non-touchable.
         if (initial) repeat(if (native) 1 else MAX_PET_TILES) {
@@ -209,7 +262,7 @@ internal class PetOverlayWindow(
         val held = pressed?.let { windows.indexOf(it) } ?: -1
         for ((index, tile) in windows.withIndex()) {
             val slot = petTileSlot(index, held, next.tiles.size)
-            tile.bind(next.image, next.tiles.getOrNull(slot), if (native) opacity else 1f)
+            tile.bind(next, next.tiles.getOrNull(slot), if (native) opacity else 1f)
         }
         if (initial) first.post {
             if (windows.firstOrNull() !== first) return@post
@@ -249,45 +302,80 @@ internal class PetOverlayWindow(
         }
     }
 
-    private val dragFrame = Runnable { move(x, y) }
+    private val dragFrame = Runnable { move(horizontal.pixel, vertical.pixel) }
 
     private fun touch(tile: Tile, event: MotionEvent): Boolean {
+        if (frameWidth == 0) return true
         if (pressed != null && pressed !== tile) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 pressed = tile
-                dragging = true
-                downX = event.rawX - left
-                downY = event.rawY - top
+                horizontal.begin(event.rawX, left)
+                vertical.begin(event.rawY, top)
             }
-            MotionEvent.ACTION_MOVE -> if (dragging) {
-                x = (event.rawX - downX).roundToInt().coerceIn(0, maxX)
-                y = (event.rawY - downY).roundToInt().coerceIn(0, maxY)
+            MotionEvent.ACTION_MOVE -> if (pressed === tile) {
+                horizontal.move(event.rawX)
+                vertical.move(event.rawY)
                 windows.firstOrNull()?.let { root ->
                     root.removeCallbacks(dragFrame)
                     root.postOnAnimation(dragFrame)
                 }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> if (dragging) {
-                pressed = null
-                dragging = false
-                fx = x.toFloat() / maxX.coerceAtLeast(1)
-                fy = y.toFloat() / maxY.coerceAtLeast(1)
-                position.edit().putFloat("x", fx).putFloat("y", fy).apply()
-                windows.firstOrNull()?.removeCallbacks(dragFrame)
-                move(x, y)
+            MotionEvent.ACTION_UP -> if (pressed === tile) {
+                horizontal.commit()
+                vertical.commit()
+                position.edit().putFloat("x", horizontal.anchor).putFloat("y", vertical.anchor).apply()
+                cancelDrag()
+                move(horizontal.pixel, vertical.pixel)
+            }
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> if (pressed === tile) {
+                cancelDrag()
+                move(horizontal.pixel, vertical.pixel)
             }
         }
         return true
     }
 
     fun close() {
-        dragging = false
-        pressed = null
+        cancelDrag()
         currentMask = null
         switching = false
-        windows.firstOrNull()?.removeCallbacks(dragFrame)
+        frameWidth = 0
         for (tile in windows.asReversed()) runCatching { manager.removeViewImmediate(tile) }
         windows.clear()
+    }
+}
+
+// One coordinate of a gesture. Only a completed drag with available travel changes the anchor.
+internal class PetDragAxis(initial: Float) {
+    var anchor = initial.coerceIn(0f, 1f)
+        private set
+    var pixel = 0
+        private set
+    private var limit = 0
+    private var offset: Float? = null
+
+    fun layout(travel: Int) {
+        limit = travel.coerceAtLeast(0)
+        pixel = if (offset == null) (anchor * limit).roundToInt() else pixel.coerceIn(0, limit)
+    }
+
+    fun begin(raw: Float, origin: Int) {
+        offset = raw - origin
+    }
+
+    fun move(raw: Float) {
+        val start = offset ?: return
+        pixel = (raw - start).roundToInt().coerceIn(0, limit)
+    }
+
+    fun commit() {
+        if (offset != null && limit > 0) anchor = pixel.toFloat() / limit
+        offset = null
+    }
+
+    fun cancel() {
+        offset = null
+        pixel = (anchor * limit).roundToInt()
     }
 }

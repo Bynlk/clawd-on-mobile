@@ -188,7 +188,8 @@ class PetOverlayService : Service() {
                 playback.withLock {
                     val name = prefs.getString("selected", "Clawd")
                     val dp = prefs.getInt("size", 56).coerceIn(32, 128)
-                    playPet(this@PetOverlayService, name, state, dp, legacy) { frame ->
+                    val available = window?.canvasLimit() ?: return@withLock
+                    playPet(this@PetOverlayService, name, state, dp, legacy, available) { frame ->
                         if (!closing && screenOn && power.isInteractive) window?.show(frame)
                     }
                 }

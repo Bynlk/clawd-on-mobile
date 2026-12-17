@@ -102,3 +102,95 @@ internal fun petTileSlot(index: Int, held: Int, count: Int): Int = when {
     index == 0 -> held
     else -> index
 }
+
+internal class PetTileRaster(val bounds: PetBox, val pixels: IntArray, val boxes: List<PetBox>)
+
+// A coarser per-frame grid moves the feet when a prop pushes the frame over budget.
+// Pack rectangles directly on the source pixels instead. Every retained pixel keeps
+// its exact canvas coordinate and color. No rectangle bridges a transparent hole.
+internal fun petCanvasTiles(pixels: IntArray, crop: PetBox, side: Int): PetTileRaster {
+    val w = crop.width
+    val h = crop.height
+    require(crop.left >= 0 && crop.top >= 0 && crop.right <= side && crop.bottom <= side)
+    fun PetBox.onCanvas() = PetBox(left + crop.left, top + crop.top, right + crop.left, bottom + crop.top)
+    partition(pixels, w, h)?.let { exact ->
+        return PetTileRaster(crop, pixels, exact.map { it.onCanvas() })
+    }
+
+    // Find the main uninterrupted horizontal band by ink area. Detached effects
+    // above/below it get their own budget, so their complexity cannot displace a foot.
+    val ink = IntArray(h)
+    petRuns(pixels, w, h) { l, y, r -> ink[y] += r - l }
+    var first = 0
+    var last = 0
+    var largest = 0
+    var start = 0
+    var area = 0
+    for (y in 0 until h) {
+        if (ink[y] == 0) {
+            start = y + 1
+            area = 0
+        } else {
+            area += ink[y]
+            if (area > largest) {
+                first = start
+                last = y
+                largest = area
+            }
+        }
+    }
+
+    val output = IntArray(pixels.size)
+    val boxes = mutableListOf<PetBox>()
+    val heights = IntArray(w + 1)
+    val stack = IntArray(w + 1)
+    // Largest remaining all-solid rectangle via row histograms. Scratch space is
+    // reused across the bounded passes. An anchored pass must include the baseline.
+    fun take(body: Boolean, anchored: Boolean = false): Boolean {
+        heights.fill(0)
+        var best = 0
+        var l = 0
+        var t = 0
+        var r = 0
+        var b = 0
+        for (y in (if (body) first..last else 0 until h)) {
+            if (!body && y in first..last) {
+                if (y == first) heights.fill(0)
+                continue
+            }
+            val row = y * w
+            var count = 0
+            for (x in 0..w) {
+                if (x < w) {
+                    val i = row + x
+                    heights[x] = if (pixels[i] ushr 24 != 0 && output[i] == 0) heights[x] + 1 else 0
+                }
+                while (count > 0 && heights[stack[count - 1]] > heights[x]) {
+                    val height = heights[stack[--count]]
+                    val left = if (count == 0) 0 else stack[count - 1] + 1
+                    val score = (x - left) * height
+                    if (score > best && (!anchored || y == last)) {
+                        best = score
+                        l = left
+                        t = y + 1 - height
+                        r = x
+                        b = y + 1
+                    }
+                }
+                stack[count++] = x
+            }
+        }
+        if (best == 0) return false
+        for (y in t until b) pixels.copyInto(output, y * w + l, y * w + l, y * w + r)
+        boxes.add(PetBox(l, t, r, b).onCanvas())
+        return true
+    }
+
+    val detached = ink.sum() > largest
+    val bodyLimit = if (detached) MAX_PET_TILES - 4 else MAX_PET_TILES
+    check(take(true))
+    if (boxes.first().bottom != crop.top + last + 1) check(take(true, anchored = true))
+    while (boxes.size < bodyLimit && take(true)) { /* bounded by the window pool */ }
+    if (detached) while (boxes.size < MAX_PET_TILES && take(false)) { /* detached effects */ }
+    return PetTileRaster(crop, output, boxes)
+}

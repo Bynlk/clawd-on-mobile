@@ -72,6 +72,85 @@ class PetTouchMaskTest {
         }
     }
 
+    @Test fun changingPropBoundsKeepOverBudgetBodyAtTheSameCanvasPixels() {
+        val side = 192
+        fun render(crop: PetBox, prop: PetBox): IntArray {
+            val input = IntArray(crop.width * crop.height)
+            for (y in crop.top until crop.bottom) for (x in crop.left until crop.right) {
+                // Sixty-four alternating rows force the legacy approximation on every frame.
+                if ((y in 72 until 136 && x in (65 + y % 2) until 123) ||
+                    (x in prop.left until prop.right && y in prop.top until prop.bottom)) {
+                    input[(y - crop.top) * crop.width + x - crop.left] = -1
+                }
+            }
+            val layout = petCanvasTiles(input, crop, side)
+            val b = layout.bounds
+            val local = layout.boxes.map {
+                PetBox(it.left - b.left, it.top - b.top, it.right - b.left, it.bottom - b.top)
+            }
+            verify(PetTiles(layout.pixels, local), b.width, b.height)
+            val full = IntArray(side * side)
+            for (y in b.top until b.bottom) layout.pixels.copyInto(full, y * side + b.left,
+                (y - b.top) * b.width, (y + 1 - b.top) * b.width)
+            assertTrue(full[(prop.top + 5) * side + prop.left + 5] != 0)
+            return full.copyOfRange(60 * side, 150 * side)
+        }
+        val first = render(PetBox(8, 10, 126, 139), PetBox(10, 12, 40, 48))
+        val second = render(PetBox(63, 19, 178, 139), PetBox(148, 21, 176, 45))
+        assertTrue(first.any { it != 0 })
+        assertArrayEquals(first, second)
+    }
+
+    @Test fun forcedGridDowngradeCannotShiftTheBodyOrInventTouchPixels() {
+        val side = 192
+        val body = 0xffcc7755.toInt()
+        val prop = 0xff2288aa.toInt()
+        fun source(complex: Boolean): IntArray = IntArray(side * side) { index ->
+            val x = index % side
+            val y = index / side
+            when {
+                y in 72 until 133 && x in (66 + y % 2) until 124 -> body
+                y in 8 until 56 && x in 8 until 184 &&
+                    (if (complex) x % 8 in 2..5 && y % 16 < 8 else x < 32) -> prop
+                else -> 0
+            }
+        }
+        // Reproduce the former selector on the same input: count runs that cannot
+        // be extended from the previous row, then measure the sampled bottom edge.
+        fun previousGrid(input: IntArray): Pair<Int, Int> {
+            for (step in listOf(4, 6, 8)) {
+                val n = side / step
+                val grid = IntArray(n * n) { i ->
+                    input[(i / n * step + step / 2) * side + i % n * step + step / 2]
+                }
+                val runs = mutableSetOf<Triple<Int, Int, Int>>()
+                var boxes = 0
+                var bottom = 0
+                petRuns(grid, n, n) { l, y, r ->
+                    if (Triple(l, y - 1, r) !in runs) boxes++
+                    runs.add(Triple(l, y, r))
+                    bottom = (y + 1) * step
+                }
+                if (boxes <= MAX_PET_TILES) return step to bottom
+            }
+            error("Fixture no longer forces the intended downgrade")
+        }
+        val simple = source(false)
+        val busy = source(true)
+        assertEquals(4 to 132, previousGrid(simple))
+        assertEquals(8 to 136, previousGrid(busy))
+        fun render(input: IntArray): IntArray {
+            val result = petCanvasTiles(input, PetBox(0, 0, side, side), side)
+            verify(PetTiles(result.pixels, result.boxes), side, side)
+            assertEquals(133, result.boxes.maxOf { it.bottom })
+            assertTrue(result.pixels.any { it == prop })
+            assertTrue(result.pixels.count { it == body } * 100 >= input.count { it == body } * 98)
+            assertTrue(result.pixels.indices.all { result.pixels[it] == 0 || result.pixels[it] == input[it] })
+            return result.pixels.copyOfRange(68 * side, side * side)
+        }
+        assertArrayEquals(render(simple), render(busy))
+    }
+
     @Test fun shrinkRecoveryKeepsVisibleSourceColorsAndLocations() {
         val source = IntArray(101 * 81)
         source[0] = 0xff010203.toInt()

@@ -5,12 +5,17 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.24</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 24 次更新 · 完整应用验收清单　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.25</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 25 次更新 · 桌宠动作统一坐标　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l25">2026-12-18 · 25 · 保持桌宠换动作时的大小和落脚位置</h3>
+<ul>
+<li>每套角色的九种动作现在共用同一画布。显示器、气泡、耳机和扫帚使用预留空间，角色保留源动画的呼吸、跳跃和倾斜。旋转或取消拖动时保留上次确认的位置。</li>
+<li>按上游基线复核三套角色的 1,115 帧。四档尺寸离线检查的固定参考点最大偏差为 0.523 dp。屏幕空间不足时限制画布大小，旧系统复杂轮廓仍可能像素化。未发布。</li>
+</ul>
 <h3 id="l24">2026-12-18 · 24 · 将完整应用需求与验收证据逐项对照</h3>
 <ul>
 <li>第 08 章新增 16 组可追踪条目，核对旧版 Android 源码、Branch 定稿、正式实现和隔离测试。区分设计、模拟、实装、联调、模拟器和真机，逐项保留缺口与验收路径。</li>
@@ -196,7 +201,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.24 · 2026-12-18 · 完整应用验收清单 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.25 · 2026-12-18 · 桌宠动作统一坐标 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -517,6 +522,14 @@
 <p><strong>双端一致性。</strong> JVM 测试用两条独立管道同时连接 Node 模拟电脑，逐项比较 Kotlin 本地端与 Node 端的握手、排队回执、查询及补取结果。复用操作编号，交换电脑目标时两端都拒绝请求，模拟重传时只投递一次，逆序恢复仍收到各自的固定回复。只验证明确覆盖的路径，不保证两端全部错误语义一致。Kotlin 演示仅查询已受理的操作，Node 模拟器还支持将未见过的操作标为未知并禁止后续重投。</p>
 <p><strong>本轮离线聊天验收完成度 100%。</strong> 27 项常规 JVM 测试、7 项 Compose 交互测试和 2 项原生绘图测试通过。验证跨设备草稿、排队、回执丢失后的补取、重建、撤权、退出与历史分页。Robolectric 的 Android 14 环境实际绘制 390 × 844 手机和 960 × 740 深色平板，共 5 张截图。复跑步骤见 <a href="companion/android/README.md">Android 说明</a>。不代表实机、真实网络或真实 Agent 通过。</p>
 <h3>桌宠</h3>
+<p><strong>第 25 次更新目标。</strong> 解决切换动作时本体尺寸和落脚点漂移。以内置主题上游的坐标、基线和每文件缩放为依据，将同一角色的九种动作采样到统一动作画布。按各状态联合边界预留道具空间，静止时的视觉大小沿用 0.23 设置。保留原动画自身形变和位移，避免靠逐帧重心对齐抵消跳跃。自定义静态图不变。</p>
+<ul>
+<li>修改 Android 的 tools、pet-motion、PetMotion、系统窗口与对应测试。贴图元数据新增 canvasScale，表示相对于旧版设置的画布倍率；各主题内部统一，运行时限制到可用屏幕和内存上限。放大画布增加透明区域与处理开销，逐帧按实际像素命中，防止遮挡、裁切和拖动丢失。</li>
+<li>验收三套各九种动作，核对统一变换、留白、基线和 32/64/96/128 dp 计算结果。可用空间足够时，排除源动画自身形变，基准比例相对目标偏差不超过 5%，非动画引入的定位偏差不超过 2 dp。复用 0.23 的隔离上游事件、MuMu 1、128 dp 和同一浏览器背景，实录对比待机、思考、打字、耳机、庆祝与清扫，验证透明首击、拖动和内存。不得使用真实用户会话。</li>
+</ul>
+<p><strong>0.25 离线验证。</strong> 采用每主题固定变换、按帧裁取局部位图，绘制和命中区域按相同偏移放入画布。最大边长取屏幕可用短边和 1024 像素的较小值。按保留的位图字节限制帧缓存为 6 MiB。27 组动作采用相同主题倍率并各保留四像素透明边缘。详见 companion/android/tools/registration.md，四档尺寸的固定参考点最大偏差 0.523 dp，待机平均可见长边与 0.23 相比最大差异约 1.22%。此处为离线计算，未计入原始动作自身形变。</p>
+<p><strong>0.25 自动化和实录。</strong> Android 单元 78 项通过，含界面测试的完整套件 102 项通过、2 项截图跳过。独立审查后补充复杂道具改变分块数、按住旋转、取消与往返恢复测试。旧系统动画从实心像素提取至多 16 个矩形，保持保留像素的原位与透明孔，可能舍弃部分细小装饰，未做旧系统设备验收。</p>
+<p>隔离电脑按 0.23 相同顺序触发上游状态。MuMu 1 使用 1920 × 1080、280 dpi、128 dp 角色和同一浏览器背景。证据在 companion/.work/mumu-motion25。layout01 的 Clawd-25-1080p.mp4 与 Clawd-25-detail.mp4 各 554 帧，约 54 秒。取待机 0–4 秒、打字 15–20 秒的橙色本体逐行宽度中位数，0.23 从 153 缩为 90 像素，0.25 均为 153 像素。该指标用于前后比较，非测量原动画中每一帧的形变。仅调整旧系统分块后以 layout02 重验 Android 15 跨应用路径。两包在该模拟器使用相同原生触摸区域。Clawd-25-layout02-cross.mp4 展示跨应用拖动，松手前窗口左边界由 1112 移至 785 再到 667 像素。打字、思考和耳机三种状态下，窗口内透明区域的首次点击均使浏览器按钮由 0 变为 1。layout01 短时抽查 17 次 PSS 峰值 102,344 KB，未验证长时耗电和内存。0.25 本轮隔离验收完成度 100%，真机未测。</p>
 <p><strong>第 23 次更新目标。</strong> 用户要求角色内部真实动作随电脑 Agent 状态切换。替换旧版整图上下移动，参考旧 Android 的 FloatingPetView、FloatingPetService 与 PetStateManager。以 bb0f7767 的主题映射、动画源文件及状态为准，离线采样真实 SVG、APNG 帧供原生窗口播放。只播放随包可信资源，不执行手机收到的脚本。保留用户静态图片、换宠、拖动、大小、首击点透、停止和撤权。</p>
 <ul>
 <li>涉及 companion/host、plugins/android、tests 和 companion/android 的资源转换、窗口、服务、连接及测试。仅已配对并授权工作状态的设备通过独立只读请求接收有限的角色状态名，不传命令、正文、路径或会话标识。不得让后台桌宠维持聊天在线或取得聊天授权。手机后台只在系统桌宠运行时查询，断线、撤权、无数据回空闲，息屏降低开销。</li>
@@ -774,8 +787,8 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A14 系统桌宠</td>
-<td data-field="当前证据">MuMu，0.23，原生系统窗、三套角色九种动作、透明点透与拖动。0.20 记录换宠、大小和静态导入</td>
-<td data-field="剩余与下一步验收">真机及旧系统分块、复杂透明边缘、长时耗电、多机状态切换。对比上游画布，量测道具出现时本体大小、脚底锚点和大动作边缘，避免裁切。补多宠、指定设备或 Agent 或项目、气泡定位和快速回复、手势与休眠、主题资源缓存校验及回退，不能以模拟器替代</td>
+<td data-field="当前证据">MuMu，0.23，原生系统窗、三套角色九种动作、透明点透与拖动。0.20 记录换宠、大小和静态导入，0.25 统一动作变换并离线复核 27 组素材</td>
+<td data-field="剩余与下一步验收">真机及旧系统分块、复杂透明边缘、长时耗电、多机状态切换。旧系统分块和极限尺寸需在实体设备上核实。补多宠、指定设备或 Agent 或项目、气泡定位和快速回复、手势与休眠、主题资源缓存校验及回退，不能以模拟器替代</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A15 偏好与视觉</td>
@@ -791,7 +804,7 @@
 </table></div>
 <p><strong>旧版对照。</strong> 只比较旧 android/app 跟踪源码。ScanScreen、ManualScreen 对照 A03，WsConnectionService、ConnectionStrategy、SessionMerger 对照 A04/A12，SessionsScreen、EventTimeline 对照 A05/A06，ApprovalSheet、ApprovalSender、NotificationHelper 对照 A10/A13，FloatingPetService、FloatingPetView、PetStateManager 对照 A14。旧版具备的入口不能证明新版通过，也不要求恢复旧协议或旧技术栈。</p>
 <p><strong>范围边界。</strong> 系统桌宠没有应用内降级，静态缩略图只是选择控件。离线演示不进入正式入口。插件市场网站、任意终端接管、旧数据迁移、统一品牌与所有 Agent 同等能力仍按第 01 章暂缓。未经确认不把原型中的任意隐藏层级或底栏重排列为承诺。</p>
-<p><strong>本次清单整理完成度 100%。</strong> 此比例只计核查和归档，不代表整个应用已完成。下一项先解决 A14 逐状态缩放问题，复录对比，再衔接 A05 及其他未完成项。后续每次功能修改都须独立复核。</p>
+<p><strong>本次清单整理完成度 100%。</strong> 此比例只计核查和归档，不代表整个应用已完成。A14 统一坐标的开发与对比见第 05 章，接续 A05 及其他未完成项。后续每次功能修改都须独立复核。</p>
 <h2 id="s09">09　分支、提交与日志维护</h2>
 <h3>团队交接</h3>
 <p>从本次交付后起，由新的独立桌面会话「Clawd Mobile · 总指挥」统一拆分任务、调度、验收、安排独立复核、集成和推进下一阶段。原 P0 会话留作历史记录。设计、后端、前端、交互体验各用一个固定可见的桌面会话。团队统一使用 gpt-6.3-astra，推理强度 medium，固定在 <code>D:\WINAPPS\Desktop\Project\clawd-on-mobile</code> 工作，不另开工作树。总指挥分配互不重叠的文件范围，独占 Git 写入。</p>
@@ -841,4 +854,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.24</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.25</footer></main></div></body></html>
