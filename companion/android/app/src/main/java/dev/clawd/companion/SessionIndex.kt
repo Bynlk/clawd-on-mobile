@@ -26,11 +26,30 @@ internal fun emptySessionHint(devices: List<LanDevice>): Int = when {
     else -> R.string.browser_offline
 }
 
-internal fun matchingSessions(rows: List<SessionRow>, query: String, attentionOnly: Boolean = false): List<SessionRow> {
+internal enum class ActivityFilter {
+    All, Running, Done, Idle, Attention, Interrupted, Unavailable;
+
+    fun matches(activity: String?): Boolean = this == All || this == when (activity) {
+        "running" -> Running
+        "done" -> Done
+        "idle" -> Idle
+        "attention" -> Attention
+        "interrupted" -> Interrupted
+        else -> Unavailable
+    }
+}
+
+internal fun matchingSessions(
+    rows: List<SessionRow>,
+    query: String,
+    attentionOnly: Boolean = false,
+    activityFilter: ActivityFilter = ActivityFilter.All,
+): List<SessionRow> {
     val term = query.trim()
     return rows.filter { row ->
-        (!attentionOnly || row.needsAttention) && (term.isEmpty() || listOf(row.device, row.agent, row.project, row.title)
-            .any { it.contains(term, ignoreCase = true) })
+        activityFilter.matches(row.activity) && (!attentionOnly || row.needsAttention) &&
+            (term.isEmpty() || listOf(row.device, row.agent, row.project, row.title)
+                .any { it.contains(term, ignoreCase = true) })
     }.sortedWith(compareByDescending<SessionRow> { it.needsAttention }.thenByDescending { it.updatedAtMillis })
 }
 

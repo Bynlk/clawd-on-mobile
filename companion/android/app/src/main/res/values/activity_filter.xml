@@ -1,0 +1,14 @@
+<resources>
+    <string name="activity_filter_scope">Within filters</string>
+    <string name="activity_filter_empty">No sessions match all selected filters.</string>
+    <string name="activity_filter_all">All statuses</string>
+    <string name="activity_filter_running">Running</string>
+    <string name="activity_filter_done">Completed</string>
+    <string name="activity_filter_idle">Idle</string>
+    <string name="activity_filter_attention">Computer alert</string>
+    <string name="activity_filter_interrupted">Interrupted</string>
+    <string name="activity_filter_unavailable">Status not provided</string>
+    <string name="activity_filter_current">Status · %1$s</string>
+    <string name="activity_filter_title">Filter by status</string>
+    <string name="activity_filter_hint">This filters individual statuses. The separate Needs attention filter includes both computer alerts and interrupted sessions.</string>
+</resources>

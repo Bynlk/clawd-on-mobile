@@ -58,9 +58,10 @@ class GroupOrderSmoke {
     private fun group(label: String, count: Int) =
         compose.onNode(hasText(label) and hasText(count.toString()) and hasClickAction())
 
-    private fun leaf(device: String) = compose.onNode(
+    private fun leafMatcher(device: String) =
         hasText("Review") and hasText("$device · Codex · Atlas") and hasClickAction()
-    )
+
+    private fun leaf(device: String) = compose.onNode(leafMatcher(device))
 
     private fun clickInBrowser(target: SemanticsMatcher) {
         compose.onNodeWithTag("session-browser-list").performScrollToNode(target)
@@ -299,14 +300,18 @@ class GroupOrderSmoke {
         compose.onNodeWithContentDescription("搜索设备、Agent、项目或会话").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("Atl")
         group("Atlas", 1).assertExists()
-        compose.onNodeWithText("全部设备").performClick()
+        val context = compose.activity
+        clickInBrowser(hasText(context.getString(R.string.activity_filter_scope)) and
+            hasText(context.getString(R.string.browser_count, 1)) and hasClickAction())
         compose.onNode(hasSetTextAction()).assertDoesNotExist()
         compose.onNodeWithText("Review").assertDoesNotExist()
         compose.runOnIdle { tab.value = "Sessions" }
         compose.onNode(hasSetTextAction()).assertTextContains("Atl")
         compose.onNodeWithText("需关注 · 1").assertIsSelected()
         group("Atlas", 1).assertExists()
-        leaf(feed.sessions.first().device).assertExists()
+        val restoredLeaf = hasTestTag("grouped-session-row") and leafMatcher(feed.sessions.first().device)
+        compose.onNodeWithTag("session-browser-list").performScrollToNode(restoredLeaf)
+        compose.onNode(restoredLeaf).assertIsDisplayed()
         compose.onNodeWithText("Running").assertDoesNotExist()
         compose.onNodeWithText("Elsewhere").assertDoesNotExist()
     }
@@ -334,7 +339,7 @@ class GroupOrderSmoke {
         group("Atlas", 1).assertExists()
         compose.onNodeWithText("Running").assertDoesNotExist()
         compose.onNodeWithText("Elsewhere").assertDoesNotExist()
-        leaf(source).performScrollTo().performClick()
+        clickInBrowser(hasTestTag("grouped-session-row") and leafMatcher(source))
         compose.runOnIdle { assertEquals(listOf("a" to "same"), opened) }
     }
 

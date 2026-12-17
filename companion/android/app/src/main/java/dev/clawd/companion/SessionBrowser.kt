@@ -58,6 +58,7 @@ internal class BrowserFilter {
         set(value) { searchValue = TextFieldValue(value) }
     var attentionOnly by mutableStateOf(false)
     var favoritesOnly by mutableStateOf(false)
+    var activityFilter by mutableStateOf(ActivityFilter.All)
     internal var browsing = BrowserViews()
 }
 
@@ -67,6 +68,7 @@ internal class BrowserViews {
     var query: String? = null
     var attentionOnly: Boolean? = null
     var favoritesOnly = false
+    var activityFilter = ActivityFilter.All
     var sort: SessionSort? = null
     val modes = BrowseMode.entries.associateWith { BrowserView() }
 }
@@ -102,18 +104,20 @@ internal fun SessionBrowser(
     val search = filters.search
     val query = filters.query
     val attentionOnly = filters.attentionOnly
+    val activityFilter = filters.activityFilter
     val favoritesOnly = marks != null && filters.favoritesOnly
     val sort = marks?.sort
-    val views = remember(filters, order, steps, query, attentionOnly, favoritesOnly, sort) {
+    val views = remember(filters, order, steps, query, attentionOnly, favoritesOnly, activityFilter, sort) {
         filters.browsing.takeIf {
             it.order == order && it.steps == steps && it.query == query && it.attentionOnly == attentionOnly &&
-                it.favoritesOnly == favoritesOnly && it.sort == sort
+                it.favoritesOnly == favoritesOnly && it.activityFilter == activityFilter && it.sort == sort
         } ?: BrowserViews().apply {
             this.order = order
             this.steps = steps
             this.query = query
             this.attentionOnly = attentionOnly
             this.favoritesOnly = favoritesOnly
+            this.activityFilter = activityFilter
             this.sort = sort
             modes.getValue(BrowseMode.Both).showProjects =
                 filters.browsing.modes.getValue(BrowseMode.Both).showProjects
@@ -123,7 +127,9 @@ internal fun SessionBrowser(
     val view = views.modes.getValue(mode)
     val showProjects = view.showProjects
     var focusSearch by remember { mutableStateOf(false) }
-    val matches = remember(sessions, query) { matchingSessions(sessions, query) }
+    val matches = remember(sessions, query, activityFilter) {
+        matchingSessions(sessions, query, activityFilter = activityFilter)
+    }
     val ordered = marks?.ordered(matches, favoritesOnly) ?: matches
     val flagged = ordered.filter { it.needsAttention }
     val rows = if (attentionOnly) flagged else ordered
@@ -150,7 +156,9 @@ internal fun SessionBrowser(
     }
     val groups = remember(rows, order) { sessionGroups(rows, order = order) }
     val all = remember(groups) { groups.flatMap { it.descendants() }.associateBy { it.path } }
-    val filtering = query.isNotBlank() || attentionOnly || favoritesOnly
+    val activeFilterCount = listOf(query.isNotBlank(), attentionOnly, favoritesOnly,
+        activityFilter != ActivityFilter.All).count { it }
+    val filtering = activeFilterCount > 0
     val initialExpanded = if (filtering) all.keys else {
         val first = rows.firstOrNull()
         all.values.filter { it.rows.firstOrNull() == first }.map { it.path }.toSet()
@@ -227,7 +235,7 @@ internal fun SessionBrowser(
                 FilterChip(selected = attentionOnly, onClick = { filters.attentionOnly = !attentionOnly },
                     label = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.browser_all) + " · ")
+                            Text(stringResource(if (filtering) R.string.activity_filter_scope else R.string.browser_all) + " · ")
                             Text(stringResource(R.string.browser_attention_count, flagged.size))
                         }
                     })
@@ -265,6 +273,9 @@ internal fun SessionBrowser(
                 }
             }
         }
+        item(key = "activityFilter") {
+            ActivityFilterPicker(activityFilter) { if (mount.active) filters.activityFilter = it }
+        }
         if (marks != null) {
             item(key = "marks") {
                 SessionMarkControls(marks, favoritesOnly) {
@@ -283,15 +294,22 @@ internal fun SessionBrowser(
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(stringResource(when {
                         sessions.isEmpty() -> feed?.emptyHint ?: R.string.browser_unpaired
-                        attentionOnly && query.isBlank() && !favoritesOnly -> R.string.browser_no_attention
+                        activeFilterCount > 1 -> R.string.activity_filter_empty
+                        attentionOnly -> R.string.browser_no_attention
                         else -> R.string.browser_none
                     }),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(12.dp))
                     if (sessions.isEmpty()) {
                         FilledTonalButton(onClick = onDevices) { Text(stringResource(R.string.browser_devices)) }
-                    } else {
-                        TextButton(onClick = { closeSearch(); filters.attentionOnly = false; filters.favoritesOnly = false }) {
+                    }
+                    if (sessions.isNotEmpty() || filtering) {
+                        TextButton(onClick = {
+                            closeSearch()
+                            filters.attentionOnly = false
+                            filters.favoritesOnly = false
+                            filters.activityFilter = ActivityFilter.All
+                        }) {
                             Text(stringResource(R.string.browser_clear))
                         }
                     }
@@ -440,8 +458,8 @@ private fun BrowserBanner(count: Int, filtering: Boolean, onDevices: () -> Unit)
         Row(Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.browser_all), color = colors.primary,
-                    style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(if (filtering) R.string.activity_filter_scope else R.string.browser_all),
+                    color = colors.primary, style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(4.dp))
                 Text(if (count == 0 && !filtering) stringResource(R.string.browser_empty)
                     else stringResource(R.string.browser_count, count),
