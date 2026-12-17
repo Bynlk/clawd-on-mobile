@@ -1,0 +1,12 @@
+<resources>
+    <string name="session_marks_activity">Recent activity</string>
+    <string name="session_marks_status">Status</string>
+    <string name="session_marks_sort_value">Sort by · %1$s</string>
+    <string name="session_marks_favorites_only">Favorites only</string>
+    <string name="session_marks_sort">Sort sessions</string>
+    <string name="session_marks_sort_hint">Sessions needing attention come first, with pinned sessions first within each priority group. When sorting by status, ties use recent activity.</string>
+    <string name="session_marks_unfavorite">Remove favorite</string>
+    <string name="session_marks_favorite">Favorite</string>
+    <string name="session_marks_unpin">Unpin</string>
+    <string name="session_marks_pin">Pin</string>
+</resources>

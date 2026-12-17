@@ -1,0 +1,12 @@
+<resources>
+    <string name="session_marks_activity">最近活动</string>
+    <string name="session_marks_status">状态</string>
+    <string name="session_marks_sort_value">排序 · %1$s</string>
+    <string name="session_marks_favorites_only">仅收藏</string>
+    <string name="session_marks_sort">会话排序</string>
+    <string name="session_marks_sort_hint">需关注的会话优先，同一优先级内置顶靠前。按状态排序时，同状态按最近活动排列。</string>
+    <string name="session_marks_unfavorite">取消收藏</string>
+    <string name="session_marks_favorite">收藏</string>
+    <string name="session_marks_unpin">取消置顶</string>
+    <string name="session_marks_pin">置顶</string>
+</resources>

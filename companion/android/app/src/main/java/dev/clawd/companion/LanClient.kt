@@ -63,6 +63,7 @@ internal class LanCredentials(
 }
 
 internal class LanFailure(val reason: String) : IOException(reason)
+internal class LanReconnect(val credentials: LanCredentials, val allowed: Boolean)
 
 private fun ByteArray.hex() = joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
 private val activityCodes = setOf("running", "interrupted", "idle", "attention", "done")
@@ -187,12 +188,11 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
     }))
 
     // A replacement address never authorizes a new phone or replaces the trusted identity.
-    fun reconnect(peer: LanCredentials, invite: LanInvite): LanCredentials {
+    fun reconnect(peer: LanCredentials, invite: LanInvite): LanReconnect {
         if (invite.pin != peer.pin) throw LanFailure("untrusted")
         if (invite.expires <= System.currentTimeMillis()) throw LanFailure("expired")
         val next = LanCredentials(invite.host, invite.port, peer.pin, peer.name, peer.key)
-        sync(next)
-        return next
+        return LanReconnect(next, sync(next).allowed)
     }
     fun forget(peer: LanCredentials) = exchange(peer, "forget")
 

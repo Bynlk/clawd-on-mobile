@@ -126,7 +126,9 @@ class LanClientTest {
                     client.reconnect(stale, second)
                 }.reason)
                 val current = client.parse(a.decode())
-                val restored = client.reconnect(stale, current)
+                val accepted = client.reconnect(stale, current)
+                assertTrue(accepted.allowed)
+                val restored = accepted.credentials
                 assertEquals(first.host, restored.host)
                 assertEquals(first.port, restored.port)
                 assertEquals(alice.device().code, restored.device().code)
@@ -143,8 +145,12 @@ class LanClientTest {
                 assertNull(client.sync(alice).sessions.single().reply)
                 a.command("share")
                 a.command("deny")
+                val denied = client.reconnect(stale, client.parse(a.decode()))
                 assertTrue(client.sync(alice).sessions.isEmpty())
                 a.command("grant")
+                assertTrue(client.sync(denied.credentials).allowed)
+                assertFalse(denied.allowed)
+                assertTrue(client.sync(bob).allowed)
                 assertNull(client.sync(alice).sessions.single().reply)
                 a.command("stop")
                 assertThrows(IOException::class.java) { client.sync(alice) }

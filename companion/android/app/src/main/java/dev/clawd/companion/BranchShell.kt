@@ -104,11 +104,16 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (tab) {
                         Tab.Sessions -> SessionBrowser(
-                            feed = SessionFeed(sessions, emptySessionHint(lan.devices)) {
+                            feed = SessionFeed(
+                                sessions,
+                                emptySessionHint(lan.devices),
+                                canMark = { row -> tab == Tab.Sessions && row in visibleSessions(lan.devices) },
+                            ) {
                                 if (tab == Tab.Sessions) selection.open(it, lan.devices)
                             },
                             preferences = prefs,
                             filters = filters,
+                            marks = lan.marks,
                             onDevices = { selectTab(Tab.Devices) }
                         )
                         Tab.Devices -> pages.SaveableStateProvider(tab.name) {

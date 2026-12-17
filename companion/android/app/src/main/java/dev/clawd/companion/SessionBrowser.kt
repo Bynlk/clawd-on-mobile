@@ -45,6 +45,7 @@ private fun BrowserGroup.descendants(): List<BrowserGroup> =
 internal class SessionFeed(
     val sessions: List<SessionRow>,
     val emptyHint: Int = R.string.browser_unpaired,
+    val canMark: (SessionRow) -> Boolean = { true },
     val onOpen: (SessionRow) -> Unit,
 )
 
@@ -56,6 +57,7 @@ internal class BrowserFilter {
         get() = searchValue.text
         set(value) { searchValue = TextFieldValue(value) }
     var attentionOnly by mutableStateOf(false)
+    var favoritesOnly by mutableStateOf(false)
     internal var browsing = BrowserViews()
 }
 
@@ -64,6 +66,8 @@ internal class BrowserViews {
     var steps: Boolean? = null
     var query: String? = null
     var attentionOnly: Boolean? = null
+    var favoritesOnly = false
+    var sort: SessionSort? = null
     val modes = BrowseMode.entries.associateWith { BrowserView() }
 }
 
@@ -87,6 +91,7 @@ internal fun SessionBrowser(
     feed: SessionFeed?,
     preferences: Preferences,
     filters: BrowserFilter = remember { BrowserFilter() },
+    marks: SessionMarks? = null,
     onDevices: () -> Unit,
 ) {
     val sessions = feed?.sessions.orEmpty()
@@ -96,14 +101,19 @@ internal fun SessionBrowser(
     val search = filters.search
     val query = filters.query
     val attentionOnly = filters.attentionOnly
-    val views = remember(filters, order, steps, query, attentionOnly) {
+    val favoritesOnly = marks != null && filters.favoritesOnly
+    val sort = marks?.sort
+    val views = remember(filters, order, steps, query, attentionOnly, favoritesOnly, sort) {
         filters.browsing.takeIf {
-            it.order == order && it.steps == steps && it.query == query && it.attentionOnly == attentionOnly
+            it.order == order && it.steps == steps && it.query == query && it.attentionOnly == attentionOnly &&
+                it.favoritesOnly == favoritesOnly && it.sort == sort
         } ?: BrowserViews().apply {
             this.order = order
             this.steps = steps
             this.query = query
             this.attentionOnly = attentionOnly
+            this.favoritesOnly = favoritesOnly
+            this.sort = sort
             modes.getValue(BrowseMode.Both).showProjects =
                 filters.browsing.modes.getValue(BrowseMode.Both).showProjects
         }
@@ -113,8 +123,9 @@ internal fun SessionBrowser(
     val showProjects = view.showProjects
     var focusSearch by remember { mutableStateOf(false) }
     val matches = remember(sessions, query) { matchingSessions(sessions, query) }
-    val flagged = remember(matches) { matches.filter { it.needsAttention } }
-    val rows = if (attentionOnly) flagged else matches
+    val ordered = marks?.ordered(matches, favoritesOnly) ?: matches
+    val flagged = ordered.filter { it.needsAttention }
+    val rows = if (attentionOnly) flagged else ordered
     // A callback belongs to this mount, even if the same filters and rows return later.
     val mount = remember { BrowserMount() }
     DisposableEffect(mount) {
@@ -123,6 +134,13 @@ internal fun SessionBrowser(
     }
     val latestFeed by rememberUpdatedState(feed)
     val latestRows by rememberUpdatedState(rows)
+    val latestMarks by rememberUpdatedState(marks)
+    fun changeMark(row: SessionRow, expected: SessionMarks, favorite: Boolean) {
+        if (!mount.active || latestMarks !== expected) return
+        val current = latestRows.singleOrNull { it.stableKey == row.stableKey }
+        if (current == null || current != row || latestFeed?.canMark?.invoke(current) != true) return
+        if (favorite) expected.toggleFavorite(current) else expected.togglePinned(current)
+    }
     val onOpen: (SessionRow) -> Unit = { row ->
         if (mount.active) {
             val current = latestRows.singleOrNull { it.stableKey == row.stableKey }
@@ -131,7 +149,7 @@ internal fun SessionBrowser(
     }
     val groups = remember(rows, order) { sessionGroups(rows, order = order) }
     val all = remember(groups) { groups.flatMap { it.descendants() }.associateBy { it.path } }
-    val filtering = query.isNotBlank() || attentionOnly
+    val filtering = query.isNotBlank() || attentionOnly || favoritesOnly
     val initialExpanded = if (filtering) all.keys else {
         val first = rows.firstOrNull()
         all.values.filter { it.rows.firstOrNull() == first }.map { it.path }.toSet()
@@ -175,7 +193,7 @@ internal fun SessionBrowser(
         (path.size downTo 1).map { BrowserKeys.group(order, path.take(it)) }
     run {
         item(key = "header") {
-            BrowserBanner(sessions.size, onDevices)
+            BrowserBanner(rows.size, filtering, onDevices)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BrowseMode.entries.forEach { option ->
                     val selected = mode == option
@@ -244,6 +262,13 @@ internal fun SessionBrowser(
                 }
             }
         }
+        if (marks != null) {
+            item(key = "marks") {
+                SessionMarkControls(marks, favoritesOnly) {
+                    if (mount.active && latestMarks === marks) filters.favoritesOnly = it
+                }
+            }
+        }
         // Keep the same entry above the results even before pairing or expanding Both.
         if (mode != BrowseMode.Recent) {
             item(key = "groupOrder") { GroupOrderPicker(preferences) }
@@ -255,7 +280,7 @@ internal fun SessionBrowser(
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(stringResource(when {
                         sessions.isEmpty() -> feed?.emptyHint ?: R.string.browser_unpaired
-                        attentionOnly && query.isBlank() -> R.string.browser_no_attention
+                        attentionOnly && query.isBlank() && !favoritesOnly -> R.string.browser_no_attention
                         else -> R.string.browser_none
                     }),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -263,7 +288,7 @@ internal fun SessionBrowser(
                     if (sessions.isEmpty()) {
                         FilledTonalButton(onClick = onDevices) { Text(stringResource(R.string.browser_devices)) }
                     } else {
-                        TextButton(onClick = { closeSearch(); filters.attentionOnly = false }) {
+                        TextButton(onClick = { closeSearch(); filters.attentionOnly = false; filters.favoritesOnly = false }) {
                             Text(stringResource(R.string.browser_clear))
                         }
                     }
@@ -272,7 +297,7 @@ internal fun SessionBrowser(
         } else {
             if (mode != BrowseMode.Projects) {
                 for (row in if (mode == BrowseMode.Both) rows.take(3) else rows) {
-                    item(BrowserKeys.recent(row)) { SessionEntry(row, true, onOpen) }
+                    item(BrowserKeys.recent(row)) { SessionEntry(row, true, onOpen, marks, ::changeMark) }
                 }
             }
             if (mode == BrowseMode.Both) {
@@ -313,7 +338,7 @@ internal fun SessionBrowser(
                 }
                 fun leaf(row: SessionRow, parent: List<String>, depth: Int) {
                     item(BrowserKeys.leaf(order, parent, row), parentKeys(parent)) {
-                        BrowserIndent(depth) { SessionEntry(row, false, onOpen) }
+                        BrowserIndent(depth) { SessionEntry(row, false, onOpen, marks, ::changeMark) }
                     }
                 }
                 fun tree(group: BrowserGroup, depth: Int) {
@@ -399,7 +424,7 @@ private fun BrowserIndent(depth: Int, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun BrowserBanner(count: Int, onDevices: () -> Unit) {
+private fun BrowserBanner(count: Int, filtering: Boolean, onDevices: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(
         Brush.horizontalGradient(listOf(colors.primary.copy(alpha = .10f), colors.primary.copy(alpha = .19f))))
@@ -415,7 +440,7 @@ private fun BrowserBanner(count: Int, onDevices: () -> Unit) {
                 Text(stringResource(R.string.browser_all), color = colors.primary,
                     style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(4.dp))
-                Text(if (count == 0) stringResource(R.string.browser_empty)
+                Text(if (count == 0 && !filtering) stringResource(R.string.browser_empty)
                     else stringResource(R.string.browser_count, count),
                     fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
@@ -449,18 +474,35 @@ private fun SessionSource(row: SessionRow) {
 }
 
 @Composable
-private fun SessionEntry(row: SessionRow, recent: Boolean, onOpen: (SessionRow) -> Unit) {
+private fun SessionEntry(
+    row: SessionRow, recent: Boolean, onOpen: (SessionRow) -> Unit,
+    marks: SessionMarks?, onMark: (SessionRow, SessionMarks, Boolean) -> Unit,
+) {
     key(row.stableKey, row.chatEpoch, row.chat, row.hasSharedReply) {
-        SessionEntryContent(row, recent, onOpen)
+        val colors = MaterialTheme.colorScheme
+        Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(15.dp))
+            .background(if (recent) colors.surface else colors.primary.copy(alpha = .10f))) {
+            SessionEntryContent(row, recent, onOpen)
+            if (marks != null) {
+                HorizontalDivider(Modifier.padding(horizontal = 14.dp))
+                Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                    SessionMarkActions(
+                        favorite = marks.favorite(row),
+                        pinned = marks.pinned(row),
+                        onFavorite = { onMark(row, marks, true) },
+                        onPin = { onMark(row, marks, false) },
+                    )
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun SessionEntryContent(row: SessionRow, recent: Boolean, onOpen: (SessionRow) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(15.dp))
+    Column(Modifier.fillMaxWidth()
         .testTag(if (recent) "recent-session-row" else "grouped-session-row")
-        .background(if (recent) colors.surface else colors.primary.copy(alpha = .10f))
         .clickable { onOpen(row) }.heightIn(min = 48.dp).padding(14.dp)) {
         Text(row.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         SessionSource(row)

@@ -96,10 +96,14 @@ internal class LanController(application: Application, private val scope: Corout
         else peers.singleOrNull { it.pin == row.deviceId }
     }
     private var snapshot by mutableStateOf(emptyList<LanDevice>())
+    val marks = SessionMarks(application) { row ->
+        foreground && !busy && visibleSessions(snapshot).singleOrNull { it.stableKey == row.stableKey } == row
+    }
     var devices: List<LanDevice>
         get() = snapshot
         private set(value) {
             snapshot = value
+            value.filter(::shouldClearMarks).forEach { marks.clearDevice(it.id) }
             val suspended = value.filter { it.status == LanStatus.Offline || it.status == LanStatus.Connecting }
                 .map { it.id }.toSet()
             chat.drafts.retain(visibleSessions(value), suspended)
@@ -242,7 +246,7 @@ internal class LanController(application: Application, private val scope: Corout
                 val result = withContext(Dispatchers.IO) {
                     runCatching { client.reconnect(existing, invite) }
                 }
-                val restored = result.getOrElse {
+                val reconnect = result.getOrElse {
                     error = (it as? LanFailure)?.reason ?: "offline"
                     if (error == "revoked") {
                         devices = devices.map { row ->
@@ -252,6 +256,15 @@ internal class LanController(application: Application, private val scope: Corout
                     }
                     return@change
                 }
+                // Consume a denial before saving the address or waiting for the next poll.
+                // The desktop can grant access again while either operation is in flight.
+                if (!reconnect.allowed) {
+                    marks.clearDevice(existing.pin)
+                    devices = devices.map { row ->
+                        if (row.id == existing.pin) existing.device(LanStatus.Connecting) else row
+                    }
+                }
+                val restored = reconnect.credentials
                 val next = peers.map { if (it === existing) restored else it }
                 if (withContext(Dispatchers.IO) { runCatching { vault.save(next) }.isFailure }) {
                     error = "storage"
@@ -262,6 +275,7 @@ internal class LanController(application: Application, private val scope: Corout
                 return@change
             }
             // A new phone secret must never inherit a previous pairing on the same certificate.
+            marks.clearDevice(invite.pin)
             if (!clearReceipts(invite.pin)) return@change
             val peer = invite.credentials()
             val name = Build.MODEL.orEmpty().replace(Regex("""[\\/\p{Cc}\p{Cf}]"""), "").take(64).ifBlank { "Android" }
@@ -290,6 +304,7 @@ internal class LanController(application: Application, private val scope: Corout
             if (!saved) { error = "storage"; return@change }
             peers = next
             devices = devices.filterNot { it.id == id }
+            marks.clearDevice(id)
             clearReceipts(id)
             val failure = withContext(Dispatchers.IO) { runCatching { client.forget(peer) }.exceptionOrNull() }
             if (failure != null && (failure as? LanFailure)?.reason != "revoked") error = "forgetOffline"
