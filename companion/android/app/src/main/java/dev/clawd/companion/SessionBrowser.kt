@@ -325,6 +325,10 @@ private fun SessionEntry(row: SessionRow, recent: Boolean, onOpen: (SessionRow) 
             maxLines = 2, overflow = TextOverflow.Ellipsis)
 
         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            if (row.chat != null) {
+                Text(stringResource(if (row.chat == "write") R.string.live_chat_write else R.string.live_chat_read),
+                    style = MaterialTheme.typography.labelMedium, color = colors.primary)
+            }
             if (row.hasSharedReply) {
                 Text(stringResource(R.string.reply_shared),
                     Modifier.background(colors.secondaryContainer, RoundedCornerShape(8.dp))

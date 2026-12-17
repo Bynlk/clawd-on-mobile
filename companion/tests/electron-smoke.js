@@ -22,7 +22,20 @@ if (!process.versions.electron) {
   for (const key of ["SystemRoot", "WINDIR", "PATH", "DISPLAY", "XAUTHORITY"]) {
     if (process.env[key]) env[key] = process.env[key];
   }
-  if (journey) env.CLAWD_LAN_JOURNEY = journey;
+  if (journey) {
+    env.CLAWD_LAN_JOURNEY = journey;
+    if (process.env.CLAWD_TEST_CLAUDE) {
+      env.CLAWD_TEST_CLAUDE = process.env.CLAWD_TEST_CLAUDE;
+      env.CLAUDE_CONFIG_DIR = JSON.parse(env.CLAWD_TEST_CLAUDE).cwd;
+      fs.writeFileSync(path.join(journey, "claude"), "");
+    }
+    if (process.env.CLAWD_TEST_THREAD) {
+      env.CLAWD_TEST_THREAD = process.env.CLAWD_TEST_THREAD;
+      fs.writeFileSync(path.join(journey, "codex"), "");
+    }
+    env.CODEX_HOME = path.join(profile, ".codex");
+    env.CLAWD_TEST_CODEX = process.env.CLAWD_TEST_CODEX || "codex.exe";
+  }
   const result = spawnSync(executable, ["--user-data-dir=" + profile, "--disable-background-networking",
     __filename, ...process.argv.slice(3), root], { cwd: profile, env, windowsHide: true, timeout: preview ? 0 : journey ? 120000 : 45000, stdio: "inherit" });
   if (result.error) throw result.error;
@@ -55,16 +68,14 @@ if (!process.versions.electron) {
     ipcMain.handle("settings:get-startup-render-state", () => ({}));
     ipcMain.handle("doctor:run-checks", () => []);
     let badge = "running";
+    const fixture = journey && require("./journey-thread")(profile, src, () => badge);
     host.start({ ipcMain, getSettingsWindow: () => win,
       profile: preview ? path.resolve(__dirname, "../.work/preview-android") : undefined,
       confirmReply: journey ? async (_window, item) => {
         assert.equal(item.reply.text, "Isolated reply");
         return true;
       } : undefined,
-      readSessions: journey ? () => require(path.join(src, "state-session-snapshot")).buildSessionSnapshot(
-        new Map([["isolated", { agentId: "codex", state: badge === "running" ? "working" : "idle",
-          requiresCompletionAck: badge === "done", cwd: "/test/Workspace", sessionTitle: "must not leak", assistantLastOutput: "Isolated reply",
-          updatedAt: 42 }]])) : undefined });
+      ...fixture?.options });
     win = new BrowserWindow({
       show: false, width: 980, height: 740,
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
@@ -156,6 +167,7 @@ if (!process.versions.electron) {
         fs.renameSync(tmp, path.join(journey, "qr.gif"));
         async function waitFor(check) {
           for (let i = 0; i < 600; i++) {
+            if (fs.existsSync(path.join(journey, "failed"))) throw Error("Kotlin test stopped");
             if (await check()) return;
             await new Promise(resolve => setTimeout(resolve, 100));
           }
@@ -192,13 +204,32 @@ if (!process.versions.electron) {
         assert.doesNotMatch(JSON.stringify(await read()), /Isolated reply/);
         await click("clear-");
         await waitFor(() => fs.existsSync(path.join(journey, "cleared")));
+        await click("chat-");
+        await click("read-");
+        await waitFor(() => fs.existsSync(path.join(journey, "history")));
+        fixture.append("New reply");
+        await waitFor(() => fs.existsSync(path.join(journey, "updated")));
+        await click("write-");
+        await waitFor(() => fs.existsSync(path.join(journey, "sent")));
+        fixture.check();
+        await click("end-");
+        await waitFor(() => fs.existsSync(path.join(journey, "ended")));
+        if (process.env.CLAWD_TEST_CLAUDE || process.env.CLAWD_TEST_THREAD) {
+          const previous = (await read()).targets[0].id;
+          fixture.switchToLive();
+          await waitFor(async () => (await read()).targets.some(t => t.id !== previous));
+          await until(action("write-") + "?.dataset.settingsFocusKey.endsWith('" + (await read()).targets[0].id + "')");
+          await click("write-");
+          await waitFor(() => fs.existsSync(path.join(journey, "received")));
+          console.log("Live CLI: read real transcript, sent to existing isolated session, observed loopback reply");
+        }
         await click("revoke-");
         await click("revoke-");
         await waitFor(() => fs.existsSync(path.join(journey, "done")));
         assert.equal((await read()).lan.devices.length, 0);
         await click("stop");
         await waitFor(async () => !(await read()).lan.running);
-        console.log("LAN: rendered QR, paired, read authorized summary and activity, shared and cleared one reply, revoked and stopped");
+        console.log("LAN: rendered QR, paired, read authorized summary and activity, shared and cleared one reply, paged history, observed append, queued once, revoked and stopped");
       }
       await run(toggle + ".click()");
       await until("!" + android + " && document.activeElement === " + manager);

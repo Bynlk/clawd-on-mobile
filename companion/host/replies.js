@@ -28,7 +28,7 @@ function choices(snapshot) {
   return candidates(snapshot).map(({ row: { id, project, title } }) => ({ id, project, title }));
 }
 
-// Content is materialized only for the exact phone/session selected by the desktop user.
+// Only the exact reviewed block may cross the plugin boundary.
 function proposal(device, snapshot, sessionId) {
   if (!device?.allowed || !device.online) return null;
   const matches = candidates(snapshot).filter(item => item.row.id === sessionId);

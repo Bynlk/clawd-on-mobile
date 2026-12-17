@@ -16,6 +16,10 @@ function control(input) {
   if (op === "stop" || op === "invite") return { op };
   if (typeof id === "string" && /^[a-f0-9]{32}$/.test(id)) {
     if (op === "revoke" || op === "clearReply") return { op, id };
+    if (op === "chat" && [null, "read", "write"].includes(input.mode) &&
+        typeof input.sessionId === "string" && /^[a-f0-9]{64}$/.test(input.sessionId)) {
+      return { op, id, sessionId: input.sessionId, mode: input.mode };
+    }
     if (op === "reviewReply" && typeof input.sessionId === "string" && /^[a-f0-9]{64}$/.test(input.sessionId)) {
       return { op, id, sessionId: input.sessionId };
     }

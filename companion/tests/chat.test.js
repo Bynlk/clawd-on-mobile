@@ -1,0 +1,246 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { createChat } = require("../host/chat");
+
+const denied = { ok: false, error: "denied" };
+const status = value => ({ ok: true, status: value });
+
+function fixture(t, claude = false) {
+  const profile = fs.mkdtempSync(path.join(__dirname, "isolated-chat-"));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  const file = path.join(profile, "fixture.jsonl");
+  fs.writeFileSync(file, "");
+  const rawSessionId = (claude ? "" : "codex:") + "01234567-abcd-4321-9876-abcdefabcdef";
+  const session = { id: "internal", rawSessionId, cwd: profile, sourcePid: 11,
+    agentId: claude ? "claude-code" : "codex", badge: "done", state: "idle" };
+  const sessions = [session];
+  const runtime = { ...session, agentPid: 75, transcriptPath: file };
+  const devices = ["a", "b"].map(c => ({ id: c.repeat(32), name: "Phone", code: c.repeat(12),
+    allowed: true, online: true, chats: {} }));
+  const lan = { devices, running: true };
+  const approvals = [], confirmations = [], deliveries = [], pages = [];
+  const proof = { thread: rawSessionId };
+  const options = {
+    profile, readSessions: () => ({ sessions }), getLan: () => lan,
+    readRuntime: id => id === session.id ? runtime : sessions.find(s => s.id === id),
+    pending: () => approvals,
+    confirm: async item => { confirmations.push(item); return true; },
+    dispatch({ id, sessionId, mode }) {
+      devices.find(d => d.id === id).chats[sessionId] = mode;
+      chat.reconcile(lan);
+    },
+    history: {
+      resolve: async () => file,
+      page: async (target, { before }) => {
+        pages.push({ target, before });
+        return { messages: [{ text: "private " + pages.length }], before: null };
+      },
+    },
+    delivery: {
+      bind: async () => proof,
+      send: async (target, peers, token, text, validate) => {
+        if (!await validate()) return "failed";
+        deliveries.push({ target, token, text });
+        return "queued";
+      },
+    },
+  };
+  let chat = createChat(options);
+  const sessionId = chat.listed({ sessions })[0].id;
+  function authorize(mode) {
+    return chat.authorize({ id: devices[0].id, sessionId, mode }, () => true);
+  }
+  function request(op = "history", extra = {}) {
+    return chat.request({ deviceId: devices[0].id, sessionId, op,
+      ...(op === "history" ? {} : { operationId: "1".repeat(32) }),
+      ...(op === "send" ? { text: "private prompt" } : {}), ...extra });
+  }
+  return { options, file, session, runtime, sessions, devices, approvals, confirmations, deliveries,
+    pages, proof, authorize, request, restart() { chat = createChat(options); }, reconcile() { chat.reconcile(lan); } };
+}
+
+test("one read grant covers refresh and pagination only for the chosen phone, then expires offline", async t => {
+  const f = fixture(t);
+  assert.deepEqual(await f.request(), denied);
+  await f.authorize("read");
+  assert.deepEqual(await f.request("history", { deviceId: f.devices[1].id }), denied);
+  assert.deepEqual(await f.request("send"), denied);
+  assert.deepEqual(await f.request("result"), denied);
+  assert.equal((await f.request()).messages[0].text, "private 1");
+  const before = "a".repeat(48);
+  assert.equal((await f.request("history", { before })).messages[0].text, "private 2");
+  assert.equal(f.pages[1].before, before);
+  assert.equal(f.pages[1].target.transcriptPath, f.file);
+  assert.equal(f.confirmations.length, 1);
+  f.devices[0].online = false;
+  f.reconcile();
+  f.devices[0].online = true;
+  f.reconcile();
+  assert.deepEqual(await f.request(), denied);
+  assert.equal(f.pages.length, 2);
+});
+
+test("revocation discards a history response already in flight", async t => {
+  const f = fixture(t);
+  const gate = Promise.withResolvers();
+  f.options.history.page = () => gate.promise;
+  await f.authorize("read");
+  const pending = f.request();
+  await f.authorize(null);
+  gate.resolve({ messages: [{ text: "sensitive" }], before: null });
+  assert.deepEqual(await pending, denied);
+});
+
+test("revoking while resolving a new grant prevents stale authorization from returning", async t => {
+  const f = fixture(t);
+  const started = Promise.withResolvers(), gate = Promise.withResolvers();
+  f.options.history.resolve = () => { started.resolve(); return gate.promise; };
+  const pending = f.authorize("write");
+  await started.promise;
+  await f.authorize(null);
+  gate.resolve(f.file);
+  await Promise.allSettled([pending]);
+  assert.deepEqual(await f.request(), denied);
+  assert.deepEqual(await f.request("send"), denied);
+});
+
+test("a change in process identity invalidates the grant even if the old PID reappears", async t => {
+  const f = fixture(t);
+  await f.authorize("write");
+  f.runtime.agentPid++;
+  assert.deepEqual(await f.request("send"), denied);
+  f.runtime.agentPid--;
+  assert.deepEqual(await f.request(), denied);
+  assert.equal(f.deliveries.length, 0);
+});
+
+test("replacing a transcript at the same path blocks both read and write", async t => {
+  const f = fixture(t);
+  await f.authorize("write");
+  fs.renameSync(f.file, f.file + ".old");
+  fs.writeFileSync(f.file, "replacement");
+  assert.deepEqual(await f.request(), denied);
+  assert.deepEqual(await f.request("send"), denied);
+  assert.equal(f.pages.length + f.deliveries.length, 0);
+});
+
+test("replacing a transcript while binding a route invalidates the confirmation", async t => {
+  const f = fixture(t);
+  f.options.delivery.bind = async () => {
+    fs.renameSync(f.file, f.file + ".old");
+    fs.writeFileSync(f.file, "replacement");
+    return f.proof;
+  };
+  await assert.rejects(f.authorize("write"));
+  assert.deepEqual(await f.request(), denied);
+  assert.deepEqual(await f.request("send"), denied);
+});
+
+test("queued and uncertain operations survive restart without storing prompt or redispatching", async t => {
+  const f = fixture(t);
+  await f.authorize("write");
+  assert.deepEqual(await f.request("send"), status("queued"));
+  assert.equal(f.deliveries[0].target.transcriptPath, f.file);
+  assert.equal(f.deliveries[0].token, f.proof);
+  assert.equal(f.deliveries[0].text, "private prompt");
+  assert.deepEqual(await f.request("send"), status("queued"));
+  assert.equal(f.deliveries.length, 1);
+  const other = { operationId: "2".repeat(32) };
+  let attempts = 0;
+  f.options.delivery.send = async () => { attempts++; throw Error("uncertain"); };
+  assert.deepEqual(await f.request("send", other), status("unknown"));
+  f.restart();
+  assert.deepEqual(await f.request("result"), denied);
+  await f.authorize("write");
+  for (const op of ["result", "send"]) {
+    assert.deepEqual(await f.request(op), status("queued"));
+    assert.deepEqual(await f.request(op, other), status("unknown"));
+  }
+  assert.equal(attempts, 1);
+  const dir = path.join(f.options.profile, "operations");
+  assert.deepEqual(fs.readdirSync(dir).map(name => fs.readFileSync(path.join(dir, name), "utf8")).sort(),
+    ["queued", "unknown"]);
+});
+
+test("pending approvals by either session identifier or event block input", async t => {
+  const f = fixture(t);
+  await f.authorize("write");
+  for (const [i, sessionId] of [f.session.id, f.session.rawSessionId].entries()) {
+    f.approvals[0] = { sessionId };
+    assert.deepEqual(await f.request("send", { operationId: String(i).repeat(32) }), status("failed"));
+  }
+  f.approvals.length = 0;
+  const blockers = [
+    { pendingAttention: true }, { effectiveState: "notification" },
+    ...["PermissionRequest", "CodexUserInputRequest", "Elicitation", "Notification"]
+      .map(rawEvent => ({ lastEvent: { rawEvent } })),
+  ];
+  for (const [i, fields] of blockers.entries()) {
+    Object.assign(f.session, fields);
+    assert.deepEqual(await f.request("send", { operationId: String(i + 2).repeat(32) }),
+      status("failed"), JSON.stringify(fields));
+    for (const field of Object.keys(fields)) delete f.session[field];
+  }
+  assert.equal(f.deliveries.length, 0);
+});
+
+test("concurrent send is busy and last validation catches a newly pending approval", async t => {
+  const f = fixture(t);
+  const started = Promise.withResolvers(), gate = Promise.withResolvers();
+  const deliver = f.options.delivery.send;
+  f.options.delivery.send = async (...args) => { started.resolve(); await gate.promise; return deliver(...args); };
+  await f.authorize("write");
+  const pending = f.request("send");
+  await started.promise;
+  assert.deepEqual(await f.request("send", { operationId: "2".repeat(32) }), { ok: false, error: "busy" });
+  f.approvals.push({ sessionId: f.session.id });
+  gate.resolve();
+  assert.deepEqual(await pending, status("failed"));
+  assert.equal(f.deliveries.length, 0);
+});
+
+test("Claude requires an idle, completed session with unique process and route proof", async t => {
+  const f = fixture(t, true);
+  const bind = f.options.delivery.bind;
+  f.options.delivery.bind = async () => null;
+  await assert.rejects(f.authorize("write"));
+  assert.deepEqual(await f.request("send"), denied);
+  f.options.delivery.bind = bind;
+  await f.authorize("write");
+  f.runtime.state = "working";
+  assert.deepEqual(await f.request("send"), status("failed"));
+  f.runtime.state = "idle";
+  f.sessions.push({ ...f.session, id: "other", agentPid: f.runtime.agentPid });
+  assert.deepEqual(await f.request("send", { operationId: "2".repeat(32) }), status("failed"));
+  f.sessions.pop();
+  assert.deepEqual(await f.request("send", { operationId: "3".repeat(32) }), status("queued"));
+  assert.equal(f.deliveries.length, 1);
+});
+
+test("revoking after a send starts still blocks input at the delivery boundary", async t => {
+  const f = fixture(t);
+  const started = Promise.withResolvers(), gate = Promise.withResolvers();
+  const deliver = f.options.delivery.send;
+  f.options.delivery.send = async (...args) => { started.resolve(); await gate.promise; return deliver(...args); };
+  await f.authorize("write");
+  const pending = f.request("send");
+  await started.promise;
+  await f.authorize(null);
+  gate.resolve();
+  const response = await pending;
+  assert.notEqual(response.status, "queued");
+  assert.deepEqual(await f.request("result"), denied);
+  assert.equal(f.deliveries.length, 0);
+});
+
+test("a pending approval with a scoped internal key still blocks its raw thread", async t => {
+  const f = fixture(t);
+  await f.authorize("write");
+  f.approvals.push({ sessionId: "local-scoped", rawSessionId: f.session.rawSessionId.slice(6) });
+  assert.deepEqual(await f.request("send"), status("failed"));
+  assert.equal(f.deliveries.length, 0);
+});

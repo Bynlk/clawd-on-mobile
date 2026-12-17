@@ -16,6 +16,49 @@ const secret = s => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
 const label = (s, max = 64) => typeof s === "string" && s.trim().length > 0 && s.length <= max
   && s.isWellFormed() && !/[\p{Cc}\p{Cf}\\/]/u.test(s);
 const failure = error => ({ v: 1, ok: false, error });
+const cursor = s => typeof s === "string" && /^[0-9a-f]{48}$/.test(s);
+const validText = (s, limit) => typeof s === "string" && s.length <= limit && s.trim().length > 0
+  && s.isWellFormed() && !/[\p{Cc}\p{Cf}]/u.test(s.replace(/[\n\t]/g, ""));
+const errors = new Set(["denied", "busy", "offline", "invalid", "unavailable", "revoked"]);
+
+function chatRequest(req, deviceId) {
+  const { op, sessionId, before, operationId, text } = req;
+  if (typeof sessionId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(sessionId)) return;
+  const size = Object.keys(req).length;
+  const base = { op, sessionId, deviceId };
+  if (op === "history") {
+    if (size === 4 || (size === 5 && before === null)) return base;
+    if (size === 5 && cursor(before)) return { ...base, before };
+    return;
+  }
+  if (typeof operationId !== "string" || !/^[0-9a-f]{32}$/.test(operationId)) return;
+  if (op === "result" && size === 5) return { ...base, operationId };
+  if (op === "send" && size === 6 && validText(text, 4000)) {
+    return { ...base, operationId, text };
+  }
+}
+
+function chatResponse(op, response) {
+  if (response?.ok === false && errors.has(response.error)) return failure(response.error);
+  if (response?.ok !== true) throw Error("Invalid response");
+  if (op !== "history") {
+    if (!["queued", "unknown", "failed"].includes(response.status)) throw Error("Invalid status");
+    return { v: 1, ok: true, status: response.status };
+  }
+  const { before, messages } = response;
+  if (!Array.isArray(messages) || messages.length > 50 || (before !== null && (!messages.length || !cursor(before)))) {
+    throw Error("Invalid page");
+  }
+  const ids = new Set();
+  return { v: 1, ok: true, before, messages: messages.map(({ id, role, text, at, truncated }) => {
+    if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id) || ids.has(id) || !["user", "assistant"].includes(role)
+      || !validText(text, 4096) || !Number.isSafeInteger(at) || at < 0 || typeof truncated !== "boolean") {
+      throw Error("Invalid message");
+    }
+    ids.add(id);
+    return { id, role, text, at, truncated };
+  }) };
+}
 
 function privateIPv4(host) {
   return net.isIPv4(host) && /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(host);
@@ -58,7 +101,7 @@ function summaries(rows, withActivity = false) {
     const item = { id, agent, project, title, updatedAtMillis };
     const activity = withActivity && row.activity;
     if (ACTIVITIES.has(activity)) item.activity = activity;
-    remaining -= Buffer.byteLength(JSON.stringify(item)) + 1;
+    remaining -= Buffer.byteLength(JSON.stringify(item)) + 1 + ',"chat":"write"'.length;
     if (remaining < 0 || result.length >= 64) break;
     seen.add(id);
     result.push(item);
@@ -66,13 +109,15 @@ function summaries(rows, withActivity = false) {
   return result;
 }
 
-function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date.now, codec }) {
+function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date.now, codec, requestChat }) {
   const file = path.join(dir, "lan.json");
   const name = label(os.hostname()) ? os.hostname() : "Clawd";
   const sockets = new Set();
   const presence = new Map();
   // The persistent device record and all desktop snapshots must remain body-free.
   const replies = new Map();
+  const chats = new Map();
+  const rates = new Map();
   let state, server, invitation, timer;
   let pin = "";
   let sessions = [];
@@ -125,9 +170,86 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     return reply;
   }
 
+  function rowsFor(device) {
+    if (!device?.allowed) return [];
+    return device.activity ? sessionsWithActivity : sessions;
+  }
+
   function syncResponse(device, reply) {
-    const rows = device.activity ? sessionsWithActivity : sessions;
-    return { v: 1, ok: true, name, sessions: device.allowed ? rows : [], allowed: device.allowed, reply };
+    const grants = chats.get(device.id);
+    const rows = rowsFor(device).map(row => {
+      const grant = grants?.get(row.id);
+      return grant ? { ...row, chat: grant.mode } : row;
+    });
+    return { v: 1, ok: true, name, sessions: rows, allowed: device.allowed, reply };
+  }
+
+  function online(device) {
+    return device && presence.has(device.id) && now() - device.lastSeen < 16000;
+  }
+
+  function chat(id, sessionId, mode) {
+    const device = state?.devices.find(d => d.id === id);
+    if (mode === null) chats.get(id)?.delete(sessionId);
+    else {
+      if (!["read", "write"].includes(mode) || !online(device)
+        || !rowsFor(device).some(row => row.id === sessionId)) throw Error("Chat unavailable");
+      if (!chats.has(id)) chats.set(id, new Map());
+      // Object identity distinguishes a fresh grant after revoke/regrant.
+      chats.get(id).set(sessionId, { mode });
+      pruneReplies();
+    }
+    return publish();
+  }
+
+  function pruneChats() {
+    let changed = false;
+    for (const [id, grants] of chats) {
+      const device = state.devices.find(d => d.id === id);
+      for (const sessionId of grants.keys()) {
+        if (online(device) && rowsFor(device).some(row => row.id === sessionId)) continue;
+        grants.delete(sessionId);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  async function handleChat(req, device) {
+    const command = chatRequest(req, device?.id);
+    if (!command) return failure("invalid");
+    if (!device) return failure("revoked");
+    const { id } = device;
+    if (!online(device)) return failure("offline");
+    const grant = chats.get(id)?.get(command.sessionId);
+    if (!grant || (command.op !== "history" && grant.mode !== "write")) return failure("denied");
+    if (!requestChat) return failure("unavailable");
+    const rate = rates.get(id) ?? { start: now(), count: 0, pending: 0 };
+    rates.set(id, rate);
+    if (now() - rate.start >= 1000) { rate.start = now(); rate.count = 0; }
+    if (rate.pending >= 2 || rate.count >= 8) return failure("busy");
+    rate.pending++;
+    rate.count++;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 7000);
+    let result;
+    try {
+      const expired = new Promise((_, reject) => controller.signal.addEventListener("abort", () => reject(Error("Timeout"))));
+      const response = await Promise.race([requestChat(command, controller.signal), expired]);
+      result = chatResponse(command.op, response);
+    } catch {
+      result = command.op === "history" ? failure("unavailable") : { v: 1, ok: true, status: "unknown" };
+    } finally {
+      clearTimeout(timeout);
+      rate.pending--;
+    }
+    const current = state.devices.find(d => d.id === id);
+    // The CLI may have accepted a send before the grant disappeared.
+    const lost = reason => command.op === "send" ? { v: 1, ok: true, status: "unknown" } : failure(reason);
+    if (!current) return lost("revoked");
+    if (!online(current)) return lost("offline");
+    if (chats.get(id)?.get(command.sessionId) !== grant) return lost("denied");
+    return result;
   }
 
   function canShare(device, reply) {
@@ -147,8 +269,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   }
 
   function shareReply(id, { sessionId, text, truncated, updatedAtMillis }) {
-    if (typeof text !== "string" || text.length > 2048 || !text.trim() || !text.isWellFormed()
-      || /[\p{Cc}\p{Cf}]/u.test(text.replace(/[\n\t]/g, "")) || typeof truncated !== "boolean"
+    if (!validText(text, 2048) || typeof truncated !== "boolean"
       || !Number.isSafeInteger(updatedAtMillis) || updatedAtMillis < 0) throw Error("Invalid reply");
     const value = { sessionId, text, truncated, updatedAtMillis, expires: now() + 300000 };
     if (!canShare(state?.devices.find(d => d.id === id), value)) throw Error("Reply unavailable");
@@ -159,11 +280,15 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   }
 
   function snapshot() {
+    for (const device of state?.devices ?? []) {
+      if (presence.has(device.id) && !online(device)) offline(device.id);
+    }
     const address = server?.address();
     return {
       running: !!address, host: address?.address || "", port: address?.port || 0, pin, name,
       devices: (state?.devices || []).map(({ id, name, allowed, activity, pairedAt, hash, lastSeen }) => ({
         id, name, allowed, activity, pairedAt, code: hash.slice(0, 12),
+        chats: Object.fromEntries(Array.from(chats.get(id) ?? [], ([sid, grant]) => [sid, grant.mode])),
         replySessionId: currentReply({ id, lastSeen })?.sessionId ?? null,
         online: presence.has(id), lastSeen: presence.has(id) ? lastSeen : 0
       })),
@@ -183,12 +308,15 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   }
 
   function offline(id) {
+    chats.delete(id);
+    rates.delete(id);
     dropReply(id);
     clearTimeout(presence.get(id));
     presence.delete(id);
   }
 
   function seen(device) {
+    if (!online(device)) offline(device.id);
     clearTimeout(presence.get(device.id));
     device.lastSeen = now();
     const deadline = setTimeout(() => {
@@ -224,7 +352,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       : state.devices.filter(d => d.id !== id);
     save({ ...state, devices });
     if (!change) offline(id);
-    else pruneReplies();
+    else { pruneChats(); pruneReplies(); }
     return publish();
   }
 
@@ -232,9 +360,11 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     if (!req || typeof req !== "object" || Array.isArray(req)) return failure("invalid");
     if (req.v !== 1) return failure("version");
     const pair = req.op === "pair";
-    if (!secret(req.key) || Object.keys(req).length !== (pair ? 5 : 3)) return failure("invalid");
+    if (!secret(req.key)) return failure("invalid");
     const hash = digest(req.key);
     const device = state.devices.find(d => d.hash === hash);
+    if (["history", "send", "result"].includes(req.op)) return handleChat(req, device);
+    if (Object.keys(req).length !== (pair ? 5 : 3)) return failure("invalid");
     const response = { v: 1, ok: true, name, sessions: [] };
     if (pair) {
       if (!label(req.name) || !secret(req.token)) return failure("invalid");
@@ -265,7 +395,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     const buffer = Buffer.alloc(LIMIT);
     let length = 0;
     socket.on("error", () => socket.destroy());
-    socket.on("data", chunk => {
+    socket.on("data", async chunk => {
       if (length + chunk.length > LIMIT) return socket.destroy();
       length += chunk.copy(buffer, length);
       const end = chunk.indexOf(10);
@@ -276,13 +406,16 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       try { request = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, length))); }
       catch { return socket.destroy(); }
       let response;
-      try { response = handle(request); } catch { response = failure("busy"); }
+      try { response = await handle(request); } catch {
+        response = request?.op === "send" ? { v: 1, ok: true, status: "unknown" } : failure("busy");
+      }
       if (request?.op === "pair" && !response.ok && invitation && --invitation.attempts === 0) {
         clearInvite();
         publish();
         response = failure("busy");
       }
-      socket.end(JSON.stringify(response) + "\n");
+      const line = JSON.stringify(response) + "\n";
+      if (!socket.destroyed) socket.end(Buffer.byteLength(line) <= LIMIT ? line : JSON.stringify(failure("unavailable")) + "\n");
     });
   }
 
@@ -334,7 +467,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   return {
     start: (host, port = 0) => enqueue(() => listen(host, port)),
     stop: () => enqueue(close),
-    invite, snapshot, shareReply,
+    invite, snapshot, shareReply, chat,
     clearReply(id) {
       dropReply(id);
       return publish();
@@ -352,7 +485,8 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       // Budget each permission scope separately so status changes cannot truncate basic summaries.
       sessions = summaries(rows);
       sessionsWithActivity = summaries(rows, true);
-      if (pruneReplies()) publish();
+      const changed = pruneChats();
+      if (pruneReplies() || changed) publish();
     }
   };
 }

@@ -35,4 +35,20 @@ node --test "companion/tests/*.test.js"
 powershell.exe -NoProfile -File .\companion\tests\lan-journey.ps1
 ```
 
-后一条仅供主动联调，会短时监听本机第一个私网 IPv4 的 39847 端口，使用独立加密资料和一条合成会话。Electron 从设置页出码，JVM 读取图像并通过同一台机器的私网地址建立 TLS，插件重启后复核身份，授权读摘要，单独授权并检查状态变化，模拟确认后分享一条测试回复、清除、撤销并关闭。它不访问真实会话，不能证明手机相机、系统权限或不同设备之间的网络可达性。
+后一条仅供主动联调，会短时监听本机第一个私网 IPv4 的 39847 端口，使用独立加密资料和一条合成会话。需要 PATH 中的 codex.exe 支持 queue，或以 CLAWD_TEST_CODEX 指向本机原生可执行文件。Electron 从设置页出码，JVM 读取图像并通过同一台机器的私网地址建立 TLS，插件重启后复核身份，授权读摘要，单独授权并检查状态变化，模拟确认后分享一条测试回复、清除，验证历史分页、增量、只读限制、真实 CLI 排队、去重与撤销后关闭。它不访问真实会话，不能证明手机相机、系统权限或不同设备之间的网络可达性。
+
+## 已运行会话的连续对话
+
+完整增强桌面中，先在设置启用 Android 插件，开启局域网连接，手机扫码后允许会话摘要。在该设备的「持续对话」中点「选择会话」，核对项目、Agent 和会话短编号，选「只读」或「收发消息」并在电脑确认一次。手机打开该会话可查看历史和自动更新。关闭对话、撤销权限、切换目标、进程退出或手机约 16 秒没有同步都会结束授权。旧的临时分享仍可单独使用。
+
+仅支持上游已识别、本机能核实记录的会话。首版验证默认配置路径。Codex 需要 queue 可用。Claude Code 发送仅在 Windows 本地、交互式控制台已完成上一轮、空白输入行和进程归属均能确认时可用，只接受单行普通文本。请勿在两端同时输入。遇到提问或审批请在电脑处理。未知结果请查询回执，避免手工重复发送。
+
+在已准备好锁定上游依赖和 Android 离线缓存的开发机上可选下列测试。它们创建隔离配置和本地假模型，不需要账号。两项依次复用上述局域网端口，需安装 PowerShell 7、Python 和原生 Claude CLI。
+
+```powershell
+$env:COMPANION_CHAT_JOURNEY = '1'
+$env:COMPANION_CODEX_SMOKE = (Get-Command codex.exe).Source
+node --test companion/tests/codex-live.test.js
+$env:COMPANION_CLAUDE_SMOKE = '1'
+node --test companion/tests/claude-delivery.test.js
+```

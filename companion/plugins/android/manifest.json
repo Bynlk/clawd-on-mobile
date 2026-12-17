@@ -12,8 +12,10 @@
     "network.lan",
     "storage.devices",
     "sessions.summary",
-    "sessions.reply.once"
+    "sessions.reply.once",
+    "sessions.history",
+    "sessions.send"
   ],
   "source": "builtin",
-  "integrity": "sha256-lf:cad274e8e8c4de5b4652f3e96fd16bbe27af80a1ef79895a09a3073bc45adfdc"
+  "integrity": "sha256-lf:711f20dd326e546f94a7c94daba143c25c0275095e7dd2e6b57bbb3f7e00cf33"
 }

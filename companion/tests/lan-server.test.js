@@ -21,8 +21,8 @@ function fixture(t) {
   const dir = fs.mkdtempSync(path.join(base, "lan-test-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   let time = Date.now();
-  function create(onChange, codec) {
-    const server = createLan({ dir, codec, onChange, allowLoopback: true, now: () => time });
+  function create(onChange, codec, requestChat) {
+    const server = createLan({ dir, codec, onChange, requestChat, allowLoopback: true, now: () => time });
     t.after(() => server.stop());
     return server;
   }
@@ -257,9 +257,9 @@ test("legacy summary grants never imply activity, explicit consent survives rest
   assert.deepEqual((await request(nextPeer, sync(phone))).sessions, [active]);
 });
 
-async function replyFixture(t) {
+async function replyFixture(t, requestChat) {
   const { create, dir, advance } = fixture(t);
-  const lan = create();
+  const lan = create(undefined, undefined, requestChat);
   const peer = await lan.start(host);
   const a = key(), b = key();
   for (const phone of [a, b]) {
@@ -347,4 +347,171 @@ test("largest UTF-8 summaries plus a 2048-unit reply stay within the line budget
   assert.deepEqual(result.sessions, rows);
   assert.equal(result.reply.text.length, 2048);
   assert.ok(Buffer.byteLength(JSON.stringify(result)) + 1 <= 65536);
+});
+
+test("chat grants bind the phone and session, strip credentials and restrict writes", async t => {
+  const calls = [];
+  const before = key().slice(0, 48);
+  const message = { id: key().slice(0, 32), role: "assistant", text: "private", at: 1, truncated: false };
+  const { lan, peer, a, b, id, second, row, dir } = await replyFixture(t, async command => {
+    calls.push(command);
+    return command.op === "history"
+      ? { ok: true, before, messages: [{ ...message, path: "private path" }], secret: "private key" }
+      : { ok: true, status: "queued", secret: "private key" };
+  });
+  const history = { ...sync(a), op: "history", sessionId: row.id };
+  const operationId = key().slice(0, 32);
+  const result = { ...history, op: "result", operationId };
+  const send = { ...result, op: "send", text: "继续\n再检查一次" };
+  assert.throws(() => lan.chat(id, row.id, "read"));
+  lan.grant(id, true);
+  lan.grant(second.id, true);
+  assert.throws(() => lan.chat(id, "missing", "write"));
+  assert.throws(() => lan.chat(id, row.id, true));
+  assert.equal((await request(peer, history)).error, "denied");
+  lan.setSessions([row, { ...row, id: "b", chat: "write" }]);
+  lan.chat(id, row.id, "read");
+  assert.deepEqual(lan.snapshot().devices[0].chats, { a: "read" });
+  assert.deepEqual((await request(peer, sync(a))).sessions.map(r => r.chat), ["read", undefined]);
+  assert.equal((await request(peer, sync(b))).sessions[0].chat, undefined);
+  for (const req of [{ ...history, key: b }, { ...history, sessionId: "b" }, result, send]) {
+    assert.equal((await request(peer, req)).error, "denied");
+  }
+  for (const req of [{ ...history, deviceId: id }, { ...history, before: "../file" },
+    { ...send, text: "x".repeat(4001) }, { ...send, text: "\u0000" }, { ...result, operationId: "bad" }]) {
+    assert.equal((await request(peer, req)).error, "invalid");
+  }
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await request(peer, history), { v: 1, ok: true, messages: [message], before });
+  assert.deepEqual(await request(peer, { ...history, before }), { v: 1, ok: true, messages: [message], before });
+  lan.chat(id, row.id, "write");
+  for (const req of [send, result]) {
+    assert.deepEqual(await request(peer, req), { v: 1, ok: true, status: "queued" });
+  }
+  assert.deepEqual(calls, [history, { ...history, before }, send, result].map(({ key, v, ...req }) => ({ ...req, deviceId: id })));
+  lan.activity(id, true);
+  const stored = fs.readFileSync(path.join(dir, "lan.json"), "utf8");
+  assert.doesNotMatch(stored, /chats|private|继续/);
+  assert.doesNotMatch(JSON.stringify(lan.snapshot()), /private|继续/);
+  lan.chat(id, row.id, null);
+  assert.equal((await request(peer, history)).error, "denied");
+});
+
+test("summary removal, target loss, stale sync, restart and unpair invalidate chat", async t => {
+  const { lan, peer, a, id, row, advance } = await replyFixture(t);
+  const history = { ...sync(a), op: "history", sessionId: row.id };
+  lan.grant(id, true);
+  for (const reset of [
+    () => { lan.grant(id, false); lan.grant(id, true); },
+    () => { lan.setSessions([]); lan.setSessions([row]); },
+    () => { advance(16000); assert.throws(() => lan.chat(id, row.id, "read")); },
+    async () => { await lan.stop(); await lan.start(host, peer.port); lan.setSessions([row]); }
+  ]) {
+    lan.chat(id, row.id, "write");
+    await reset();
+    assert.deepEqual((await request(peer, sync(a))).sessions, [row]);
+    assert.deepEqual(lan.snapshot().devices[0].chats, {});
+    assert.equal((await request(peer, history)).error, "denied");
+  }
+  lan.chat(id, row.id, "write");
+  lan.revoke(id);
+  assert.equal((await request(peer, history)).error, "revoked");
+});
+
+test("slow chat keeps sync responsive, limits concurrency and drops replies across a regrant", async t => {
+  const started = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  let calls = 0;
+  const { lan, peer, a, id, row } = await replyFixture(t, () => {
+    if (++calls === 2) started.resolve();
+    return finish.promise;
+  });
+  lan.grant(id, true);
+  lan.chat(id, row.id, "read");
+  const history = { ...sync(a), op: "history", sessionId: row.id };
+  const pending = Promise.all([request(peer, history), request(peer, history)]);
+  await started.promise;
+  assert.equal((await request(peer, history)).error, "busy");
+  assert.equal((await request(peer, sync(a))).sessions[0].chat, "read");
+  lan.chat(id, row.id, null);
+  lan.chat(id, row.id, "read");
+  finish.resolve({ ok: true, messages: [], before: null });
+  assert.deepEqual((await pending).map(r => r.error), ["denied", "denied"]);
+  assert.equal(calls, 2);
+});
+
+test("withdrawal after dispatch cannot establish that a send failed", async t => {
+  const started = Promise.withResolvers(), reply = Promise.withResolvers();
+  const { lan, peer, a, id, row } = await replyFixture(t, () => {
+    started.resolve();
+    return reply.promise;
+  });
+  lan.grant(id, true);
+  lan.chat(id, row.id, "write");
+  const pending = request(peer, { ...sync(a), op: "send", sessionId: row.id, operationId: key().slice(0, 32), text: "test" });
+  await started.promise;
+  lan.chat(id, row.id, null);
+  reply.resolve({ ok: true, status: "queued" });
+  assert.deepEqual(await pending, { v: 1, ok: true, status: "unknown" });
+});
+
+test("a timed out send is unknown and never retried", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const started = Promise.withResolvers();
+  let calls = 0;
+  const { lan, peer, a, id, row } = await replyFixture(t, (_, signal) => {
+    calls++;
+    started.resolve(signal);
+    return new Promise(() => {});
+  });
+  lan.grant(id, true);
+  lan.chat(id, row.id, "write");
+  const pending = request(peer, { ...sync(a), op: "send", sessionId: row.id, operationId: key().slice(0, 32), text: "test" });
+  const signal = await started.promise;
+  t.mock.timers.tick(7001);
+  assert.deepEqual(await pending, { v: 1, ok: true, status: "unknown" });
+  assert.ok(signal.aborted);
+  assert.equal(calls, 1);
+});
+
+test("plugin correlates host replies while allowing controls and ignoring unknown requests", async t => {
+  const sdk = require("../sdk/lifecycle");
+  const plugin = require("../plugins/android/lan");
+  let handle, rpc;
+  t.mock.method(sdk, "serve", handler => { handle = handler; });
+  const chat = t.mock.fn();
+  t.mock.method(plugin, "createLan", options => {
+    rpc = options.requestChat;
+    return { start() {}, chat };
+  });
+  const entry = require.resolve("../plugins/android/index");
+  const previous = process.argv[2];
+  t.after(() => {
+    delete require.cache[entry];
+    if (previous === undefined) process.argv.length = 2;
+    else process.argv[2] = previous;
+  });
+  process.argv[2] = __dirname;
+  require(entry);
+  const send = t.mock.fn();
+  const control = async (op, fields) => {
+    assert.equal(handle({ type: "android:control", op, ...fields }, send), true);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  await control("start", { profileKey: key() });
+  const signal = new AbortController().signal;
+  const first = rpc({ op: "history" }, signal);
+  const second = rpc({ op: "send" }, signal);
+  const [a, b] = send.mock.calls.map(c => c.arguments[0]);
+  assert.equal(a.type, "android:request");
+  assert.match(a.requestId, /^[0-9a-f]{32}$/);
+  assert.notEqual(a.requestId, b.requestId);
+  await control("chat", { id: "a", sessionId: "s", mode: "read" });
+  assert.deepEqual(chat.mock.calls[0].arguments, ["a", "s", "read"]);
+  await control("response", { requestId: "missing", response: {} });
+  await control("response", { requestId: b.requestId, response: { ok: false, error: "busy" } });
+  await control("response", { requestId: a.requestId, response: { ok: true, messages: [] } });
+  assert.deepEqual(await first, { ok: true, messages: [] });
+  assert.deepEqual(await second, { ok: false, error: "busy" });
+  assert.equal(send.mock.callCount(), 2);
 });

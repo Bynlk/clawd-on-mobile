@@ -122,6 +122,8 @@ function main(source, host) {
     "quit state changed");
 
   if (host) {
+    check(name(declaration(tree, "sessions")) === "_state.sessions", "runtime sessions changed");
+    check(name(declaration(tree, "pendingPermissions")) === "_perm.pendingPermissions", "permission registry changed");
     one(tree.body.filter(n => n.type === "FunctionDeclaration" && name(n.id) === "getSettingsWindow"
       && !n.params.length && call(n.body.body[0]?.argument, "settingsWindowRuntime.getWindow", 0)), "settings window");
     const binding = one(tree.body.flatMap(n => n.declarations || []).filter(d =>
@@ -137,7 +139,7 @@ function main(source, host) {
   ].join("\n") : 'const __clawdHost = require("./companion/main");\n';
   return insert(source, [
     [permissionStatement.start, load],
-    [ready.start + 1, host ? "\n    if (__clawdHost) __clawdHost.start({ ipcMain, getSettingsWindow, readSessions: () => _state.buildSessionSnapshot() });" : "\n    __clawdHost.start(() => _state.buildSessionSnapshot());"],
+    [ready.start + 1, host ? "\n    if (__clawdHost) __clawdHost.start({ ipcMain, getSettingsWindow, readSessions: () => _state.buildSessionSnapshot(), readRuntime: id => sessions.get(id), pending: () => pendingPermissions });" : "\n    __clawdHost.start(() => _state.buildSessionSnapshot());"],
     [exit.start + 1, host ? "\n    __clawdHost?.stop();" : "\n    __clawdHost.stop();"],
     ...(host ? [] : [[snapshot.start + 1, "\n    __clawdHost.snapshot(snapshot);"],
     [visual.start + 1, "\n    __clawdHost.visual(visual);"],

@@ -14,7 +14,10 @@ try {
         for ($i = 0; $i -lt 250 -and !$run.HasExited -and !(Test-Path "$journey/qr.gif"); $i++) { Start-Sleep -Milliseconds 100 }
         if (!(Test-Path "$journey/qr.gif")) { throw 'No QR produced' }
         & .\gradlew.bat --offline --max-workers=3 -PuseGoogleMirror=true :app:testDebugUnitTest --tests '*DesktopLanJourney'
-        if ($LASTEXITCODE -ne 0 -or !(Test-Path "$journey/done")) { throw 'Kotlin LAN journey failed' }
+        if ($LASTEXITCODE -ne 0 -or !(Test-Path "$journey/done")) {
+            New-Item -ItemType File "$journey/failed" -Force | Out-Null
+            throw 'Kotlin LAN journey failed'
+        }
     } finally { Pop-Location }
     if (!$run.WaitForExit(30000) -or $run.ExitCode -ne 0) { throw 'Electron LAN journey failed' }
 } finally {

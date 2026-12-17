@@ -5,12 +5,18 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.14</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-17　·　第 14 次更新 · 逐条授权的临时回复　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.15</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 15 次更新 · 已运行会话连续对话　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l15">2026-12-18 · 15 · 在手机继续电脑上的 Codex 和 Claude Code 对话</h3>
+<ul>
+<li>在电脑的 Android 插件中打开「持续对话」，选择手机与具体会话，授权「只读」或「收发消息」。有效期间直接看历史和新回复，发送无需逐条确认。断线约 16 秒或撤权后结束共享。</li>
+<li>手机可加载更早的消息、回到最新、保留分会话草稿、查询发送回执。修复 Claude 回复顺序颠倒、电脑等审批时仍可发送、目标换绑后旧授权恢复、断线后误报失败的问题。结果未知不会自动重发。</li>
+<li>Windows 上两种原生 CLI 均通过隔离联调，Kotlin 客户端收到第二轮回复。使用本地测试模型和测试会话登记。桌面测试 90 项（含单独运行的原生联调），上游回归 874 项，Android JVM 45 项，界面测试 20 项。已验签调试包，未发布。未接入真机、用户实际工作会话或在线模型。Claude 发送要求可验证的 Windows 控制台，手机按记录更新，未实现逐字流式输出。</li>
+</ul>
 <h3 id="l14">2026-12-17 · 14 · 指定手机临时查看一条 Agent 回复</h3>
 <ul>
 <li>电脑端选定已授权手机和会话，核对最近回复，通过确认后分享五分钟。只分享选中的内容，后续消息须另行确认。手机列表仅显示标记，进入详情后查看正文。</li>
@@ -129,8 +135,8 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.14 · 2026-12-17 · 逐条授权的临时回复 · 暂用名 Clawd Mobile</p>
-<p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。真实会话定向收发仍待独立验证，当前不启动真实终端、不安装集成、不发布。</p>
+<p>文档版本 0.15 · 2026-12-18 · 已运行会话连续对话 · 暂用名 Clawd Mobile</p>
+<p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
 <div class="scroll"><table>
@@ -300,6 +306,16 @@
 </tr>
 </tbody>
 </table></div>
+<h3>P2 · 已运行 Codex 与 Claude Code 连续对话</h3>
+<p>用户授权继续。在已配对电脑上为指定手机和运行中的单个会话开启历史与更新，发送另授，不再逐条确认。复用上游内部会话绑定、Codex Queue 和有可靠身份的 Claude 通道。只读取已授权会话的本地记录，不能向插件或手机暴露原始目录和密钥。停用、目标变化、失联及撤销后失效。禁止用焦点、剪贴板或第二进程强制接管原会话。</p>
+<p>文件限 companion 构建锚点、宿主适配器、插件传输、Android 聊天和测试。验收双机同名、分页、增量、重连、路径与代次复核、按能力发送、审批阻塞、未知结果不重发。使用隔离配置和自建测试会话，不能对用户真实 Agent 试发。风险为跨会话泄露、执行重复及不同 CLI 能力差异，实测与未覆盖环境分列。</p>
+<p><strong>第 15 次更新，本地隔离自动化验收 100%。</strong> 上游 bb0f7767 保持零源码改动。构建检查运行时会话表和待审批表锚点。插件声明 sessions.history 与 sessions.send。设备已获摘要权限且在线时，桌面可授予单会话只读或收发。有效期间无逐条分享弹窗。旧版临时分享独立可选。手机离线约 16 秒、目标消失、文件被替换、进程变化、插件重启和主动撤权均结束本次对话授权。恢复后须重新授权。</p>
+<ul>
+<li>历史按需读取已授权本地 JSONL，每页最多 50 条，约 40 KB，每条显示最多 4096 个 UTF-16 码元。校验真实路径、身份、目录和分页游标。过滤工具、思考和部分上下文标签，正文仍可能包含敏感信息。Android 聊天前台约每 1.5 秒刷新完整记录，未落盘的字符不会显示。支持回看、草稿和回到最新。历史正文不写手机磁盘。</li>
+<li>发送上限 4000 个 UTF-16 码元。审批或等待输入时阻止投递。操作编号按设备和会话隔离，桌面只留哈希文件名和状态，先占位再调用。未知结果只查询，不自动重发。已排队并不保证执行。手机待查询编号仅保存在内存。桌面回执清理策略待定。</li>
+<li>Codex 复用上游 queue，要求可定位原线程与支持该命令的 CLI。Claude Code 仅验证 Windows 本地交互式 CLI，要求上一轮完成、进程唯一、注册记录和启动时间匹配、提示行空白，仅接受单行普通文本。最终检查和输入存在很短的竞争窗口，避免同时在两端输入。没有可靠通道时使用只读。默认配置以外的目录需要可信根目录，未承诺支持 WSL、SSH、IDE 和自定义配置。</li>
+<li>复跑见 <a href="companion/README.md">Windows 指南</a>。真实 Electron 设置页和插件经私网地址 TLS 与 Android JVM 客户端联调。Codex 0.178.0-alpha.5 原 app-server 和 Claude Code 2.1.282 隐藏控制台各自已运行并完成首轮，客户端读取历史、发出追问、观察同一会话第二轮。模型为回环测试服务，宿主收到的运行态由测试提供，电脑确认由测试代答。真机扫码、跨设备网络、实际用户 Hook 发现、在线模型和其他平台仍待验证。独立复核确认审批阻塞、旧授权失效和未知回执三项问题已修复。</li>
+</ul>
 <h3>P2 · 逐条授权查看最近回复</h3>
 <p>按既定正文权限分层，利用上游已有 assistantLastOutput 做只读增量。摘要、状态接口仍不含正文。桌面用户为已核验的在线手机选择特定会话、核对内容后，仅临时分享这一条，不订阅未来正文，不读取终端、历史文件或真实设置。授权只在内存中，五分钟到期，允许主动清除。新回复必须重新确认。</p>
 <p>修改 companion/host、插件、Android 数据模型、会话界面及测试。按手机身份与会话不透明标识绑定，在主进程确认时复核内容及归属，避免会话变化、撤权、过期、跨机误读、重复缓存与超长输出。验证截断、权限切换、离线清理、上游快照与实际 TLS 到 Kotlin 互通。仅使用隔离数据，不把这一步记作完整聊天历史或发送能力。</p>
@@ -525,7 +541,7 @@
 <td data-field="完成条件">内置插件默认关，启停与崩溃隔离；管理和侧栏可用；禁用后原 PWA、主题、审批正常</td>
 </tr>
 <tr>
-<td data-field="编号与状态">P2 · 局域网、工作台和单条回复已联调，真机、历史与投递待验</td>
+<td data-field="编号与状态">P2 · 局域网和原会话收发已隔离联调，跨机与真机待验</td>
 <td data-field="交付与主要目录">protocol、android、plugins/android</td>
 <td data-field="完成条件">两台电脑配对与断线重连，四级导航，工作台、加密历史、两种 P0 Agent 家族按能力收发</td>
 </tr>
@@ -592,4 +608,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.14</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.15</footer></main></div></body></html>

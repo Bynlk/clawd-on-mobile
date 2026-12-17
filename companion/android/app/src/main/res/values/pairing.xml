@@ -15,7 +15,7 @@
     <string name="link_storage">Could not save pairing securely. Check device storage.</string>
     <string name="link_local">Removed on this phone only. Revoke the phone on the computer too.</string>
     <string name="link_offline">Offline. Check the network and desktop LAN settings. If the address changed, scan a fresh code to reconnect.</string>
-    <string name="link_online">Online · Read only · %1$d sessions</string>
+    <string name="link_online">Online · %1$d sessions</string>
     <string name="link_await">Online · Match the pairing ID on the computer before allowing read-only sharing.</string>
     <string name="link_connecting">Connecting…</string>
     <string name="link_retry">Reconnect</string>
@@ -24,7 +24,7 @@
     <string name="link_forget">Pairing again requires a new code. If offline, also revoke this phone on the computer.</string>
     <string name="link_verify">Verify computer</string>
     <string name="link_pin">Compare this certificate fingerprint with the one on your computer.</string>
-    <string name="link_scope">Pairing only establishes a connection. Match the pairing ID on the desktop before granting read-only access to session summaries. This phone cannot send commands or approve requests.</string>
+    <string name="link_scope">Pairing only connects devices. Match the pairing ID before sharing summaries. History and sending need separate session permissions. Approvals stay on the computer.</string>
     <string name="link_confirm">Matches · Pair</string>
     <string name="link_scan">Scan QR code</string>
     <string name="link_image">Choose QR image</string>

@@ -73,8 +73,19 @@ internal class LanController(application: Application, private val scope: Corout
     private var foreground = false
     private var polling: Job? = null
     private var expiry: Job? = null
-    var devices by mutableStateOf(emptyList<LanDevice>())
-        private set
+    val chat = LanChat(client) { row, write ->
+        val current = visibleSessions(devices).find { it.stableKey == row.stableKey }
+        if (!foreground || busy || current?.chat == null ||
+            (write && (current.chat != "write" || current.activity == "attention"))) null
+        else peers.singleOrNull { it.pin == row.deviceId }
+    }
+    private var snapshot by mutableStateOf(emptyList<LanDevice>())
+    var devices: List<LanDevice>
+        get() = snapshot
+        private set(value) {
+            snapshot = value
+            chat.drafts.retain(visibleSessions(value))
+        }
     var pending by mutableStateOf<LanInvite?>(null)
         private set
     var error by mutableStateOf<String?>(null)
@@ -230,6 +241,7 @@ internal class LanController(application: Application, private val scope: Corout
             val saved = withContext(Dispatchers.IO) { runCatching { vault.save(next) }.isSuccess }
             if (!saved) { error = "storage"; return@change }
             peers = next
+            chat.forget(id)
             devices = devices.filterNot { it.id == id }
             val failure = withContext(Dispatchers.IO) { runCatching { client.forget(peer) }.exceptionOrNull() }
             if (failure != null && (failure as? LanFailure)?.reason != "revoked") error = "forgetOffline"

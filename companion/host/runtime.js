@@ -18,8 +18,8 @@ function validPlugin() {
   return manifest.id === "android" && manifest.version === version && manifest.api === 1
     && manifest.source === "builtin" && manifest.entry === "index.js"
     && Array.isArray(manifest.platforms) && manifest.platforms.includes(process.platform)
-    && Array.isArray(manifest.permissions) && manifest.permissions.length === 4
-    && manifest.permissions.join(",") === "network.lan,storage.devices,sessions.summary,sessions.reply.once"
+    && Array.isArray(manifest.permissions) && manifest.permissions.length === 6
+    && manifest.permissions.join(",") === "network.lan,storage.devices,sessions.summary,sessions.reply.once,sessions.history,sessions.send"
     && manifest.integrity === "sha256-lf:" + digest;
 }
 
@@ -27,7 +27,7 @@ function launch(file, args, options) {
   return require("electron").utilityProcess.fork(file, args, options);
 }
 
-function createRuntime({ onChange = () => {}, profile, fork = launch, startMs = 8_000, heartbeatMs = 10_000 } = {}) {
+function createRuntime({ onChange = () => {}, profile, onRequest, fork = launch, startMs = 8_000, heartbeatMs = 10_000 } = {}) {
   let stopped = false;
   let current = null;
   let state = Object.freeze({ enabled: false, status: "disabled", error: null, version });
@@ -101,6 +101,15 @@ function createRuntime({ onChange = () => {}, profile, fork = launch, startMs = 
       child.once("exit", () => retire(run, "PROCESS_EXIT", true));
       child.on("message", value => {
         if (run !== current) return;
+        if (value?.type === "android:request" && state.status === "running" && run.authorized &&
+            typeof value.requestId === "string" && /^[a-f0-9]{32}$/.test(value.requestId) && onRequest) {
+          Promise.resolve().then(() => onRequest(value.request))
+            .catch(() => ({ ok: false, error: "unavailable" }))
+            .then(response => {
+              if (current === run) android({ op: "response", requestId: value.requestId, response });
+            }).catch(() => retire(run, "PROCESS_EXIT"));
+          return;
+        }
         if (value?.type === "android:state" && state.status === "running" && run.authorized) {
           state = Object.freeze({ ...state, lan: value.value, failed: value.failed === true });
           try { onChange(state); } catch { /* A closed panel cannot own the plugin. */ }

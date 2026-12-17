@@ -1,0 +1,155 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { spawn, execFile } = require("node:child_process");
+const { randomUUID } = require("node:crypto");
+const { once } = require("node:events");
+const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
+const { createInterface } = require("node:readline");
+const { setTimeout: sleep } = require("node:timers/promises");
+const { createDelivery } = require("../host/delivery");
+const { createHistory } = require("../host/history");
+
+// Explicit opt-in. The executable is the only path inherited from the caller.
+// Both the server and queue CLI run with a fresh profile and allowlisted env.
+const executable = process.env.COMPANION_CODEX_SMOKE;
+test("live Codex app-server consumes an upstream queue entry and persists the second turn", {
+  skip: process.platform !== "win32" || !executable, timeout: process.env.COMPANION_CHAT_JOURNEY ? 200000 : 60000
+}, async t => {
+  assert.ok(path.isAbsolute(executable));
+  const root = fs.mkdtempSync(path.join(__dirname, "../.work/codex-live-"));
+  const home = path.join(root, "home");
+  const cwd = path.join(root, "workspace");
+  const tmp = path.join(root, "tmp");
+  for (const dir of [home, cwd, tmp]) fs.mkdirSync(dir);
+  fs.mkdirSync(path.join(cwd, ".git"));
+  let stop;
+  t.after(async () => {
+    await stop?.();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  const prompt = process.env.COMPANION_CHAT_JOURNEY ? "isolated mobile followup" : "local queue " + randomUUID();
+  const answer = "local reply " + randomUUID();
+  let received = 0;
+  const api = http.createServer(async (req, res) => {
+    if (req.url !== "/v1/responses") return res.writeHead(404).end();
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const queued = body.includes(prompt);
+    if (queued) received++;
+    const id = "resp_" + randomUUID();
+    const item = { id: "msg_" + randomUUID(), type: "message", role: "assistant", status: "completed",
+      content: [{ type: "output_text", text: queued ? answer : "first reply", annotations: [] }] };
+    const events = [
+      { type: "response.created", response: { id, status: "in_progress" } },
+      { type: "response.output_item.done", output_index: 0, item },
+      { type: "response.completed", response: { id, status: "completed", output: [item],
+        usage: { input_tokens: 4, output_tokens: 4, total_tokens: 8 } } }
+    ];
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    res.end(events.map(e => "event: " + e.type + "\ndata: " + JSON.stringify(e) + "\n\n").join(""));
+  });
+  api.listen(0, "127.0.0.1");
+  await once(api, "listening");
+  t.after(() => { api.close(); api.closeAllConnections(); });
+  const base = "http://127.0.0.1:" + api.address().port;
+  const env = {
+    SystemRoot: process.env.SystemRoot, PATH: path.join(process.env.SystemRoot, "System32"),
+    CODEX_HOME: home, HOME: root, USERPROFILE: root, APPDATA: root, LOCALAPPDATA: root, TEMP: tmp, TMP: tmp,
+    HTTP_PROXY: "http://127.0.0.1:1", HTTPS_PROXY: "http://127.0.0.1:1", ALL_PROXY: "http://127.0.0.1:1",
+    NO_PROXY: "127.0.0.1", OPENAI_BASE_URL: base + "/v1"
+  };
+  fs.writeFileSync(path.join(home, "config.toml"), `
+model_provider = "fixture"
+model = "gpt-5.4"
+check_for_update_on_startup = false
+chatgpt_base_url = "${base}"
+web_search = "disabled"
+[analytics]
+enabled = false
+[feedback]
+enabled = false
+[model_providers.fixture]
+name = "fixture"
+base_url = "${base}/v1"
+wire_api = "responses"
+requires_openai_auth = false
+`);
+  const child = spawn(executable, ["app-server", "--stdio"], { cwd, env, windowsHide: true });
+  const closed = once(child, "close");
+  stop = async () => { child.kill(); await closed; };
+  child.stderr.resume();
+  const inbox = [];
+  createInterface({ input: child.stdout }).on("line", line => {
+    const m = JSON.parse(line);
+    inbox.push(m);
+  });
+  async function waitFor(check, label) {
+    for (let n = 0; n < 200; n++) {
+      const found = inbox.find(check);
+      if (found) return found;
+      assert.equal(child.exitCode, null);
+      await sleep(100);
+    }
+    assert.fail(label + ": " + inbox.map(x => x.method || x.id).slice(-20).join(","));
+  }
+  let seq = 0;
+  async function rpc(method, params) {
+    const id = ++seq;
+    child.stdin.write(JSON.stringify({ id, method, params }) + "\n");
+    const m = await waitFor(x => x.id === id, method);
+    assert.ok(m.result, method);
+    return m.result;
+  }
+  await rpc("initialize", { clientInfo: { name: "codex-tui", version: "0.0.1" } });
+  child.stdin.write('{"method":"initialized"}\n');
+  const { thread } = await rpc("thread/start", { cwd, modelProvider: "fixture", model: "gpt-5.4",
+    approvalPolicy: "never", sandbox: "read-only", ephemeral: false });
+  const threadId = thread.id;
+  await rpc("turn/start", { threadId, input: [{ type: "text", text: "isolated first turn" }] });
+  const completed = x => x.method === "turn/completed" && x.params.threadId === threadId;
+  const first = await waitFor(completed, "first turn");
+  assert.equal(first.params.turn.status, "completed");
+  const history = createHistory({ codexHome: home });
+  const target = { id: "codex:" + threadId, rawSessionId: threadId, agentId: "codex", cwd, codexHome: home };
+  target.transcriptPath = await history.resolve(target);
+  const metadata = JSON.parse(fs.readFileSync(target.transcriptPath, "utf8").split("\n")[0]).payload;
+  target.codexOriginator = metadata.originator;
+  assert.equal(target.codexOriginator, "codex-tui");
+  assert.ok((await history.page(target)).messages.some(m => m.text === "first reply"));
+  if (process.env.COMPANION_CHAT_JOURNEY === "1") {
+    const run = spawn("pwsh.exe", ["-NoProfile", "-File", path.join(__dirname, "lan-journey.ps1")], {
+      env: { ...process.env, CLAWD_TEST_CODEX: executable, CLAWD_TEST_THREAD: JSON.stringify(target) },
+      windowsHide: true, stdio: "inherit",
+    });
+    assert.equal((await once(run, "close"))[0], 0);
+  } else {
+    await queueDirect();
+  }
+  async function queueDirect() {
+    const delivery = createDelivery({ upstream: path.join(__dirname, "../.work/base/src"),
+      queueOptions: { executableCandidates: [executable], env, homeDir: root,
+        execFile(command, args, options, callback) {
+          assert.equal(command, executable);
+          assert.equal(options.env.CODEX_HOME, home);
+          assert.deepEqual(args, ["queue", "--thread=" + threadId, "--message=" + prompt]);
+          // The upstream adapter merges the parent environment. Replace that
+          // merged environment here, keeping its executable and arguments intact.
+          return execFile(command, args, { ...options, cwd, env }, callback);
+        } } });
+    const proof = await delivery.bind(target, [target]);
+    assert.ok(proof);
+    assert.equal(await delivery.send(target, [target], proof, prompt, async () => child.exitCode === null), "queued");
+  }
+  t.diagnostic("queue accepted the isolated thread");
+  const second = await waitFor(x => completed(x) && x.params.turn.id !== first.params.turn.id, "queued turn");
+  assert.equal(second.params.turn.status, "completed");
+  assert.equal(received, 1);
+  const messages = (await history.page(target)).messages;
+  assert.ok(messages.some(m => m.role === "user" && m.text === prompt));
+  assert.ok(messages.some(m => m.role === "assistant" && m.text === answer));
+});

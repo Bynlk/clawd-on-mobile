@@ -29,7 +29,7 @@ internal class LanReply(
 
 internal data class LanSession(
     val id: String, val agent: String, val project: String, val title: String, val updatedAtMillis: Long,
-    val activity: String? = null, val reply: LanReply? = null
+    val activity: String? = null, val reply: LanReply? = null, val chat: String? = null
 )
 
 internal data class LanDevice(
@@ -107,7 +107,7 @@ internal fun authorizedReply(obj: JsonObject, sessions: List<LanSession>, now: L
     }
 }
 
-internal class LanClient(private val allowLoopback: Boolean = false) {
+internal class LanClient(private val allowLoopback: Boolean = false) : ChatTransport {
     // Never resolve scanner input through DNS, including ambiguous short and octal forms.
     private fun address(host: String): InetAddress {
         val octets = host.split('.').map {
@@ -193,6 +193,10 @@ internal class LanClient(private val allowLoopback: Boolean = false) {
                 addProperty("name", phone)
             }
         }
+        return response(peer, op, transmit(peer, request))
+    }
+
+    private fun transmit(peer: LanCredentials, request: JsonObject): JsonObject {
         val trust = object : X509TrustManager {
             override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
             override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
@@ -207,11 +211,13 @@ internal class LanClient(private val allowLoopback: Boolean = false) {
         }
         val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
         val raw = Socket()
-        val timer = deadline.schedule(8000L) { runCatching { raw.close() } }
+        // Chat RPCs have a 7 s desktop deadline, separate from connecting and TLS.
+        val chatRequest = request.get("op").asString in setOf("send", "history", "result")
+        val timer = deadline.schedule(if (chatRequest) 12000L else 8000L) { runCatching { raw.close() } }
         try {
             raw.use {
                 raw.connect(InetSocketAddress(address(peer.host), peer.port), 3000)
-                raw.soTimeout = 4000
+                raw.soTimeout = if (chatRequest) 8000 else 4000
                 (context.socketFactory.createSocket(raw, peer.host, peer.port, true) as SSLSocket).use { tls ->
                     tls.enabledProtocols = tls.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
                     tls.startHandshake()
@@ -226,7 +232,7 @@ internal class LanClient(private val allowLoopback: Boolean = false) {
                         if (line.size() >= LIMIT) throw LanFailure("invalid")
                         line.write(b)
                     }
-                    return response(peer, op, line.toByteArray().decodeToString(throwOnInvalidSequence = true))
+                    return envelope(line.toByteArray().decodeToString(throwOnInvalidSequence = true))
                 }
             }
         } catch (e: javax.net.ssl.SSLException) {
@@ -239,15 +245,57 @@ internal class LanClient(private val allowLoopback: Boolean = false) {
         }
     }
 
-    private fun response(peer: LanCredentials, op: String, raw: String): LanDevice {
+    private fun envelope(raw: String): JsonObject {
         val obj = JsonParser.parseString(raw).asJsonObject
         if (obj.number("v") != 1L) throw LanFailure("version")
         val ok = obj.getAsJsonPrimitive("ok")
         require(ok.isBoolean)
         if (!ok.asBoolean) {
             val error = obj.string("error", 16)
-            throw LanFailure(if (error in listOf("revoked", "expired", "busy", "version")) error else "invalid")
+            throw LanFailure(if (error in listOf("revoked", "expired", "busy", "version", "denied", "offline", "unavailable")) error else "invalid")
         }
+        return obj
+    }
+
+    private fun chat(peer: LanCredentials, op: String, id: String, fields: JsonObject.() -> Unit): JsonObject {
+        require(sessionId.matches(id))
+        return transmit(peer, JsonObject().apply {
+            addProperty("v", 1)
+            addProperty("key", peer.key)
+            addProperty("op", op)
+            addProperty("sessionId", id)
+            fields()
+        })
+    }
+
+    override fun history(peer: LanCredentials, sessionId: String, before: String?): LanHistory {
+        val obj = chat(peer, "history", sessionId) {
+            if (before != null) {
+                require(cursor.matches(before))
+                addProperty("before", before)
+            }
+        }
+        return parseHistory(obj)
+    }
+
+    override fun send(peer: LanCredentials, sessionId: String, operationId: String, text: String): String {
+        require(canSendText(text) && messageId.matches(operationId))
+        return chat(peer, "send", sessionId) {
+            addProperty("operationId", operationId)
+            addProperty("text", text)
+        }.receipt()
+    }
+
+    override fun result(peer: LanCredentials, sessionId: String, operationId: String): String {
+        require(messageId.matches(operationId))
+        return chat(peer, "result", sessionId) { addProperty("operationId", operationId) }.receipt()
+    }
+
+    private fun JsonObject.receipt() = string("status", 10).also {
+        require(it in setOf("queued", "failed", "unknown"))
+    }
+
+    private fun response(peer: LanCredentials, op: String, obj: JsonObject): LanDevice {
         val online = peer.device(LanStatus.Online)
         if (op != "sync") return online
         val allowed = obj.get("allowed")
@@ -264,7 +312,9 @@ internal class LanClient(private val allowLoopback: Boolean = false) {
                 value.isJsonPrimitive && value.asJsonPrimitive.isString
             }?.asString?.takeIf { it in activityCodes }
             LanSession(id, row.string("agent", 64), row.string("project", 64), row.string("title", 120),
-                updated, activity)
+                updated, activity, chat = row.get("chat")?.takeIf { value ->
+                    value.isJsonPrimitive && value.asJsonPrimitive.isString
+                }?.asString?.takeIf { it == "read" || it == "write" })
         }
         require(sessions.map { it.id }.distinct().size == sessions.size)
         val reply = authorizedReply(obj, sessions, System.currentTimeMillis())

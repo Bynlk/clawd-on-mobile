@@ -28,6 +28,14 @@
     ko: ["답변 선택", "닫기", "내용 확인", "공유 중지", "확인한 답변만 최대 5분간 공유됩니다."],
     es: ["Elegir respuesta", "Cerrar", "Revisar", "Retirar", "Solo la respuesta confirmada durante cinco minutos."],
   };
+  const chatLabels = {
+    zh: ["持续对话", "选择会话", "收起", "只读", "收发消息", "关闭对话", "仅授权所选会话。实时读取历史和新回复，发送取决于原会话能力。", "对话授权失败，请核实本地记录和终端状态，或改用只读。"],
+    en: ["Live chat", "Select session", "Hide", "Read", "Read & send", "Disconnect", "Share history and updates for one session. Sending requires a verified route.", "Cannot authorize. Verify the transcript and terminal or try read-only."],
+    ja: ["チャット", "選択", "閉じる", "閲覧", "送受信", "解除", "選択したセッションの履歴と更新を共有します。", "承認できません。閲覧のみをお試しください。"],
+    ko: ["대화", "세션 선택", "닫기", "읽기", "송수신", "해제", "선택한 세션의 기록과 업데이트를 공유합니다.", "승인 실패. 읽기 전용으로 시도하세요."],
+    es: ["Chat en vivo", "Elegir sesión", "Cerrar", "Leer", "Leer y enviar", "Desconectar", "Comparte el historial y las respuestas de la sesión elegida.", "No se pudo autorizar. Prueba solo lectura."],
+  };
+  let chatDevice;
   let choosing;
   let confirmId;
   globalThis.renderCompanionLan = (panel, core, state, act) => {
@@ -46,6 +54,9 @@
       btn.setAttribute("data-settings-focus-key", "lan-" + key);
       item.controlElement.appendChild(btn);
     }
+    const [chat, select, hideChat, read, write, disconnect, hint, chatError] =
+      chatLabels[core.state.snapshot?.lang] || chatLabels.en;
+    if (state.chatError) row(chat, chatError).descriptionElement.setAttribute("role", "alert");
     if (state.failed) row(network, error).descriptionElement.setAttribute("role", "alert");
     if (!lan?.running) {
       if (!state.hosts?.length) row(network, absent);
@@ -79,6 +90,22 @@
         const [title, enable, disable, description] = activityLabels[core.state.snapshot?.lang] || activityLabels.en;
         button(row(title + " · " + device.code, description), device.activity ? disable : enable,
           "activity-" + id, () => act({ op: "activity", id, allowed: !device.activity }));
+      }
+      if (lan.running && device.online && device.allowed && state.targets?.length) {
+        const expanded = chatDevice === id;
+        button(row(chat + " · " + device.code, hint), expanded ? hideChat : select, "chat-" + id, () => {
+          chatDevice = expanded ? null : id;
+          core.ops.requestRender({ content: true, preserveScroll: true });
+        });
+        for (const target of state.targets) {
+          const mode = device.chats?.[target.id];
+          if (!expanded && !mode) continue;
+          const grant = value => act({ op: "chat", id, sessionId: target.id, mode: value });
+          const line = row(target.project, target.title + (mode ? " · " + (mode === "write" ? write : read) : ""));
+          if (mode !== "read") button(line, read, "read-" + id + "-" + target.id, () => grant("read"));
+          if (mode !== "write") button(line, write, "write-" + id + "-" + target.id, () => grant("write"));
+          if (mode) button(line, disconnect, "end-" + id + "-" + target.id, () => grant(null));
+        }
       }
       if (lan.running && device.online && device.allowed && (state.choices?.length || device.replySessionId)) {
         const [choose, hide, review, clear, note] = replyLabels[core.state.snapshot?.lang] || replyLabels.en;

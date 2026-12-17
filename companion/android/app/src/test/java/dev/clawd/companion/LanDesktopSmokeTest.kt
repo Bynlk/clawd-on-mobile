@@ -44,6 +44,46 @@ class DesktopLanJourney {
         check(File(directory, "shown").createNewFile())
         awaitCondition(15) { client.sync(peer).sessions.single().reply == null }
         check(File(directory, "cleared").createNewFile())
+        val sessionId = client.sync(peer).sessions.single().id
+        fun mode() = client.sync(peer).sessions.single().chat
+        val op = "a".repeat(32)
+        awaitCondition(15) { mode() == "read" }
+        Thread.sleep(1000)
+        val latest = client.history(peer, sessionId)
+        check(latest.messages.last().text == "Reply 54")
+        check(client.history(peer, sessionId, requireNotNull(latest.before)).messages.isNotEmpty())
+        check(runCatching { client.send(peer, sessionId, op, "isolated") }.exceptionOrNull() is LanFailure)
+        check(File(directory, "history").createNewFile())
+        awaitCondition(15) { client.history(peer, sessionId).messages.last().text == "New reply" }
+        check(File(directory, "updated").createNewFile())
+        awaitCondition(15) { mode() == "write" }
+        Thread.sleep(1000)
+        repeat(2) { check(client.send(peer, sessionId, op, "isolated") == "queued") }
+        check(client.result(peer, sessionId, op) == "queued")
+        check(File(directory, "sent").createNewFile())
+        awaitCondition(15) { mode() == null }
+        check(File(directory, "ended").createNewFile())
+        val claude = File(directory, "claude").exists()
+        if (claude || File(directory, "codex").exists()) {
+            val agent = if (claude) "claude-code" else "codex"
+            awaitCondition(20) {
+                client.sync(peer).sessions.singleOrNull()?.let { it.agent == agent && it.chat == "write" } == true
+            }
+            val liveId = client.sync(peer).sessions.single().id
+            check(liveId != sessionId)
+            val original = client.history(peer, liveId).messages
+            check(original.any { it.text.startsWith(if (claude) "isolated smoke " else "isolated first turn") })
+            check(original.last().text.startsWith(if (claude) "local reply " else "first reply"))
+            val prompt = "isolated mobile followup"
+            val operation = "b".repeat(32)
+            check(client.send(peer, liveId, operation, prompt) == "queued")
+            awaitCondition(15) {
+                val messages = client.history(peer, liveId).messages
+                messages.size > original.size && messages.any { it.text == prompt } &&
+                    messages.last().role == "assistant" && messages.last().text.startsWith("local reply ")
+            }
+            check(File(directory, "received").createNewFile())
+        }
         awaitCondition(20) {
             try {
                 client.sync(peer)

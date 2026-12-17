@@ -1,0 +1,22 @@
+<resources>
+    <string name="live_chat_write">可发送消息</string>
+    <string name="live_chat_read">只读对话</string>
+    <string name="live_chat_back">返回会话</string>
+    <string name="live_chat_unavailable">暂时无法读取对话。正在重新连接，请确认电脑仍在共享。</string>
+    <string name="live_chat_empty">还没有对话记录</string>
+    <string name="live_chat_loading">加载中…</string>
+    <string name="live_chat_older">加载更早的消息</string>
+    <string name="live_chat_latest">回到最新消息</string>
+    <string name="live_chat_pending">正在等待电脑回执…</string>
+    <string name="live_chat_queued">已排队，尚未确认执行</string>
+    <string name="live_chat_unknown">结果未知，请核对电脑。仅查询回执，不会重发。</string>
+    <string name="live_chat_busy">电脑正忙或等待审批，请先在电脑上处理。</string>
+    <string name="live_chat_failed">发送失败，请在电脑上核对会话和权限。</string>
+    <string name="live_chat_check">查询回执</string>
+    <string name="live_chat_message">发给 %1$s</string>
+    <string name="live_chat_send">发送</string>
+    <string name="live_chat_limit">%1$d / 4000 · 请勿输入控制字符</string>
+    <string name="live_chat_user">用户</string>
+    <string name="live_chat_truncated">仅显示部分内容</string>
+    <string name="live_chat_ack">已在电脑核对，开始新消息</string>
+</resources>
