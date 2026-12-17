@@ -1,0 +1,33 @@
+<resources>
+    <string name="link_add">Add a computer</string>
+    <string name="link_read">Read-only session</string>
+    <string name="link_time">Updated %1$s</string>
+    <string name="link_privacy">Messages, commands and paths stay on the computer.</string>
+    <string name="link_invalid">No valid pairing code found. Try a fresh code from the desktop.</string>
+    <string name="link_expired">Code expired or already used. Generate a new code.</string>
+    <string name="link_revoked">Access revoked. Remove this computer and pair again to reconnect.</string>
+    <string name="link_busy">Computer busy. Try again in a moment.</string>
+    <string name="link_version">Incompatible versions. Update both apps.</string>
+    <string name="link_untrusted">Identity mismatch. Connection blocked. Check the computer before pairing again.</string>
+    <string name="link_storage">Could not save pairing securely. Check device storage.</string>
+    <string name="link_local">Removed on this phone only. Revoke the phone on the computer too.</string>
+    <string name="link_offline">Offline. Check the network and desktop LAN settings. If the address changed, scan a fresh code to reconnect.</string>
+    <string name="link_online">Online · Read only · %1$d sessions</string>
+    <string name="link_await">Online · Match the pairing ID on the computer before allowing read-only sharing.</string>
+    <string name="link_connecting">Connecting…</string>
+    <string name="link_retry">Reconnect</string>
+    <string name="link_refresh">Refresh</string>
+    <string name="link_remove">Remove computer</string>
+    <string name="link_forget">Pairing again requires a new code. If offline, also revoke this phone on the computer.</string>
+    <string name="link_verify">Verify computer</string>
+    <string name="link_pin">Compare this certificate fingerprint with the one on your computer.</string>
+    <string name="link_scope">Pairing only establishes a connection. Match the pairing ID on the desktop before granting read-only access to session summaries. This phone cannot send commands or approve requests.</string>
+    <string name="link_confirm">Matches · Pair</string>
+    <string name="link_scan">Scan QR code</string>
+    <string name="link_image">Choose QR image</string>
+    <string name="link_camera">Camera unavailable. Allow camera access in Settings or choose a QR image.</string>
+    <string name="link_aim">Point the camera at the computer pairing code.</string>
+    <string name="link_code">Pairing ID  %1$s</string>
+    <string name="link_restore">Already paired. Verify the existing identity and update the address while keeping desktop permissions. If revoked, remove the computer and pair again.</string>
+    <string name="link_reconnect">Matches · Reconnect</string>
+</resources>

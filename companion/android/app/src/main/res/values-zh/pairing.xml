@@ -1,0 +1,33 @@
+<resources>
+    <string name="link_add">添加电脑</string>
+    <string name="link_read">只读会话</string>
+    <string name="link_time">更新于 %1$s</string>
+    <string name="link_privacy">消息正文、命令和路径留在电脑上。</string>
+    <string name="link_invalid">未识别到有效配对码，请在电脑上重新生成后再试。</string>
+    <string name="link_expired">配对码已过期或已使用，请重新生成。</string>
+    <string name="link_revoked">授权已撤销。若要恢复连接，请移除电脑并重新配对。</string>
+    <string name="link_busy">电脑正忙，请稍后重试。</string>
+    <string name="link_version">版本不兼容，请更新电脑和手机上的应用。</string>
+    <string name="link_untrusted">电脑身份不匹配，已阻止连接。请核实电脑身份后再重新配对。</string>
+    <string name="link_storage">无法安全保存配对，请检查手机存储空间。</string>
+    <string name="link_local">仅已从本机移除，请在电脑上撤销这台手机的授权。</string>
+    <string name="link_offline">离线。请检查网络和电脑的局域网设置。若电脑地址已变更，请重新扫码恢复连接。</string>
+    <string name="link_online">在线 · 只读 · %1$d 个会话</string>
+    <string name="link_await">在线 · 在电脑上核对配对编号，一致后再授权只读共享。</string>
+    <string name="link_connecting">正在连接…</string>
+    <string name="link_retry">重新连接</string>
+    <string name="link_refresh">刷新</string>
+    <string name="link_remove">移除电脑</string>
+    <string name="link_forget">移除后需要重新扫码配对。如果电脑离线，请同时在电脑上撤销本手机的授权。</string>
+    <string name="link_verify">核对电脑身份</string>
+    <string name="link_pin">请与电脑上显示的证书指纹逐位核对。</string>
+    <string name="link_scope">配对仅建立连接。请在电脑上核对手机的配对编号，再授权查看脱敏会话摘要。手机无法发送命令或审批请求。</string>
+    <string name="link_confirm">一致，确认配对</string>
+    <string name="link_scan">扫码配对</string>
+    <string name="link_image">选择二维码图片</string>
+    <string name="link_camera">无法使用相机。请在系统设置中允许相机权限，或选择二维码图片。</string>
+    <string name="link_aim">将镜头对准电脑配对码。</string>
+    <string name="link_code">配对编号  %1$s</string>
+    <string name="link_restore">这台电脑已配对。确认后将验证原有身份并更新连接地址，沿用电脑上的授权。若已撤销，请先移除再重新配对。</string>
+    <string name="link_reconnect">一致，重新连接</string>
+</resources>

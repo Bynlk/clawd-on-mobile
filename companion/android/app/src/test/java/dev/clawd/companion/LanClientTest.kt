@@ -1,0 +1,119 @@
+package dev.clawd.companion
+
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
+import java.io.File
+import java.io.IOException
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.*
+import org.junit.Test
+
+// The Android SDK compile classpath excludes java.desktop. The test runs on the host JDK.
+internal fun decodeLanGif(bytes: ByteArray): String {
+    val image = Class.forName("javax.imageio.ImageIO")
+        .getMethod("read", java.io.InputStream::class.java).invoke(null, bytes.inputStream())
+    val type = image.javaClass
+    val w = type.getMethod("getWidth").invoke(image) as Int
+    val h = type.getMethod("getHeight").invoke(image) as Int
+    val int = Integer.TYPE
+    val pixels = type.getMethod("getRGB", int, int, int, int, IntArray::class.java, int, int)
+        .invoke(image, 0, 0, w, h, null, 0, w) as IntArray
+    val source = RGBLuminanceSource(w, h, pixels)
+    return QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text
+}
+
+private class LanPeer : AutoCloseable {
+    private val process = ProcessBuilder("node", "tests/lan-peer.js")
+        .directory(File("../..")).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+    private val writer = process.outputStream.bufferedWriter()
+    private val reader = process.inputStream.bufferedReader()
+
+    fun command(name: String): String {
+        writer.write("$name\n")
+        writer.flush()
+        return checkNotNull(reader.readLine()).also { if (name != "invite") check(it == "ok") }
+    }
+
+    fun decode(): String {
+        val bytes = Base64.getDecoder().decode(command("invite").substringAfter(","))
+        return decodeLanGif(bytes)
+    }
+
+    override fun close() {
+        writer.close()
+        if (!process.waitFor(5, TimeUnit.SECONDS)) process.destroyForcibly()
+        reader.close()
+        assertEquals(0, process.exitValue())
+    }
+}
+
+class LanClientTest {
+    private val client = LanClient(allowLoopback = true)
+
+    @Test fun phoneCodeHashesTheUtf8KeyText() {
+        val peer = LanCredentials("192.168.1.1", 5000, "a".repeat(64), "PC", "0".repeat(64))
+        assertEquals("60e05bd1b195", peer.device().code)
+    }
+
+    @Test fun malformedPublicOrExpiredCodesAreRejectedBeforeConnecting() {
+        fun code(host: String, expires: Long = Long.MAX_VALUE) =
+            """{"v":1,"host":"$host","port":5000,"pin":"0000000000000000000000000000000000000000000000000000000000000000","name":"desktop","token":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","expires":$expires}"""
+        val production = LanClient()
+        for (host in listOf("127.0.0.1", "172.32.0.1", "8.8.8.8", "host", "10.0.01.1", "10.1", "::1", "169.254.1.1"))
+            assertThrows(LanFailure::class.java) { production.parse(code(host)) }
+        val valid = code("172.31.0.1")
+        assertEquals("desktop", production.parse(valid).name)
+        for (bad in listOf("", "{", valid + "{}", valid.replace("{", """{"v":1,"""), code("10.0.0.1", 1)))
+            assertThrows(LanFailure::class.java) { production.parse(bad) }
+    }
+
+    @Test(timeout = 60000) fun desktopQrThroughPinnedTlsWithIndependentComputers() {
+        LanPeer().use { a ->
+            LanPeer().use { b ->
+                val first = client.parse(a.decode())
+                val second = client.parse(b.decode())
+                val wrong = LanInvite(first.host, first.port, second.pin, first.name, first.token, first.expires)
+                assertEquals("untrusted", assertThrows(LanFailure::class.java) {
+                    client.pair(wrong.credentials(), wrong, "Phone")
+                }.reason)
+                val alice = first.credentials()
+                val bob = second.credentials()
+                assertFalse(client.pair(alice, first, "手机").allowed)
+                assertEquals("expired", assertThrows(LanFailure::class.java) {
+                    client.pair(first.credentials(), first, "Replay")
+                }.reason)
+                client.pair(bob, second, "手机")
+                a.command("grant")
+                assertEquals("测试", client.sync(alice).sessions.single().title)
+                val stale = LanCredentials("192.168.0.9", 1, alice.pin, alice.name, alice.key)
+                assertEquals("untrusted", assertThrows(LanFailure::class.java) {
+                    client.reconnect(stale, second)
+                }.reason)
+                val current = client.parse(a.decode())
+                val restored = client.reconnect(stale, current)
+                assertEquals(first.host, restored.host)
+                assertEquals(first.port, restored.port)
+                assertEquals(alice.device().code, restored.device().code)
+                assertTrue(client.sync(restored).allowed)
+                assertFalse(client.sync(bob).allowed)
+                a.command("deny")
+                assertTrue(client.sync(alice).sessions.isEmpty())
+                a.command("stop")
+                assertThrows(IOException::class.java) { client.sync(alice) }
+                assertEquals(LanStatus.Online, client.sync(bob).status)
+                a.command("restart")
+                assertEquals(LanStatus.Online, client.sync(alice).status)
+                a.command("revoke")
+                assertEquals("revoked", assertThrows(LanFailure::class.java) {
+                    client.reconnect(stale, client.parse(a.decode()))
+                }.reason)
+                assertEquals("revoked", assertThrows(LanFailure::class.java) { client.sync(alice) }.reason)
+                client.forget(bob)
+                assertEquals("revoked", assertThrows(LanFailure::class.java) { client.sync(bob) }.reason)
+            }
+        }
+    }
+}

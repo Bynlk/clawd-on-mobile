@@ -3,8 +3,16 @@
   "version": "0.1.0",
   "api": 1,
   "entry": "index.js",
-  "platforms": ["win32", "darwin", "linux"],
-  "permissions": [],
+  "platforms": [
+    "win32",
+    "darwin",
+    "linux"
+  ],
+  "permissions": [
+    "network.lan",
+    "storage.devices",
+    "sessions.summary"
+  ],
   "source": "builtin",
-  "integrity": "sha256-lf:8686ee515a06a7658d4e4baf1d863046bd4688b28df62e3a614023413f94e7a9"
+  "integrity": "sha256-lf:35914f65ac98c3e8f2a2a49c8c9a21ad7788f4452dd86352a0cdc034e28cb3ff"
 }

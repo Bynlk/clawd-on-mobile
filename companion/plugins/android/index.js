@@ -1,5 +1,28 @@
 "use strict";
 
-// The built-in plugin only proves the process lifecycle. No device access.
 const { serve } = require("../../sdk/lifecycle");
-serve();
+const path = require("node:path");
+
+// Loading the extension does not open a socket or read a profile.
+let lan;
+let queue = Promise.resolve();
+serve((message, send) => {
+  if (message?.type !== "android:control") return false;
+  const { op, host, id, allowed, rows } = message;
+  const emit = value => send({ type: "android:state", value });
+  queue = queue.then(async () => {
+    if (op === "start") {
+      const dir = process.argv[2];
+      if (!dir || !path.isAbsolute(dir)) throw Error("Missing profile");
+      lan ??= require("./lan").createLan({ dir, onChange: emit,
+        codec: require("./codec").profileCodec(message.profileKey) });
+      await lan.start(host, 39847);
+    } else if (op === "stop") await lan.stop();
+    else if (op === "invite") await lan.invite();
+    else if (op === "revoke") lan.revoke(id);
+    else if (op === "grant") lan.grant(id, allowed);
+    else if (op === "sessions") lan?.setSessions(rows);
+    else throw Error("Unknown command");
+  }).catch(() => send({ type: "android:state", value: lan?.snapshot() ?? null, failed: true }));
+  return true;
+});

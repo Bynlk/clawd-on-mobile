@@ -4,11 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,8 +33,16 @@ private enum class Tab(val label: Int) {
 }
 
 @Composable
-internal fun BranchApp(prefs: Preferences, feed: SessionFeed? = null) {
+internal fun BranchApp(prefs: Preferences, lan: LanController) {
     var tab by rememberSaveable { mutableStateOf(Tab.Sessions) }
+    val sessions = visibleSessions(lan.devices)
+    var selection by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val selected = sessions.firstOrNull { selection == (it.deviceId to it.id) }
+    if (selected != null) {
+        SessionInfo(selected) { selection = null }
+    } else if (selection != null) {
+        SideEffect { selection = null }
+    }
     val pages = rememberSaveableStateHolder()
     BackHandler(tab != Tab.Sessions) { tab = Tab.Sessions }
     Surface(color = MaterialTheme.colorScheme.background) {
@@ -55,11 +61,11 @@ internal fun BranchApp(prefs: Preferences, feed: SessionFeed? = null) {
                     pages.SaveableStateProvider(tab.name) {
                         when (tab) {
                             Tab.Sessions -> SessionBrowser(
-                                feed = feed,
+                                feed = SessionFeed(sessions) { selection = it.deviceId to it.id },
                                 preferences = prefs,
                                 onDevices = { tab = Tab.Devices }
                             )
-                            Tab.Devices -> DevicesPage()
+                            Tab.Devices -> DevicesPage(lan) { Glyph(Tab.Devices, MaterialTheme.colorScheme.primary, Modifier.size(38.dp)) }
                             Tab.Me -> PreferencesPage(prefs)
                         }
                     }
@@ -119,19 +125,6 @@ private fun Glyph(item: Tab, color: Color, modifier: Modifier = Modifier.size(23
                 drawCircle(color, 9.8f*u, point(12,12),style=stroke)
                 drawCircle(color, 3.1f*u, point(12,9),style=stroke)
                 drawArc(color, 192f, 156f, false, point(6,14),Size(12*u,12*u),style=stroke)
-            }
-        }
-    }
-}
-
-@Composable
-private fun DevicesPage() {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
-        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Glyph(Tab.Devices, MaterialTheme.colorScheme.primary, Modifier.size(38.dp))
-                Text(stringResource(R.string.devices_title), style = MaterialTheme.typography.titleLarge)
-                Text(stringResource(R.string.devices_body), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

@@ -27,7 +27,10 @@ dependencyLocking {
 }
 
 tasks.withType(Test).configureEach {
-    inputs.files('../../protocol/fixtures.json', '../../protocol/desktop.js', '../../tests/protocol-peer.js')
+    inputs.property('lanJourney', providers.environmentVariable('CLAWD_LAN_JOURNEY').orElse(''))
+    if (!System.getenv('CLAWD_LAN_JOURNEY')) exclude '**/DesktopLanJourney.class'
+    inputs.files('../../tests/lan-peer.js', '../../plugins/android/lan.js', '../../build/package-lock.json',
+        '../../protocol/fixtures.json', '../../protocol/desktop.js', '../../tests/protocol-peer.js')
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
@@ -37,7 +40,8 @@ dependencies {
     implementation 'androidx.compose.material3:material3'
     implementation 'androidx.compose.material:material-icons-core'
     testImplementation 'junit:junit:4.13.2'
-    testImplementation 'com.google.code.gson:gson:2.10.1'
+    implementation 'com.google.code.gson:gson:2.10.1'
+    implementation 'com.google.zxing:core:3.5.3'
 }
 
 // Optional JVM rendering tests use separate dependencies and build outputs.

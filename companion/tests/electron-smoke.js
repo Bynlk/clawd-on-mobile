@@ -7,6 +7,7 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 const { pathToFileURL } = require("node:url");
 
+const journey = process.env.CLAWD_LAN_JOURNEY;
 const preview = process.argv.includes("--preview");
 const capture = process.argv.includes("--capture");
 if (!process.versions.electron) {
@@ -21,8 +22,9 @@ if (!process.versions.electron) {
   for (const key of ["SystemRoot", "WINDIR", "PATH", "DISPLAY", "XAUTHORITY"]) {
     if (process.env[key]) env[key] = process.env[key];
   }
+  if (journey) env.CLAWD_LAN_JOURNEY = journey;
   const result = spawnSync(executable, ["--user-data-dir=" + profile, "--disable-background-networking",
-    __filename, ...process.argv.slice(3), root], { cwd: profile, env, windowsHide: true, timeout: preview ? 0 : 45000, stdio: "inherit" });
+    __filename, ...process.argv.slice(3), root], { cwd: profile, env, windowsHide: true, timeout: preview ? 0 : journey ? 120000 : 45000, stdio: "inherit" });
   if (result.error) throw result.error;
   assert.equal(result.status, 0);
   assert.equal(fs.readFileSync(path.join(profile, "result"), "utf8"), "passed");
@@ -52,7 +54,10 @@ if (!process.versions.electron) {
     ipcMain.handle("settings:get-text-scale-context", () => ({}));
     ipcMain.handle("settings:get-startup-render-state", () => ({}));
     ipcMain.handle("doctor:run-checks", () => []);
-    host.start({ ipcMain, getSettingsWindow: () => win });
+    host.start({ ipcMain, getSettingsWindow: () => win,
+      profile: preview ? path.resolve(__dirname, "../.work/preview-android") : undefined,
+      readSessions: () => ({ sessions: journey ? [{ id: "isolated", agentId: "codex",
+        cwd: "/test/Workspace", sessionTitle: "must not leak", updatedAt: 42 }] : [] }) });
     win = new BrowserWindow({
       show: false, width: 980, height: 740,
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
@@ -77,7 +82,7 @@ if (!process.versions.electron) {
         if (await run(code)) return;
         await new Promise(resolve => setTimeout(resolve, 60));
       }
-      throw new Error("Settings condition failed: " + code + " " + JSON.stringify(await read()));
+      throw new Error("Settings condition failed: " + code + " " + (await read()).status);
     }
     const manager = "document.getElementById('settings-navigation-companion-plugins-tab')";
     const android = "document.getElementById('settings-navigation-companion-android-tab')";
@@ -128,6 +133,54 @@ if (!process.versions.electron) {
       assert.equal((await read()).status, "running");
       await run(android + ".click()");
       if (cycle === 0) await screenshot("android");
+      if (cycle === 0 && journey) {
+        const action = prefix => "document.querySelector('[data-settings-focus-key^=lan-" + prefix + "]')";
+        async function click(prefix) {
+          await until("!!" + action(prefix));
+          await run(action(prefix) + ".click()");
+        }
+        await click("start-");
+        await click("invite");
+        const qr = `document.querySelector('#content img[src^="data:image/gif"]')`;
+        await until(qr + "?.naturalWidth > 0");
+        const gif = await run(qr + ".src");
+        const tmp = path.join(journey, "qr.part");
+        fs.writeFileSync(tmp, Buffer.from(gif.split(",")[1], "base64"), { flag: "wx", mode: 0o600 });
+        fs.renameSync(tmp, path.join(journey, "qr.gif"));
+        async function waitFor(check) {
+          for (let i = 0; i < 600; i++) {
+            if (await check()) return;
+            await new Promise(resolve => setTimeout(resolve, 100));
+          }
+          throw Error("Desktop pairing step timed out");
+        }
+        await waitFor(async () => (await read()).lan?.devices?.length === 1);
+        assert.equal((await read()).lan.invite, null);
+        assert.equal((await read()).lan.devices[0].allowed, false);
+        const identity = (await read()).lan;
+        assert.match(identity.devices[0].code, /^[a-f0-9]{12}$/);
+        const persisted = fs.readFileSync(path.join(profile, "companion/android/lan.json"), "utf8");
+        assert.doesNotMatch(persisted, /PRIVATE KEY|Android JVM/);
+        // Restart the actual utility process before granting access.
+        await run(toggle + ".click()");
+        await until("!" + android);
+        await run(toggle + ".click()");
+        await until("!!" + android);
+        await run(android + ".click()");
+        await click("start-");
+        await waitFor(async () => (await read()).lan?.running);
+        assert.equal((await read()).lan.pin, identity.pin);
+        assert.equal((await read()).lan.devices[0].code, identity.devices[0].code);
+        await click("grant-");
+        await waitFor(() => fs.existsSync(path.join(journey, "synced")));
+        await click("revoke-");
+        await click("revoke-");
+        await waitFor(() => fs.existsSync(path.join(journey, "done")));
+        assert.equal((await read()).lan.devices.length, 0);
+        await click("stop");
+        await waitFor(async () => !(await read()).lan.running);
+        console.log("LAN: rendered QR, paired, read authorized summary, revoked and stopped");
+      }
       await run(toggle + ".click()");
       await until("!" + android + " && document.activeElement === " + manager);
       assert.equal((await read()).status, "disabled");

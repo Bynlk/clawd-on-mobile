@@ -1,0 +1,148 @@
+package dev.clawd.companion
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import java.text.DateFormat
+import java.util.Date
+
+internal fun visibleSessions(devices: List<LanDevice>): List<SessionRow> {
+    val names = devices.groupingBy { it.name }.eachCount()
+    return devices
+        .filter { it.status == LanStatus.Online && it.allowed }
+        .flatMap { device ->
+            val label = if (names[device.name] == 1) device.name else device.name + " · " + device.host
+            device.sessions.map {
+                SessionRow(it.id, device.id, label, it.agent, it.project, it.title, it.updatedAtMillis)
+            }
+        }
+}
+
+@Composable
+internal fun SessionInfo(row: SessionRow, close: () -> Unit) {
+    AlertDialog(onDismissRequest = close, title = { Text(stringResource(R.string.link_read)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(row.title, style = MaterialTheme.typography.titleLarge)
+                Text(row.device + " · " + row.agent)
+                Text(row.project)
+                Text(stringResource(R.string.link_time, DateFormat.getDateTimeInstance().format(Date(row.updatedAtMillis))))
+                Text(stringResource(R.string.link_privacy), style = MaterialTheme.typography.bodySmall)
+            }
+        }, confirmButton = { TextButton(onClick = close) { Text(stringResource(android.R.string.ok)) } })
+}
+
+private fun errorMessage(code: String) = when (code) {
+    "invalid" -> R.string.link_invalid
+    "expired" -> R.string.link_expired
+    "revoked" -> R.string.link_revoked
+    "busy" -> R.string.link_busy
+    "version" -> R.string.link_version
+    "untrusted" -> R.string.link_untrusted
+    "storage" -> R.string.link_storage
+    "forgetOffline" -> R.string.link_local
+    else -> R.string.link_offline
+}
+
+@Composable
+private fun DeviceCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
+}
+
+@Composable
+internal fun DevicesPage(lan: LanController, icon: @Composable () -> Unit) {
+    var forgetting by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        DeviceCard {
+            icon()
+            Text(stringResource(if (lan.devices.isEmpty()) R.string.devices_title else R.string.link_add),
+                style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.devices_body), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (lan.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            PairingInput(!lan.busy && lan.pending == null, lan::scan)
+        }
+        lan.devices.forEach { device ->
+            key(device.id) {
+                DeviceCard {
+                    DeviceStatus(device)
+                    Row {
+                        if (device.status == LanStatus.Offline || device.status == LanStatus.Online) {
+                            TextButton(enabled = !lan.busy, onClick = { lan.refresh() }) {
+                                Text(stringResource(if (device.status == LanStatus.Offline) R.string.link_retry else R.string.link_refresh))
+                            }
+                        }
+                        TextButton(enabled = !lan.busy, onClick = { forgetting = device.id }) {
+                            Text(stringResource(R.string.link_remove), color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    lan.devices.firstOrNull { it.id == forgetting }?.let { device ->
+        AlertDialog(onDismissRequest = { forgetting = null },
+            title = { Text(stringResource(R.string.link_remove)) },
+            text = { Text(device.name + " · " + device.host + "\n\n" + stringResource(R.string.link_forget)) },
+            confirmButton = {
+                TextButton(onClick = { forgetting = null; lan.forget(device.id) }) {
+                    Text(stringResource(R.string.link_remove), color = MaterialTheme.colorScheme.error)
+                }
+            }, dismissButton = {
+                TextButton(onClick = { forgetting = null }) { Text(stringResource(android.R.string.cancel)) }
+            })
+    }
+    lan.pending?.let { invite ->
+        val existing = lan.devices.any { it.id == invite.pin }
+        Dialog(onDismissRequest = { if (!lan.busy) lan.cancel() }) {
+            DeviceCard {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.link_verify), style = MaterialTheme.typography.titleLarge)
+                    Text(invite.name, style = MaterialTheme.typography.titleMedium)
+                    Text(invite.host)
+                    Text(stringResource(R.string.link_pin))
+                    Text(invite.pin, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(if (existing) R.string.link_restore else R.string.link_scope))
+                }
+                Button(enabled = !lan.busy, onClick = { lan.confirm() }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(if (existing) R.string.link_reconnect else R.string.link_confirm))
+                }
+                TextButton(enabled = !lan.busy, onClick = { lan.cancel() }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            }
+        }
+    }
+    lan.error?.let { code ->
+        AlertDialog(onDismissRequest = { lan.clearError() }, text = { Text(stringResource(errorMessage(code))) },
+            confirmButton = { TextButton(onClick = { lan.clearError() }) { Text(stringResource(android.R.string.ok)) } })
+    }
+}
+
+@Composable
+internal fun DeviceStatus(device: LanDevice) {
+    Text(device.name, style = MaterialTheme.typography.titleMedium)
+    Text(device.host, style = MaterialTheme.typography.bodySmall)
+    if (device.code.isNotBlank()) {
+        Text(stringResource(R.string.link_code, device.code), fontFamily = FontFamily.Monospace)
+    }
+    Text(when (device.status) {
+        LanStatus.Online -> if (device.allowed) stringResource(R.string.link_online, device.sessions.size)
+            else stringResource(R.string.link_await)
+        LanStatus.Connecting -> stringResource(R.string.link_connecting)
+        LanStatus.Offline -> stringResource(R.string.link_offline)
+        LanStatus.Revoked -> stringResource(R.string.link_revoked)
+        LanStatus.Untrusted -> stringResource(R.string.link_untrusted)
+    }, color = MaterialTheme.colorScheme.primary)
+}

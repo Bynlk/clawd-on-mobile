@@ -4,6 +4,8 @@
   "dependencies": {
     "acorn": "8.15.0",
     "acorn-walk": "8.3.4",
-    "parse5": "7.3.0"
+    "node-forge": "1.4.5",
+    "parse5": "7.3.0",
+    "qrcode-generator": "2.0.4"
   }
 }

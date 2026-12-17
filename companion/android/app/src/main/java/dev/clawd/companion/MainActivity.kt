@@ -39,6 +39,16 @@ private val dark = darkColorScheme(
 class MainActivity : ComponentActivity() {
     private val model by viewModels<BranchModel>()
 
+    override fun onStart() {
+        super.onStart()
+        model.lan.start()
+    }
+
+    override fun onStop() {
+        model.lan.stop()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = model.preferences
@@ -69,7 +79,7 @@ class MainActivity : ComponentActivity() {
                 LocalConfiguration provides localized.resources.configuration,
             ) {
                 MaterialTheme(colorScheme = colors) {
-                    BranchApp(prefs)
+                    BranchApp(prefs, model.lan)
                 }
             }
         }

@@ -6,7 +6,7 @@
     <string name="browser_empty">暂无会话</string>
     <string name="browser_count">%1$d 个会话</string>
     <string name="browser_devices">查看设备</string>
-    <string name="browser_help">连接电脑后，会话将在这里显示。</string>
+    <string name="browser_help">请保持电脑在线，并在电脑上授权只读共享。活跃会话会显示在这里。</string>
     <string name="browser_search">搜索设备、Agent、项目或会话</string>
     <string name="browser_close">关闭搜索</string>
     <string name="browser_none">没有匹配的会话</string>

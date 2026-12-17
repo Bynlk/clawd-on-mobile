@@ -6,7 +6,7 @@
     <string name="browser_empty">No sessions</string>
     <string name="browser_count">Sessions · %1$d</string>
     <string name="browser_devices">View devices</string>
-    <string name="browser_help">Sessions will appear here once a computer is connected.</string>
+    <string name="browser_help">Keep your computer connected and enable read-only sharing on the desktop to see active sessions.</string>
     <string name="browser_search">Search devices, agents, projects or sessions</string>
     <string name="browser_close">Close search</string>
     <string name="browser_none">No matching sessions</string>

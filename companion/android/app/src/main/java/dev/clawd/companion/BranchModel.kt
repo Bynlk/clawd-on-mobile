@@ -54,6 +54,7 @@ internal class Preferences(context: Context) {
 
 /** No Activity references. Imports survive configuration changes and stop with the owner. */
 internal class BranchModel(application: Application) : AndroidViewModel(application) {
+    val lan = LanController(application, viewModelScope)
     val preferences = Preferences(application)
     val pets = PetLibrary(application, viewModelScope)
 }

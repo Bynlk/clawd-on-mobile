@@ -9,7 +9,7 @@ const SHA = "bb0f7767121baea962322d232a3181195fe49d43";
 const FILES = ["src/main.js", "src/preload-settings.js", "src/settings-renderer.js", "src/settings.html"];
 const project = path.resolve(__dirname, "../..");
 const read = file => fs.readFileSync(file, "utf8");
-const hostFiles = ["host/runtime.js", "sdk/lifecycle.js", "plugins/android/manifest.json", "plugins/android/index.js"];
+const hostFiles = ["host/runtime.js", "host/mobile.js", "host/profile.js", "plugins/android/codec.js", "plugins/android/lan.js", "plugins/android/lan-deps.js", "sdk/lifecycle.js", "plugins/android/manifest.json", "plugins/android/index.js"];
 
 function transform(sources, sha = SHA, host = false) {
   const entry = file => read(path.join(__dirname, host ? "../host" : "probes", file));
@@ -25,6 +25,7 @@ function transform(sources, sha = SHA, host = false) {
   output["src/companion/main.js"] = entry("main.js");
   output["src/companion/renderer.js"] = entry("renderer.js");
   if (host) {
+    output["src/companion/renderer.js"] += "\n" + entry("lan-panel.js");
     for (const file of hostFiles) output["src/companion/" + file] = read(path.join(__dirname, "..", file));
   }
   return output;
@@ -50,6 +51,14 @@ function build({ host = false } = {}) {
   for (const [file, data] of Object.entries(output)) {
     fs.mkdirSync(path.dirname(path.join(temp, file)), { recursive: true });
     fs.writeFileSync(path.join(temp, file), data, { flag: added.includes(file) ? "wx" : "w" });
+  }
+  if (host) {
+    const vendor = path.join(temp, "src/companion/plugins/android/vendor");
+    for (const folder of ["node-forge/lib", "node-forge/package.json", "node-forge/LICENSE",
+      "qrcode-generator/dist/qrcode.js", "qrcode-generator/package.json"]) {
+      fs.cpSync(path.join(__dirname, "node_modules", folder), path.join(vendor, folder), { recursive: true });
+    }
+    added.push("src/companion/plugins/android/vendor/");
   }
   fs.renameSync(temp, root);
   return { root, original, sha: SHA, changed: [...FILES].sort(), added };

@@ -1,0 +1,231 @@
+package dev.clawd.companion
+
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import java.util.Timer
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.X509TrustManager
+import kotlin.concurrent.schedule
+
+internal enum class LanStatus { Online, Connecting, Offline, Revoked, Untrusted }
+
+internal data class LanSession(
+    val id: String, val agent: String, val project: String, val title: String, val updatedAtMillis: Long
+)
+
+internal data class LanDevice(
+    val id: String, val name: String, val host: String,
+    val status: LanStatus = LanStatus.Connecting,
+    val allowed: Boolean = false, val sessions: List<LanSession> = emptyList(), val code: String = ""
+)
+
+internal class LanInvite(
+    val host: String, val port: Int, val pin: String, val name: String, val token: String, val expires: Long
+) {
+    fun credentials(): LanCredentials {
+        val secret = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        return LanCredentials(host, port, pin, name, secret.hex())
+    }
+}
+
+internal class LanCredentials(
+    val host: String, val port: Int, val pin: String, val name: String, val key: String
+) {
+    fun device(status: LanStatus = LanStatus.Connecting): LanDevice {
+        val code = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8)).hex().take(12)
+        return LanDevice(pin, name, host, status, code = code)
+    }
+}
+
+internal class LanFailure(val reason: String) : IOException(reason)
+
+private fun ByteArray.hex() = joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+private val hex64 = Regex("[0-9a-f]{64}")
+private val unsafe = Regex("""[\\/\p{Cc}\p{Cf}]""")
+private val sessionId = Regex("[A-Za-z0-9_-]{1,64}")
+private const val LIMIT = 65536
+private val deadline = Timer("lan-deadline", true)
+
+private fun JsonObject.string(field: String, max: Int): String {
+    val value = getAsJsonPrimitive(field)
+    require(value.isString)
+    return value.asString.also { require(it.isNotBlank() && it.length <= max && !unsafe.containsMatchIn(it)) }
+}
+
+private fun JsonObject.number(field: String): Long {
+    val value = getAsJsonPrimitive(field)
+    require(value.isNumber)
+    return value.asString.toLong()
+}
+
+internal class LanClient(private val allowLoopback: Boolean = false) {
+    // Never resolve scanner input through DNS, including ambiguous short and octal forms.
+    private fun address(host: String): InetAddress {
+        val octets = host.split('.').map {
+            val n = it.toInt()
+            require(n in 0..255 && n.toString() == it)
+            n
+        }
+        require(octets.size == 4)
+        val ip = InetAddress.getByAddress(octets.map { it.toByte() }.toByteArray())
+        require(ip.isSiteLocalAddress || (allowLoopback && host == "127.0.0.1"))
+        return ip
+    }
+
+    fun parse(raw: String): LanInvite {
+        try {
+            require(raw.length in 1..2048)
+            val obj = JsonObject()
+            JsonReader(raw.reader()).use { reader ->
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    val field = reader.nextName()
+                    require(!obj.has(field))
+                    when (field) {
+                        "host", "name", "pin", "token" -> {
+                            require(reader.peek() == JsonToken.STRING)
+                            obj.addProperty(field, reader.nextString())
+                        }
+                        "port", "expires", "v" -> {
+                            require(reader.peek() == JsonToken.NUMBER)
+                            obj.addProperty(field, reader.nextString().toLong())
+                        }
+                        else -> throw LanFailure("invalid")
+                    }
+                }
+                reader.endObject()
+                require(reader.peek() == JsonToken.END_DOCUMENT)
+            }
+            if (obj.number("v") != 1L) throw LanFailure("version")
+            val invite = LanInvite(
+                obj.string("host", 15).also { address(it) },
+                obj.number("port").also { require(it in 1..65535L) }.toInt(),
+                obj.string("pin", 64).also { require(hex64.matches(it)) },
+                obj.string("name", 64),
+                obj.string("token", 64).also { require(hex64.matches(it)) },
+                obj.number("expires")
+            )
+            if (invite.expires <= System.currentTimeMillis()) throw LanFailure("expired")
+            return invite
+        } catch (_: RuntimeException) {
+            throw LanFailure("invalid")
+        } catch (_: com.google.gson.stream.MalformedJsonException) {
+            throw LanFailure("invalid")
+        } catch (_: java.io.EOFException) {
+            throw LanFailure("invalid")
+        }
+    }
+
+    fun pair(peer: LanCredentials, invite: LanInvite, phone: String): LanDevice {
+        require(peer.host == invite.host && peer.port == invite.port && peer.pin == invite.pin)
+        if (invite.expires <= System.currentTimeMillis()) throw LanFailure("expired")
+        return exchange(peer, "pair", invite.token, phone)
+    }
+
+    fun sync(peer: LanCredentials) = exchange(peer, "sync")
+
+    // A replacement address never authorizes a new phone or replaces the trusted identity.
+    fun reconnect(peer: LanCredentials, invite: LanInvite): LanCredentials {
+        if (invite.pin != peer.pin) throw LanFailure("untrusted")
+        if (invite.expires <= System.currentTimeMillis()) throw LanFailure("expired")
+        val next = LanCredentials(invite.host, invite.port, peer.pin, peer.name, peer.key)
+        sync(next)
+        return next
+    }
+    fun forget(peer: LanCredentials) = exchange(peer, "forget")
+
+    private fun exchange(peer: LanCredentials, op: String, token: String? = null, phone: String? = null): LanDevice {
+        val request = JsonObject().apply {
+            addProperty("v", 1)
+            addProperty("op", op)
+            addProperty("key", peer.key)
+            if (token != null) {
+                addProperty("token", token)
+                addProperty("name", phone)
+            }
+        }
+        val trust = object : X509TrustManager {
+            override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
+                throw CertificateException()
+            }
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                val leaf = chain.firstOrNull() ?: throw CertificateException()
+                leaf.checkValidity()
+                if (MessageDigest.getInstance("SHA-256").digest(leaf.encoded).hex() != peer.pin)
+                    throw CertificateException("pin")
+            }
+        }
+        val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
+        val raw = Socket()
+        val timer = deadline.schedule(8000L) { runCatching { raw.close() } }
+        try {
+            raw.use {
+                raw.connect(InetSocketAddress(address(peer.host), peer.port), 3000)
+                raw.soTimeout = 4000
+                (context.socketFactory.createSocket(raw, peer.host, peer.port, true) as SSLSocket).use { tls ->
+                    tls.enabledProtocols = tls.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
+                    tls.startHandshake()
+                    tls.outputStream.write("$request\n".toByteArray())
+                    tls.outputStream.flush()
+                    val input = tls.inputStream.buffered()
+                    val line = ByteArrayOutputStream()
+                    while (true) {
+                        val b = input.read()
+                        if (b == -1) throw IOException()
+                        if (b == 10) break
+                        if (line.size() >= LIMIT) throw LanFailure("invalid")
+                        line.write(b)
+                    }
+                    return response(peer, op, line.toByteArray().decodeToString(throwOnInvalidSequence = true))
+                }
+            }
+        } catch (e: javax.net.ssl.SSLException) {
+            if (generateSequence<Throwable>(e) { it.cause }.any { it is CertificateException })
+                throw LanFailure("untrusted")
+            throw e
+        } finally {
+            timer.cancel()
+            deadline.purge()
+        }
+    }
+
+    private fun response(peer: LanCredentials, op: String, raw: String): LanDevice {
+        val obj = JsonParser.parseString(raw).asJsonObject
+        if (obj.number("v") != 1L) throw LanFailure("version")
+        val ok = obj.getAsJsonPrimitive("ok")
+        require(ok.isBoolean)
+        if (!ok.asBoolean) {
+            val error = obj.string("error", 16)
+            throw LanFailure(if (error in listOf("revoked", "expired", "busy", "version")) error else "invalid")
+        }
+        val online = peer.device(LanStatus.Online)
+        if (op != "sync") return online
+        val allowed = obj.get("allowed")
+        if (allowed == null || !allowed.isJsonPrimitive || !allowed.asJsonPrimitive.isBoolean || !allowed.asBoolean)
+            return online
+        val rows = obj.getAsJsonArray("sessions")
+        require(rows.size() <= 64)
+        val sessions = rows.map {
+            val row = it.asJsonObject
+            val id = row.string("id", 64)
+            val updated = row.number("updatedAtMillis")
+            require(sessionId.matches(id) && updated in 0..9007199254740991L)
+            LanSession(id, row.string("agent", 64), row.string("project", 64), row.string("title", 120), updated)
+        }
+        require(sessions.map { it.id }.distinct().size == sessions.size)
+        return online.copy(allowed = true, sessions = sessions)
+    }
+}

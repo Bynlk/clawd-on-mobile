@@ -18,7 +18,7 @@ function validPlugin() {
   return manifest.id === "android" && manifest.version === version && manifest.api === 1
     && manifest.source === "builtin" && manifest.entry === "index.js"
     && Array.isArray(manifest.platforms) && manifest.platforms.includes(process.platform)
-    && Array.isArray(manifest.permissions) && manifest.permissions.length === 0
+    && Array.isArray(manifest.permissions) && manifest.permissions.length === 3 && manifest.permissions.join(",") === "network.lan,storage.devices,sessions.summary"
     && manifest.integrity === "sha256-lf:" + digest;
 }
 
@@ -26,7 +26,7 @@ function launch(file, args, options) {
   return require("electron").utilityProcess.fork(file, args, options);
 }
 
-function createRuntime({ onChange = () => {}, fork = launch, startMs = 8_000, heartbeatMs = 10_000 } = {}) {
+function createRuntime({ onChange = () => {}, profile, fork = launch, startMs = 8_000, heartbeatMs = 10_000 } = {}) {
   let stopped = false;
   let current = null;
   let state = Object.freeze({ enabled: false, status: "disabled", error: null, version });
@@ -93,13 +93,18 @@ function createRuntime({ onChange = () => {}, fork = launch, startMs = 8_000, he
     try {
       // Avoid forwarding parent API keys, proxy settings or Node launch flags.
       const env = process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {};
-      const child = fork(entry, [], { env, stdio: "ignore", execArgv: [], serviceName: "Android Companion" });
+      const child = fork(entry, profile ? [profile] : [], { env, stdio: "ignore", execArgv: [], serviceName: "Android Companion" });
       run.child = child;
       run.timer = setTimeout(() => retire(run, "START_TIMEOUT"), startMs);
       child.on("error", () => retire(run, "PROCESS_EXIT"));
       child.once("exit", () => retire(run, "PROCESS_EXIT", true));
       child.on("message", value => {
         if (run !== current) return;
+        if (value?.type === "android:state" && state.status === "running" && run.authorized) {
+          state = Object.freeze({ ...state, lan: value.value, failed: value.failed === true });
+          try { onChange(state); } catch { /* A closed panel cannot own the plugin. */ }
+          return;
+        }
         if (!run.expect || value !== run.expect) return retire(run, "PROTOCOL_ERROR");
         clearTimeout(run.timer);
         run.expect = null;
@@ -112,12 +117,23 @@ function createRuntime({ onChange = () => {}, fork = launch, startMs = 8_000, he
     return state;
   }
 
+  function android(command) {
+    if (!current || state.status !== "running") throw Error("Plugin not running");
+    if (command.op === "start") current.authorized = true;
+    if (!current.authorized) throw Error("LAN not enabled");
+    const child = current.child;
+    const value = { ...command, type: "android:control" };
+    if (child.postMessage) child.postMessage(value);
+    else child.send(value);
+    return state;
+  }
+
   function stop() {
     stopped = true;
     return current ? retire(current) : publish("disabled");
   }
 
-  return Object.freeze({ snapshot: () => state, setEnabled, stop });
+  return Object.freeze({ snapshot: () => state, setEnabled, android, stop });
 }
 
 module.exports = { createRuntime };

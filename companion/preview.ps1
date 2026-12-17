@@ -32,7 +32,7 @@ if ($LASTEXITCODE -ne 0) {
     Invoke-Checked git @('cat-file','-e',"$sha^{commit}")
 }
 Write-Host "Upstream: $sha"
-if ($Prepare -or !(Test-Path 'companion/build/node_modules/acorn')) {
+if ($Prepare -or !(Test-Path 'companion/build/node_modules/node-forge') -or !(Test-Path 'companion/build/node_modules/qrcode-generator')) {
     Invoke-Checked npm.cmd @('ci','--prefix','companion/build','--ignore-scripts','--no-fund','--no-audit')
 }
 if ($Prepare -or !(Test-Path "$runtime/node_modules/electron/dist/electron.exe")) {
@@ -50,4 +50,10 @@ Invoke-Checked node @('--test','companion/tests/build.test.js','companion/tests/
 $options = @('companion/tests/electron-smoke.js',$runtime)
 if ($Open) { $options += '--preview' }
 if ($Capture) { $options += '--capture' }
-Invoke-Checked node $options
+if ($Open) {
+    # The interactive preview shares one encrypted identity across launches.
+    $lease = [IO.File]::Open((Join-Path $work 'preview-android.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try { Invoke-Checked node $options } finally { $lease.Dispose() }
+} else {
+    Invoke-Checked node $options
+}

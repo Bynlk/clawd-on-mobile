@@ -1,0 +1,36 @@
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const readline = require("node:readline");
+const { createLan } = require("../plugins/android/lan");
+
+async function main() {
+  const dir = fs.mkdtempSync(path.join(__dirname, "../android/app/build/lan-peer-"));
+  const peer = createLan({ dir, allowLoopback: true });
+  try {
+    const { port } = await peer.start("127.0.0.1");
+    for await (const command of readline.createInterface({ input: process.stdin })) {
+      switch (command) {
+        case "invite":
+          console.log((await peer.invite()).invite.qr);
+          continue;
+        case "grant":
+          peer.setSessions([{ id: "one", agent: "Codex", project: "Project", title: "测试", updatedAtMillis: 42 }]);
+          peer.grant(peer.snapshot().devices[0].id, true);
+          break;
+        case "deny": peer.grant(peer.snapshot().devices[0].id, false); break;
+        case "revoke": peer.revoke(peer.snapshot().devices[0].id); break;
+        case "stop": await peer.stop(); break;
+        case "restart": await peer.start("127.0.0.1", port); break;
+        default: throw Error("Unknown test command");
+      }
+      console.log("ok");
+    }
+  } finally {
+    await peer.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

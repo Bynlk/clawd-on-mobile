@@ -1,0 +1,65 @@
+package dev.clawd.companion
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.lifecycleScope
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "zh-rCN-w390dp-h844dp-port-mdpi")
+class PairingUiSmoke {
+    @get:Rule val compose = createAndroidComposeRule<BrowserFixtureActivity>()
+
+    @Test fun requireIdentityConfirmationBeforeConnecting() {
+        val lan = LanController(compose.activity.application, compose.activity.lifecycleScope)
+        compose.setContent { MaterialTheme { DevicesPage(lan) {} } }
+        compose.onNodeWithText("扫码配对").assertExists()
+        compose.onNodeWithText("选择二维码图片").assertExists()
+        val pin = "b".repeat(64)
+        val token = "a".repeat(64)
+        val expires = System.currentTimeMillis() + 60000
+        compose.runOnIdle {
+            lan.scan("""{"name":"Desktop","v":1,"pin":"$pin","token":"$token","host":"192.168.1.2","port":3333,"expires":$expires}""")
+        }
+        compose.onNodeWithText("Desktop").assertExists()
+        compose.onNodeWithText(pin).assertExists()
+        compose.onNodeWithText(token).assertDoesNotExist()
+        compose.onNodeWithText("一致，确认配对").assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(android.R.string.cancel)).performClick()
+        compose.runOnIdle {
+            check(lan.pending == null && lan.devices.isEmpty())
+            lan.scan("invalid")
+        }
+        compose.onNodeWithText("未识别到有效配对码", substring = true).assertExists()
+    }
+
+    @Test fun pairingNumberAndAddressRecoveryStayVisible() {
+        val device = LanDevice("desktop", "PC", "192.168.1.2", LanStatus.Online, code = "012345abcdef")
+        val status = androidx.compose.runtime.mutableStateOf(device)
+        compose.setContent {
+            MaterialTheme {
+                androidx.compose.foundation.layout.Column { DeviceStatus(status.value) }
+            }
+        }
+        compose.onNodeWithText(device.code, substring = true).assertIsDisplayed()
+        compose.onNodeWithText("在电脑上核对配对编号", substring = true).assertIsDisplayed()
+        compose.runOnIdle { status.value = device.copy(status = LanStatus.Offline) }
+        compose.onNodeWithText("重新扫码恢复连接", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun detailsHaveNoInput() {
+        compose.setContent {
+            MaterialTheme {
+                SessionInfo(SessionRow("id", "device", "Desktop", "Agent", "project", "title", 1L)) {}
+            }
+        }
+        compose.onNodeWithText("只读会话").assertExists()
+        compose.onNodeWithText("Desktop · Agent").assertExists()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+    }
+}

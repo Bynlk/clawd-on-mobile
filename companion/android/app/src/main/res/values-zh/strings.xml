@@ -4,7 +4,7 @@
     <string name="devices">设备</string>
     <string name="nav_me">我的</string>
     <string name="devices_title">尚未配对电脑</string>
-    <string name="devices_body">当前版本尚未接入电脑配对。没有读取电脑上的会话。</string>
+    <string name="devices_body">在电脑的 Android 伴侣中开启局域网配对。确保手机与电脑连接同一网络，再扫描配对码。</string>
     <string name="branch_appearance">外观与语言</string>
     <string name="branch_theme">主题</string>
     <string name="branch_lang">语言</string>

@@ -131,7 +131,7 @@ test("Enter enables once, Space disables from Android and returns to the manager
   ui.listeners.change(state(1, "running"));
   assert.equal(ui.sidebar.filter(tab => tab.id === android).length, 1);
   ui.select(android);
-  assert.match(ui.text(), /暂不支持配对/);
+  assert.match(ui.text(), /扫码配对/);
   ui.control().listeners.keydown({ key: " " });
   await tick();
   assert.deepEqual(ui.writes, [true, false]);

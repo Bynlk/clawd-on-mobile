@@ -4,7 +4,7 @@
     <string name="devices">Devices</string>
     <string name="nav_me">Me</string>
     <string name="devices_title">No computer paired</string>
-    <string name="devices_body">Desktop pairing is not available in this build. No data has been read from your computer.</string>
+    <string name="devices_body">Enable LAN pairing in the Android companion on your computer. Connect both devices to the same network and scan the pairing code.</string>
     <string name="branch_appearance">Appearance and language</string>
     <string name="branch_theme">Theme</string>
     <string name="branch_lang">Language</string>

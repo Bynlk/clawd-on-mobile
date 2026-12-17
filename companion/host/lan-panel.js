@@ -1,0 +1,72 @@
+"use strict";
+
+(() => {
+  const labels = {
+    zh: ["局域网", "选择与手机同网的地址。仅在开启后监听。", "开启", "关闭", "生成配对码", "重新生成",
+      "在手机的设备页扫码，核对电脑名及 SHA-256 指纹。二维码仅可使用一次，2 分钟内有效。请勿分享。",
+      "没有可用的私网 IPv4，请连接 Wi-Fi 后重试。", "操作未完成，请检查地址、端口 39847 和设备状态。",
+      "在线", "离线", "分享会话摘要", "停止分享", "撤销配对", "核对手机上的配对编号。仅分享 Agent、项目名、会话编号和更新时间。手机无法发送或审批。", "确认撤销"],
+    en: ["Local network", "Select the address on your phone’s network. Listening starts only when enabled.", "Start", "Stop", "Pair phone", "New code",
+      "Scan from Devices and compare the computer name and SHA-256 fingerprint. Single use, expires in 2 minutes. Keep private.",
+      "Connect to a private IPv4 network and try again.", "Check the address, port 39847 and device status.",
+      "Online", "Offline", "Share session summaries", "Stop sharing", "Unpair", "Match the code on your phone. Only agent, project name, session code and update time. No sending or approvals.", "Confirm removal"],
+    ja: ["ローカルネットワーク","スマホと同じネットワークのアドレスを選択。","開始","停止","ペアリング","再発行","端末でスキャンして名前と SHA-256 を照合。2 分間、1 回限り。共有禁止。","プライベート IPv4 に接続してください。","アドレス、ポート 39847 と端末を確認してください。","オンライン","オフライン","概要を共有","共有停止","解除","エージェント、プロジェクト名、識別子、更新日時のみ。送信と承認は不可。","解除を確定"],
+    ko: ["로컬 네트워크","휴대폰과 같은 네트워크의 주소를 선택하세요.","시작","중지","휴대폰 연결","새 코드","스캔 후 이름과 SHA-256을 확인하세요. 2분간 1회용이며 공유하지 마세요.","사설 IPv4에 연결하세요.","주소, 포트 39847 및 기기를 확인하세요.","온라인","오프라인","세션 요약 공유","공유 중지","연결 해제","에이전트, 프로젝트 이름, 세션 번호 및 갱신 시간만 공유합니다. 전송과 승인은 불가능합니다.","해제 확인"],
+    es: ["Red local","Elige la dirección de la red del móvil.","Iniciar","Detener","Vincular móvil","Nuevo código","Escanea y verifica el nombre y la huella SHA-256. Un solo uso durante 2 minutos. No compartir.","Conéctate a una red IPv4 privada.","Comprueba la dirección, el puerto 39847 y el dispositivo.","En línea","Sin conexión","Compartir resumen","Dejar de compartir","Desvincular","Solo agente, proyecto, identificador y hora. Sin envíos ni aprobaciones.","Confirmar retirada"],
+  };
+  let confirmId;
+  globalThis.renderCompanionLan = (panel, core, state, act) => {
+    const [network, help, start, stop, invite, renew, instructions, absent, error, online,
+      offline, share, unshare, forget, scope, confirm] = labels[core.state.snapshot?.lang] || labels.en;
+    const { buildButton, buildSettingRow, buildSection } = core.helpers;
+    const rows = [];
+    const lan = state.lan;
+    function row(label, description) {
+      const item = buildSettingRow({ label, description });
+      rows.push(item.element);
+      return item;
+    }
+    function button(item, label, key, onClick) {
+      const btn = buildButton({ label, onClick });
+      btn.setAttribute("data-settings-focus-key", "lan-" + key);
+      item.controlElement.appendChild(btn);
+    }
+    if (state.failed) row(network, error).descriptionElement.setAttribute("role", "alert");
+    if (!lan?.running) {
+      if (!state.hosts?.length) row(network, absent);
+      for (const host of state.hosts || []) {
+        button(row(host, help), start, "start-" + host, () => act({ op: "start", host }));
+      }
+    } else {
+      button(row(lan.name, lan.host + ":" + lan.port), stop, "stop", () => act({ op: "stop" }));
+      const pairing = row(invite, instructions);
+      button(pairing, lan.invite ? renew : invite, "invite", () => act({ op: "invite" }));
+      if (lan.invite) {
+        const image = document.createElement("img");
+        image.src = lan.invite.qr;
+        image.alt = invite;
+        image.style.cssText = "display:block;width:270px;max-width:100%;margin:12px auto;image-rendering:pixelated";
+        const code = document.createElement("div");
+        code.textContent = "SHA-256 · " + lan.pin;
+        code.style.cssText = "font:12px/1.6 monospace;overflow-wrap:anywhere;text-align:center;padding:0 14px 14px";
+        const box = document.createElement("div");
+        box.append(image, code);
+        rows.push(box);
+      }
+    }
+    for (const device of lan?.devices || []) {
+      const active = lan.running && device.online;
+      const item = row(device.name + " · " + device.code + " · " + (active ? online : offline), scope);
+      const id = device.id;
+      if (lan.running) button(item, device.allowed ? unshare : share, "grant-" + id,
+        () => act({ op: "grant", id, allowed: !device.allowed }));
+      const armed = confirmId === id;
+      button(item, armed ? confirm : forget, "revoke-" + id, () => {
+        confirmId = armed ? null : id;
+        if (armed) act({ op: "revoke", id });
+        else core.ops.requestRender({ content: true, preserveScroll: true });
+      });
+    }
+    panel.appendChild(buildSection(network, rows));
+  };
+})();

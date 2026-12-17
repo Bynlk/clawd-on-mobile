@@ -10,35 +10,35 @@
       disabled: "Off", starting: "Starting…", running: "Running", error: "Plugin stopped unexpectedly",
       unavailable: "Could not confirm plugin status.", retry: "Retry", open: "Open", manage: "Manage",
       temporary: "Enabling lasts until you quit Clawd.",
-      devices: "No devices connected", offline: "Pairing and phone communication are not available in this build.",
+      devices: "No devices connected", offline: "Enable local networking in Android Companion to pair.",
     },
     zh: {
       plugins: "插件管理", android: "Android 伴侣", builtin: "内置",
       disabled: "已关闭", starting: "正在启动…", running: "运行中", error: "插件异常停止",
       unavailable: "无法确认插件状态。", retry: "重试", open: "打开", manage: "管理插件",
       temporary: "仅本次运行有效，退出 Clawd 后会自动关闭。",
-      devices: "未连接设备", offline: "当前版本暂不支持配对或与手机通信。",
+      devices: "未连接设备", offline: "在 Android 伴侣页开启局域网后即可扫码配对。",
     },
     ja: {
       plugins: "プラグイン", android: "Android コンパニオン", builtin: "組み込み",
       disabled: "オフ", starting: "起動中…", running: "実行中", error: "プラグインが異常停止しました",
       unavailable: "状態を確認できません。", retry: "再試行", open: "開く", manage: "管理",
       temporary: "Clawd を終了すると自動的にオフになります。",
-      devices: "接続中の端末はありません", offline: "このバージョンではペアリングとスマートフォンとの通信はできません。",
+      devices: "接続中の端末はありません", offline: "ローカルネットワークでペアリングできます。",
     },
     ko: {
       plugins: "플러그인", android: "Android 도우미", builtin: "기본 제공",
       disabled: "꺼짐", starting: "시작 중…", running: "실행 중", error: "플러그인이 예기치 않게 중지됨",
       unavailable: "상태를 확인할 수 없습니다.", retry: "다시 시도", open: "열기", manage: "관리",
       temporary: "Clawd를 종료하면 자동으로 꺼집니다.",
-      devices: "연결된 기기 없음", offline: "현재 버전에서는 페어링과 휴대폰 통신을 지원하지 않습니다.",
+      devices: "연결된 기기 없음", offline: "로컬 네트워크에서 연결하세요.",
     },
     es: {
       plugins: "Complementos", android: "Asistente Android", builtin: "Integrado",
       disabled: "Desactivado", starting: "Iniciando…", running: "Activo", error: "El complemento se detuvo inesperadamente",
       unavailable: "No se pudo confirmar el estado.", retry: "Reintentar", open: "Abrir", manage: "Gestionar",
       temporary: "Se desactiva al salir de Clawd.",
-      devices: "Sin dispositivos conectados", offline: "Esta versión aún no admite la vinculación ni la comunicación con el teléfono.",
+      devices: "Sin dispositivos conectados", offline: "Activa la red local para vincular el móvil.",
     },
   };
 
@@ -133,7 +133,7 @@
       control.setAttribute("data-settings-focus-key", "companion-toggle");
       row.controlElement.appendChild(control);
       const info = buildSettingRow({
-        label: detail ? text.devices : text.temporary, description: text.offline,
+        label: detail && !current?.lan?.devices?.length ? text.devices : text.temporary, description: text.offline,
       });
       if (running()) {
         const target = detail ? manager : android;
@@ -143,6 +143,13 @@
         }));
       }
       panel.appendChild(buildSection(detail ? text.android : text.plugins, [row.element, info.element]));
+      if (detail && running() && bridge.android) {
+        globalThis.renderCompanionLan(panel, core, current, async command => {
+          try { accept(await bridge.android(command)); }
+          catch { unavailable = true; }
+          refresh();
+        });
+      }
     }
 
     core.tabs[manager] = { render };

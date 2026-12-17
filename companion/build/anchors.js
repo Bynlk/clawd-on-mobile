@@ -137,7 +137,7 @@ function main(source, host) {
   ].join("\n") : 'const __clawdHost = require("./companion/main");\n';
   return insert(source, [
     [permissionStatement.start, load],
-    [ready.start + 1, host ? "\n    if (__clawdHost) __clawdHost.start({ ipcMain, getSettingsWindow });" : "\n    __clawdHost.start(() => _state.buildSessionSnapshot());"],
+    [ready.start + 1, host ? "\n    if (__clawdHost) __clawdHost.start({ ipcMain, getSettingsWindow, readSessions: () => _state.buildSessionSnapshot() });" : "\n    __clawdHost.start(() => _state.buildSessionSnapshot());"],
     [exit.start + 1, host ? "\n    __clawdHost?.stop();" : "\n    __clawdHost.stop();"],
     ...(host ? [] : [[snapshot.start + 1, "\n    __clawdHost.snapshot(snapshot);"],
     [visual.start + 1, "\n    __clawdHost.visual(visual);"],
