@@ -1,0 +1,11 @@
+<resources>
+    <string name="session_coverage_title">会话列表可能不完整</string>
+    <string name="session_coverage_empty">部分电脑未连通</string>
+    <string name="session_coverage_devices">查看设备</string>
+    <plurals name="session_coverage_connecting">
+        <item quantity="other">%1$d 台电脑正在连接</item>
+    </plurals>
+    <plurals name="session_coverage_offline">
+        <item quantity="other">%1$d 台电脑已断线</item>
+    </plurals>
+</resources>

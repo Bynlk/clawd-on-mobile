@@ -44,7 +44,8 @@ internal data class LanDevice(
     val allowed: Boolean = false, val sessions: List<LanSession> = emptyList(), val code: String = "",
     val transportLost: Boolean = false,
     // Local receipt time only. Never read from the wire or persisted with credentials.
-    val summaryReadAtMillis: Long? = null
+    val summaryReadAtMillis: Long? = null,
+    val summaryDenied: Boolean = false
 )
 
 internal class LanInvite(

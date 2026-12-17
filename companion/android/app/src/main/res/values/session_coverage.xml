@@ -1,0 +1,13 @@
+<resources>
+    <string name="session_coverage_title">Some sessions may be missing</string>
+    <string name="session_coverage_empty">Some computers aren’t connected</string>
+    <string name="session_coverage_devices">View devices</string>
+    <plurals name="session_coverage_connecting">
+        <item quantity="one">%1$d computer connecting</item>
+        <item quantity="other">%1$d computers connecting</item>
+    </plurals>
+    <plurals name="session_coverage_offline">
+        <item quantity="one">%1$d computer disconnected</item>
+        <item quantity="other">%1$d computers disconnected</item>
+    </plurals>
+</resources>

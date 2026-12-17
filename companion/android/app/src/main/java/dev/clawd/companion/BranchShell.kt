@@ -183,6 +183,7 @@ internal fun SessionWorkspace(
         }
         val snapshot = devices()
         val sessions = visibleSessions(snapshot)
+        val coverage = remember(snapshot) { sessionCoverage(snapshot) }
         val opened = selection.detail
         val selected = selection.current(sessions, snapshot)
         val offline = selection.offline(snapshot)
@@ -193,7 +194,9 @@ internal fun SessionWorkspace(
             key(mounted) {
                 SessionBrowser(
                     feed = SessionFeed(sessions, emptySessionHint(snapshot),
-                        canMark = { interactive() && it in visibleSessions(devices()) }) {
+                        canMark = { interactive() && it in visibleSessions(devices()) },
+                        coverage = coverage,
+                    ) {
                         if (interactive()) selection.open(it, devices())
                     },
                     preferences = prefs, filters = filters, marks = marks,

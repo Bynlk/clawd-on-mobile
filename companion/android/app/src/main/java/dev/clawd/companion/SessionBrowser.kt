@@ -46,6 +46,7 @@ internal class SessionFeed(
     val sessions: List<SessionRow>,
     val emptyHint: Int = R.string.browser_unpaired,
     val canMark: (SessionRow) -> Boolean = { true },
+    val coverage: SessionCoverage? = null,
     val onOpen: (SessionRow) -> Unit,
 )
 
@@ -202,7 +203,12 @@ internal fun SessionBrowser(
         (path.size downTo 1).map { BrowserKeys.group(order, path.take(it)) }
     run {
         item(key = "header") {
-            BrowserBanner(rows.size, filtering, onDevices)
+            BrowserBanner(
+                count = rows.size,
+                filtering = filtering,
+                partialEmpty = feed?.coverage != null && sessions.isEmpty(),
+                onDevices = onDevices,
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BrowseMode.entries.forEach { option ->
                     val selected = mode == option
@@ -286,6 +292,21 @@ internal fun SessionBrowser(
         // Keep the same entry above the results even before pairing or expanding Both.
         if (mode != BrowseMode.Recent) {
             item(key = "groupOrder") { GroupOrderPicker(preferences) }
+        }
+        feed?.coverage?.let { coverage ->
+            // Bind the action to this uninterrupted presentation, independently of the stable list key.
+            val presentation = remember { BrowserMount() }
+            DisposableEffect(presentation) {
+                presentation.active = true
+                onDispose { presentation.active = false }
+            }
+            // If the hint disappears while anchored on it, keep a nearby filter in view.
+            val fallback = if (mode != BrowseMode.Recent) "groupOrder" else if (marks != null) "marks" else "activityFilter"
+            item(key = "coverage", parents = listOf(fallback)) {
+                SessionCoverageHint(coverage) {
+                    if (mount.active && presentation.active && latestFeed?.coverage != null) onDevices()
+                }
+            }
         }
         if (feed == null || rows.isEmpty()) {
             item(key = "empty") {
@@ -445,7 +466,7 @@ private fun BrowserIndent(depth: Int, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun BrowserBanner(count: Int, filtering: Boolean, onDevices: () -> Unit) {
+private fun BrowserBanner(count: Int, filtering: Boolean, partialEmpty: Boolean, onDevices: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(
         Brush.horizontalGradient(listOf(colors.primary.copy(alpha = .10f), colors.primary.copy(alpha = .19f))))
@@ -461,8 +482,12 @@ private fun BrowserBanner(count: Int, filtering: Boolean, onDevices: () -> Unit)
                 Text(stringResource(if (filtering) R.string.activity_filter_scope else R.string.browser_all),
                     color = colors.primary, style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(4.dp))
-                Text(if (count == 0 && !filtering) stringResource(R.string.browser_empty)
-                    else stringResource(R.string.browser_count, count),
+                val headline = when {
+                    filtering || count > 0 -> stringResource(R.string.browser_count, count)
+                    partialEmpty -> stringResource(R.string.session_coverage_empty)
+                    else -> stringResource(R.string.browser_empty)
+                }
+                Text(headline,
                     fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
         }

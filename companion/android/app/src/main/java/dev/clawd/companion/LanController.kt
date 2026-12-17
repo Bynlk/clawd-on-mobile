@@ -80,13 +80,28 @@ internal fun hasPairingFile(base: File): Boolean {
 
 internal enum class PairingLoad { Loading, Failed, Ready }
 
+// A denied rescan must invalidate access even when the new address cannot be saved.
+internal suspend fun LanReconnect.persistAddress(
+    existing: LanCredentials,
+    publish: (LanDevice) -> Unit,
+    save: suspend () -> Boolean,
+): Boolean {
+    require(credentials.pin == existing.pin)
+    if (!allowed) publish(existing.device().copy(summaryDenied = true))
+    if (!save()) return false
+    publish(credentials.device().copy(summaryDenied = !allowed))
+    return true
+}
+
 internal fun LanDevice.acceptSummary(next: LanDevice, clock: () -> Long): LanDevice {
     require(next.id == id && next.host == host)
-    return next.copy(summaryReadAtMillis = when {
+    val denied = summaryDenied || (status == LanStatus.Online && !allowed)
+    val readAt = when {
         next.status == LanStatus.Online && next.allowed -> clock()
         next.status == LanStatus.Offline && next.transportLost -> summaryReadAtMillis
         else -> null
-    })
+    }
+    return next.copy(summaryDenied = denied && next.status != LanStatus.Online, summaryReadAtMillis = readAt)
 }
 
 // A failed address change never supplies a new read time. Only a transport outage
@@ -221,7 +236,7 @@ internal class LanController(
         polling?.cancel()
         expiry?.cancel()
         devices = devices.map {
-            if (it.status == LanStatus.Online) it.copy(status = LanStatus.Connecting, allowed = false,
+            if (it.status == LanStatus.Online) it.copy(status = LanStatus.Connecting, summaryDenied = !it.allowed, allowed = false,
                 sessions = emptyList(), summaryReadAtMillis = null)
             else it.copy(summaryReadAtMillis = null)
         }
@@ -346,20 +361,17 @@ internal class LanController(
                 }
                 // Consume a denial before saving the address or waiting for the next poll.
                 // The desktop can grant access again while either operation is in flight.
-                if (!reconnect.allowed) {
-                    marks.clearDevice(existing.pin)
-                    devices = devices.map { row ->
-                        if (row.id == existing.pin) existing.device(LanStatus.Connecting) else row
-                    }
-                }
+                if (!reconnect.allowed) marks.clearDevice(existing.pin)
                 val restored = reconnect.credentials
                 val next = peers.map { if (it === existing) restored else it }
-                if (withContext(Dispatchers.IO) { runCatching { vault.save(next) }.isFailure }) {
-                    error = "storage"
-                    return@change
+                val saved = reconnect.persistAddress(existing, { device ->
+                    devices = devices.map { if (it.id == device.id) device else it }
+                }) {
+                    val success = withContext(Dispatchers.IO) { runCatching { vault.save(next) }.isSuccess }
+                    if (success) peers = next
+                    success
                 }
-                peers = next
-                devices = devices.map { if (it.id == restored.pin) restored.device() else it }
+                if (!saved) error = "storage"
                 return@change
             }
             // A new phone secret must never inherit a previous pairing on the same certificate.
