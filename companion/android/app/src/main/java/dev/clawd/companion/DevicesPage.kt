@@ -26,12 +26,31 @@ internal fun sharedReplyFor(row: SessionRow, devices: List<LanDevice>, now: Long
     devices.singleOrNull { it.id == row.deviceId && it.status == LanStatus.Online && it.allowed }
         ?.sessions?.singleOrNull { it.id == row.id }?.activeReply(now)
 
-internal fun visibleSessions(devices: List<LanDevice>, now: Long = System.currentTimeMillis()): List<SessionRow> {
+// Compute labels before filtering offline devices or grouping by project. Two paired
+// desktops can share a name and a LAN address on different networks. Display numbers
+// follow local pairing order and are never used for routing or persisted as identity.
+internal fun deviceLabels(devices: List<LanDevice>): Map<String, String> {
     val names = devices.groupingBy { it.name }.eachCount()
+    val labels = devices.map { if (names[it.name] == 1) it.name else "${it.name} · ${it.host}" }
+    val counts = labels.groupingBy { it }.eachCount()
+    val reserved = labels.toMutableSet()
+    return devices.mapIndexed { index, device ->
+        val base = labels[index]
+        var label = base
+        if (counts.getValue(base) > 1) {
+            label = "#${index + 1} · $base"
+            while (!reserved.add(label)) label = "#$label"
+        }
+        device.id to label
+    }.toMap()
+}
+
+internal fun visibleSessions(devices: List<LanDevice>, now: Long = System.currentTimeMillis()): List<SessionRow> {
+    val labels = deviceLabels(devices)
     return devices
         .filter { it.status == LanStatus.Online && it.allowed }
         .flatMap { device ->
-            val label = if (names[device.name] == 1) device.name else device.name + " · " + device.host
+            val label = labels.getValue(device.id)
             device.sessions.map {
                 SessionRow(it.id, device.id, label, it.agent, it.project, it.title, it.updatedAtMillis, it.activity,
                     hasSharedReply = it.activeReply(now) != null, chat = it.chat, chatEpoch = it.chatEpoch)
@@ -110,20 +129,13 @@ private fun DeviceCard(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 internal fun DevicesPage(lan: LanController, icon: @Composable () -> Unit) {
     var forgetting by remember { mutableStateOf<String?>(null) }
+    val labels = deviceLabels(lan.devices)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        DeviceCard {
-            icon()
-            Text(stringResource(if (lan.devices.isEmpty()) R.string.devices_title else R.string.link_add),
-                style = MaterialTheme.typography.titleLarge)
-            Text(stringResource(R.string.devices_body), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (lan.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            PairingInput(!lan.busy && lan.pending == null, lan::scan)
-        }
         lan.devices.forEach { device ->
             key(device.id) {
                 DeviceCard {
-                    DeviceStatus(device)
+                    DeviceStatus(device, labels.getValue(device.id))
                     Row {
                         if (device.status == LanStatus.Offline || device.status == LanStatus.Online) {
                             TextButton(enabled = !lan.busy, onClick = { lan.refresh() }) {
@@ -137,11 +149,23 @@ internal fun DevicesPage(lan: LanController, icon: @Composable () -> Unit) {
                 }
             }
         }
+        DeviceCard {
+            icon()
+            Text(stringResource(if (lan.devices.isEmpty()) R.string.devices_title else R.string.link_add),
+                style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.devices_body), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (lan.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            PairingInput(!lan.busy && lan.pending == null, lan::scan)
+        }
     }
     lan.devices.firstOrNull { it.id == forgetting }?.let { device ->
         AlertDialog(onDismissRequest = { forgetting = null },
             title = { Text(stringResource(R.string.link_remove)) },
-            text = { Text(device.name + " · " + device.host + "\n\n" + stringResource(R.string.link_forget)) },
+            text = {
+                val label = labels.getValue(device.id)
+                val target = if (label == device.name) "$label · ${device.host}" else label
+                Text(target + "\n\n" + stringResource(R.string.link_forget))
+            },
             confirmButton = {
                 TextButton(onClick = { forgetting = null; lan.forget(device.id) }) {
                     Text(stringResource(R.string.link_remove), color = MaterialTheme.colorScheme.error)
@@ -179,9 +203,9 @@ internal fun DevicesPage(lan: LanController, icon: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun DeviceStatus(device: LanDevice) {
-    Text(device.name, style = MaterialTheme.typography.titleMedium)
-    Text(device.host, style = MaterialTheme.typography.bodySmall)
+internal fun DeviceStatus(device: LanDevice, label: String = device.name) {
+    Text(label, style = MaterialTheme.typography.titleMedium)
+    if (label == device.name) Text(device.host, style = MaterialTheme.typography.bodySmall)
     if (device.code.isNotBlank()) {
         Text(stringResource(R.string.link_code, device.code), fontFamily = FontFamily.Monospace)
     }

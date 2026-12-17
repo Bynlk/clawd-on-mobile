@@ -53,7 +53,7 @@ class SessionTreeSmoke {
         compose.setContent {
             MaterialTheme { SessionBrowser(SessionFeed(rows.value) { opened = it }, prefs) {} }
         }
-        compose.onNodeWithText("定位 · second").performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.browser_jump, "second")).performClick()
         assertEquals(second, opened)
         compose.onNodeWithText("需关注 · 1").performClick()
         compose.onNodeWithText("最近有提示").assertExists()
@@ -63,7 +63,7 @@ class SessionTreeSmoke {
         compose.runOnIdle { rows.value = listOf(stopped, second.copy(activity = "done")) }
         compose.onNodeWithText("first").assertExists()
         compose.onNodeWithText("最近").performClick()
-        compose.onNodeWithText("定位 · first").performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.browser_jump, "first")).performClick()
         assertEquals(stopped, opened)
         compose.onNodeWithText("已中断").assertExists()
         compose.runOnIdle { rows.value = listOf(first) }

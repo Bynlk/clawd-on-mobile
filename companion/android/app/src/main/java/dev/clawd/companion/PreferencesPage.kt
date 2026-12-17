@@ -31,6 +31,7 @@ internal fun PreferencesPage(prefs: Preferences) {
                 Choice("language", R.string.branch_lang, R.array.branch_languages, prefs.language.ordinal) { prefs.chooseLanguage(Language.entries[it]) }
             }
         }
+        GroupOrderPicker(prefs)
         Spacer(Modifier.height(8.dp))
     }
 }

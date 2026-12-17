@@ -41,17 +41,31 @@ internal data class BrowserGroup(
     val children: List<BrowserGroup>,
 )
 
-internal fun sessionGroups(rows: List<SessionRow>, path: List<String> = emptyList()): List<BrowserGroup> {
-    if (path.size >= 3) return emptyList()
-    return rows.groupBy {
-        when (path.size) {
-            0 -> it.deviceId
-            1 -> it.agent
-            else -> it.project
+private enum class GroupField(val key: (SessionRow) -> String, val label: (SessionRow) -> String = key) {
+    Device(SessionRow::deviceId, SessionRow::device),
+    Agent(SessionRow::agent),
+    Project(SessionRow::project),
+}
+
+internal enum class GroupOrder(vararg private val fields: GroupField) {
+    DeviceAgentProject(GroupField.Device, GroupField.Agent, GroupField.Project),
+    DeviceProjectAgent(GroupField.Device, GroupField.Project, GroupField.Agent),
+    AgentDeviceProject(GroupField.Agent, GroupField.Device, GroupField.Project),
+    AgentProjectDevice(GroupField.Agent, GroupField.Project, GroupField.Device),
+    ProjectDeviceAgent(GroupField.Project, GroupField.Device, GroupField.Agent),
+    ProjectAgentDevice(GroupField.Project, GroupField.Agent, GroupField.Device);
+
+    fun groups(rows: List<SessionRow>, path: List<String>): List<BrowserGroup> {
+        val field = fields.getOrNull(path.size) ?: return emptyList()
+        return rows.groupBy(field.key).map { (key, members) ->
+            val next = path + key
+            BrowserGroup(next, field.label(members.first()), members, groups(members, next))
         }
-    }.map { (key, members) ->
-        val next = path + key
-        BrowserGroup(next, if (path.isEmpty()) members.first().device else key,
-            members, sessionGroups(members, next))
     }
 }
+
+internal fun sessionGroups(
+    rows: List<SessionRow>,
+    path: List<String> = emptyList(),
+    order: GroupOrder = GroupOrder.DeviceAgentProject,
+): List<BrowserGroup> = order.groups(rows, path)

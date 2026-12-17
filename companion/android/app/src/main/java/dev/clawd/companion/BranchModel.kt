@@ -28,6 +28,8 @@ internal class Preferences(context: Context) {
         private set
     var mode by mutableStateOf(load("mode", BrowseMode.Projects))
         private set
+    var groupOrder by mutableStateOf(load("groupOrder", GroupOrder.DeviceAgentProject))
+        private set
     var steps by mutableStateOf(store.all["steps"] as? Boolean ?: false)
         private set
 
@@ -44,6 +46,11 @@ internal class Preferences(context: Context) {
     fun chooseMode(value: BrowseMode) {
         mode = value
         store.edit().putString("mode", value.name).apply()
+    }
+
+    fun chooseGroupOrder(value: GroupOrder) {
+        groupOrder = value
+        store.edit().putString("groupOrder", value.name).apply()
     }
 
     fun chooseSteps(value: Boolean) {

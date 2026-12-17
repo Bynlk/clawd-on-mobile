@@ -7,6 +7,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PairingUiTest {
+    @Test fun duplicateNamesAndHostsRemainDistinctAcrossFilteringAndGrantChanges() {
+        val item = LanSession("one", "agent", "project", "title", 10, chat = "write", chatEpoch = "old")
+        val a = LanDevice("first-pin", "PC", "192.168.1.2", LanStatus.Online, true, listOf(item), "secret")
+        val b = a.copy(id = "second-pin")
+        val c = b.copy(id = "third-pin", name = "#1 · PC · 192.168.1.2")
+        val devices = listOf(a, b, c)
+        val rows = visibleSessions(devices)
+        assertEquals(3, rows.map { it.device }.distinct().size)
+        assertFalse(rows.any { it.device.contains("pin") || it.device.contains("secret") })
+        assertEquals(rows[1].device, visibleSessions(listOf(a.copy(allowed = false), b, c)).first().device)
+        val selection = SessionSelection()
+        selection.open(rows[1], devices)
+        assertEquals(rows[1], selection.resolve(rows))
+        for (replacement in listOf(b.copy(allowed = false),
+            b.copy(sessions = listOf(item.copy(chatEpoch = "new"))),
+            b.copy(sessions = listOf(item, item)))) {
+            val changed = listOf(a, replacement, c)
+            selection.open(rows[1], changed)
+            assertNull(selection.resolve(rows))
+        }
+    }
+
     @Test fun qrDecodesFromImageAndRejectsBlankInput() {
         val text = "pairing test " + "a".repeat(256)
         val n = 480

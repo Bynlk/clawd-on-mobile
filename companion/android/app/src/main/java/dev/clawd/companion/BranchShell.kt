@@ -36,26 +36,52 @@ private enum class Tab(val label: Int) {
     Sessions(R.string.nav_sessions), Devices(R.string.devices), Me(R.string.nav_me)
 }
 
+// Keep the original grant in memory until dismissal. A snapshot can go straight
+// from A to B without a visible offline or revoked interval.
+internal class SessionSelection {
+    private var clicked by mutableStateOf<SessionRow?>(null)
+
+    private fun resolve(row: SessionRow, sessions: List<SessionRow>) =
+        sessions.singleOrNull { it.deviceId == row.deviceId && it.id == row.id }
+            ?.takeIf { it.chat == row.chat && it.chatEpoch == row.chatEpoch && it.agent == row.agent &&
+                it.project == row.project && it.device == row.device }
+
+    fun open(row: SessionRow, devices: List<LanDevice>) {
+        clicked = resolve(row, visibleSessions(devices))
+    }
+
+    fun close() { clicked = null }
+
+    fun resolve(sessions: List<SessionRow>) = clicked?.let { resolve(it, sessions) }
+
+    @Composable
+    fun current(sessions: List<SessionRow>): SessionRow? {
+        val original = clicked ?: return null
+        val selected = resolve(sessions)
+        if (selected == null) SideEffect { if (clicked === original) close() }
+        return selected
+    }
+}
+
 @Composable
 internal fun BranchApp(prefs: Preferences, lan: LanController) {
     var tab by rememberSaveable { mutableStateOf(Tab.Sessions) }
     val sessions = visibleSessions(lan.devices)
-    var selection by remember { mutableStateOf<Pair<String, String>?>(null) }
-    val selected = sessions.firstOrNull { selection == (it.deviceId to it.id) }
+    val filters = remember { BrowserFilter() }
+    val selection = remember { SessionSelection() }
+    val selected = selection.current(sessions)
     if (selected != null) {
         val lifecycle = (LocalActivityResultRegistryOwner.current as LifecycleOwner).lifecycle
         DisposableEffect(lifecycle) {
             val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_PAUSE) selection = null
+                if (event == Lifecycle.Event.ON_PAUSE) selection.close()
             }
             lifecycle.addObserver(observer)
             onDispose { lifecycle.removeObserver(observer) }
         }
         if (selected.chat != null) {
-            key(selected.stableKey, selected.chatEpoch, selected.chat) { ChatDialog(selected, lan.chat) { selection = null } }
-        } else SessionInfo(selected, sharedReplyFor(selected, lan.devices)) { selection = null }
-    } else if (selection != null) {
-        SideEffect { selection = null }
+            key(selected.stableKey, selected.chatEpoch, selected.chat) { ChatDialog(selected, lan.chat, selection::close) }
+        } else SessionInfo(selected, sharedReplyFor(selected, lan.devices), selection::close)
     }
     val pages = rememberSaveableStateHolder()
     BackHandler(tab != Tab.Sessions) { tab = Tab.Sessions }
@@ -75,8 +101,11 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
                     pages.SaveableStateProvider(tab.name) {
                         when (tab) {
                             Tab.Sessions -> SessionBrowser(
-                                feed = SessionFeed(sessions, emptySessionHint(lan.devices)) { selection = it.deviceId to it.id },
+                                feed = SessionFeed(sessions, emptySessionHint(lan.devices)) {
+                                    selection.open(it, lan.devices)
+                                },
                                 preferences = prefs,
+                                filters = filters,
                                 onDevices = { tab = Tab.Devices }
                             )
                             Tab.Devices -> DevicesPage(lan) { Glyph(Tab.Devices, MaterialTheme.colorScheme.primary, Modifier.size(38.dp)) }

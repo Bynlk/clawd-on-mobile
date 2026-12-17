@@ -8,6 +8,15 @@
     <string name="branch_appearance">Appearance and language</string>
     <string name="branch_theme">Theme</string>
     <string name="branch_lang">Language</string>
+    <string name="group_order_title">Group order</string>
+    <string name="group_order_scope">Applies to the project list in Projects and Both</string>
+    <string name="group_order_hint">You can set this before pairing. Once sessions appear, tap Projects or expand Projects under Both. The Recent list stays unchanged.\n\nTree and step views share this order, with sessions last.</string>
+    <string name="group_order_device_agent_project">Computer → Agent → Project</string>
+    <string name="group_order_device_project_agent">Computer → Project → Agent</string>
+    <string name="group_order_agent_device_project">Agent → Computer → Project</string>
+    <string name="group_order_agent_project_device">Agent → Project → Computer</string>
+    <string name="group_order_project_device_agent">Project → Computer → Agent</string>
+    <string name="group_order_project_agent_device">Project → Agent → Computer</string>
     <string-array name="branch_modes">
         <item>System</item>
         <item>Light</item>

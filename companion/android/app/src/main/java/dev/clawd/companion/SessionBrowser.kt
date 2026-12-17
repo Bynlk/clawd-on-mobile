@@ -25,6 +25,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -46,33 +47,48 @@ internal class SessionFeed(
     val onOpen: (SessionRow) -> Unit,
 )
 
+// Owned by the tab host only. Search text may contain private project names.
+internal class BrowserFilter {
+    var search by mutableStateOf(false)
+    var query by mutableStateOf("")
+}
+
 @Composable
 internal fun SessionBrowser(
     feed: SessionFeed?,
     preferences: Preferences,
+    filters: BrowserFilter = remember { BrowserFilter() },
     onDevices: () -> Unit,
 ) {
     val sessions = feed?.sessions.orEmpty()
     val mode = preferences.mode
     val steps = preferences.steps
+    val order = preferences.groupOrder
     var showProjects by rememberSaveable { mutableStateOf(false) }
-    var search by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    val search = filters.search
+    val query = filters.query
     var attentionOnly by rememberSaveable { mutableStateOf(false) }
     val matches = remember(sessions, query) { matchingSessions(sessions, query) }
     val flagged = remember(matches) { matches.filter { it.needsAttention } }
     val rows = if (attentionOnly) flagged else matches
-    val groups = remember(rows) { sessionGroups(rows) }
+    // An old pointer callback must not open a removed row or a replacement grant.
+    val latestFeed by rememberUpdatedState(feed)
+    val latestRows by rememberUpdatedState(rows)
+    val onOpen: (SessionRow) -> Unit = { row ->
+        val current = latestRows.singleOrNull { it.stableKey == row.stableKey }
+        if (current != null && current == row) latestFeed?.onOpen?.invoke(current)
+    }
+    val groups = remember(rows, order) { sessionGroups(rows, order = order) }
     val all = remember(groups) { groups.flatMap { it.descendants() }.associateBy { it.path } }
-    var expanded by remember(query, attentionOnly, rows.isEmpty()) {
+    var expanded by remember(order, query, attentionOnly, rows.isEmpty()) {
         val first = rows.firstOrNull()
         mutableStateOf(if (query.isNotBlank() || attentionOnly) all.keys.toSet()
             else all.values.filter { it.rows.firstOrNull() == first }.map { it.path }.toSet())
     }
-    var path by remember(query, attentionOnly) { mutableStateOf(emptyList<String>()) }
+    var path by remember(order, query, attentionOnly) { mutableStateOf(emptyList<String>()) }
     // Preserve explicit collapses but open newly matching paths during a live filter.
-    var previousPaths by remember(query, attentionOnly) { mutableStateOf(all.keys.toSet()) }
-    LaunchedEffect(all.keys, query, attentionOnly) {
+    var previousPaths by remember(order, query, attentionOnly) { mutableStateOf(all.keys.toSet()) }
+    LaunchedEffect(order, all.keys, query, attentionOnly) {
         val added = all.keys - previousPaths
         expanded = expanded.intersect(all.keys) +
             if (query.isNotBlank() || attentionOnly) added else emptySet()
@@ -81,18 +97,25 @@ internal fun SessionBrowser(
     }
     val current = all[path]
     val browsing = mode == BrowseMode.Projects || (mode == BrowseMode.Both && showProjects)
+    // Global attention is independent of the last selection. Inside a drill-down,
+    // show the actual path instead of a shortcut to another machine.
+    val scopeLabels = if (browsing && steps && current != null) {
+        path.indices.map { all.getValue(path.take(it + 1)).label }
+    } else emptyList()
+    val shortcut = flagged.firstOrNull()?.takeIf { scopeLabels.isEmpty() }
+    val latestShortcut by rememberUpdatedState(shortcut)
     val scroll = rememberLazyListState()
-    LaunchedEffect(mode, query, steps, path, attentionOnly) { scroll.scrollToItem(0) }
+    LaunchedEffect(mode, order, query, steps, path, attentionOnly) { scroll.scrollToItem(0) }
     fun closeSearch() {
-        query = ""
-        search = false
+        filters.query = ""
+        filters.search = false
     }
     BackHandler(search || attentionOnly || (browsing && steps && current != null)) {
         if (browsing && steps && current != null) path = path.dropLast(1)
         else if (search) closeSearch() else attentionOnly = false
     }
     LazyColumn(
-        modifier = Modifier.fillMaxSize().imePadding(),
+        modifier = Modifier.fillMaxSize().imePadding().testTag("session-browser-list"),
         state = scroll,
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp),
@@ -121,21 +144,34 @@ internal fun SessionBrowser(
                 }
                 Spacer(Modifier.weight(1f))
                 if (sessions.isNotEmpty() || search) {
-                    IconButton(onClick = { if (search) closeSearch() else search = true }) {
+                    IconButton(onClick = { if (search) closeSearch() else filters.search = true }) {
                         Icon(if (search) Icons.Default.Close else Icons.Default.Search,
                             stringResource(if (search) R.string.browser_close else R.string.browser_search))
                     }
                 }
             }
             if (feed != null && (attentionOnly || sessions.any { it.needsAttention })) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = attentionOnly, onClick = { attentionOnly = !attentionOnly },
-                        label = { Text(stringResource(R.string.browser_attention_count, flagged.size)) })
-                    flagged.firstOrNull()?.let { target ->
-                        key(target.stableKey) {
-                            TextButton(onClick = { feed.onOpen(target) }, modifier = Modifier.weight(1f)) {
+                FilterChip(selected = attentionOnly, onClick = { attentionOnly = !attentionOnly },
+                    label = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.browser_all) + " · ")
+                            Text(stringResource(R.string.browser_attention_count, flagged.size))
+                        }
+                    })
+                shortcut?.let { target ->
+                    key(target.stableKey, target.chatEpoch, target.chat, target.hasSharedReply) {
+                        TextButton(
+                            onClick = { if (latestShortcut == target) onOpen(target) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.textButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
                                 Text(stringResource(R.string.browser_jump, target.title),
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                SessionSource(target)
                             }
                         }
                     }
@@ -143,11 +179,15 @@ internal fun SessionBrowser(
             }
             if (search) {
                 val focus = remember { FocusRequester() }
-                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
+                OutlinedTextField(query, { filters.query = it }, Modifier.fillMaxWidth().focusRequester(focus),
                     singleLine = true, shape = RoundedCornerShape(16.dp),
                     placeholder = { Text(stringResource(R.string.browser_search)) })
                 LaunchedEffect(Unit) { focus.requestFocus() }
             }
+        }
+        // Keep the same entry above the results even before pairing or expanding Both.
+        if (mode != BrowseMode.Recent) {
+            item(key = "groupOrder") { GroupOrderPicker(preferences) }
         }
         if (feed == null || rows.isEmpty()) {
             item {
@@ -171,7 +211,6 @@ internal fun SessionBrowser(
                 }
             }
         } else {
-            val onOpen = feed.onOpen
             if (mode != BrowseMode.Projects) {
                 items(if (mode == BrowseMode.Both) rows.take(3) else rows, key = { "recent:" + it.stableKey }) { row ->
                     SessionEntry(row, true, onOpen)
@@ -185,6 +224,12 @@ internal fun SessionBrowser(
                 }
             }
             if (browsing) {
+                if (scopeLabels.isNotEmpty()) {
+                    item(key = "scope") {
+                        Text(scopeLabels.joinToString(" → "), Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (!steps) {
@@ -195,8 +240,7 @@ internal fun SessionBrowser(
                             }
                         } else if (current != null) {
                             TextButton(onClick = { path = path.dropLast(1) }, modifier = Modifier.weight(1f)) {
-                                Text(stringResource(R.string.browser_up) + " · " + current.label,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(R.string.browser_up) + " · " + current.label)
                             }
                         }
                         Spacer(Modifier.weight(0.2f))
@@ -209,10 +253,10 @@ internal fun SessionBrowser(
                     }
                 }
                 if (steps && current != null && current.children.isEmpty()) {
-                    items(current.rows, key = { "step:" + it.stableKey }) { SessionEntry(it, false, onOpen) }
+                    items(current.rows, key = { "step:" + order.name + ":" + it.stableKey }) { SessionEntry(it, false, onOpen) }
                 } else {
                     items(if (steps && current != null) current.children else groups,
-                        key = { ArrayList(it.path) }) { group ->
+                        key = { ArrayList(listOf(order.name) + it.path) }) { group ->
                         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface,
                             RoundedCornerShape(22.dp)).padding(12.dp)) {
                             TreeBranch(group, steps, expanded, { key ->
@@ -300,10 +344,11 @@ private fun GroupHeader(label: String, count: Int, open: Boolean?, shared: Boole
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
         .clickable(onClick = onClick).semantics { if (open != null) stateDescription = state }
         .padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), fontWeight = FontWeight.SemiBold,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (shared) Text(stringResource(R.string.reply_available), color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        Column(Modifier.weight(1f)) {
+            Text(label, fontWeight = FontWeight.SemiBold)
+            if (shared) Text(stringResource(R.string.reply_available), color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        }
         Text(count.toString(), Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelMedium)
         Spacer(Modifier.width(8.dp))
@@ -313,15 +358,27 @@ private fun GroupHeader(label: String, count: Int, open: Boolean?, shared: Boole
 }
 
 @Composable
+private fun SessionSource(row: SessionRow) {
+    Text(listOf(row.device, row.agent, row.project).joinToString(" · "),
+        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
 private fun SessionEntry(row: SessionRow, recent: Boolean, onOpen: (SessionRow) -> Unit) {
+    key(row.stableKey, row.chatEpoch, row.chat, row.hasSharedReply) {
+        SessionEntryContent(row, recent, onOpen)
+    }
+}
+
+@Composable
+private fun SessionEntryContent(row: SessionRow, recent: Boolean, onOpen: (SessionRow) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(15.dp))
+        .testTag(if (recent) "recent-session-row" else "grouped-session-row")
         .background(if (recent) colors.surface else colors.primary.copy(alpha = .10f))
         .clickable { onOpen(row) }.heightIn(min = 48.dp).padding(14.dp)) {
         Text(row.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (recent) Text(listOf(row.device, row.agent, row.project).joinToString(" · "),
-            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        SessionSource(row)
 
         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
             if (row.chat != null) {

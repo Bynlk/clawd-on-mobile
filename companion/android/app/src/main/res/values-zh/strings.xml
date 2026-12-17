@@ -8,6 +8,15 @@
     <string name="branch_appearance">外观与语言</string>
     <string name="branch_theme">主题</string>
     <string name="branch_lang">语言</string>
+    <string name="group_order_title">分组顺序</string>
+    <string name="group_order_scope">用于「项目」和「组合」中的项目列表</string>
+    <string name="group_order_hint">未配对也能先设置。有会话后，点「项目」或在「组合」中展开「项目」即可查看。「最近」列表不变。\n\n树形和逐级浏览共用此顺序，最后一级始终是会话。</string>
+    <string name="group_order_device_agent_project">电脑 → Agent → 项目</string>
+    <string name="group_order_device_project_agent">电脑 → 项目 → Agent</string>
+    <string name="group_order_agent_device_project">Agent → 电脑 → 项目</string>
+    <string name="group_order_agent_project_device">Agent → 项目 → 电脑</string>
+    <string name="group_order_project_device_agent">项目 → 电脑 → Agent</string>
+    <string name="group_order_project_agent_device">项目 → Agent → 电脑</string>
     <string-array name="branch_modes">
         <item>跟随系统</item>
         <item>浅色</item>

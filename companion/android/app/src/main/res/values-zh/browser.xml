@@ -21,7 +21,7 @@
     <string name="browser_no_permission">已连接，请在电脑上授权只读会话摘要。</string>
     <string name="browser_offline">没有在线电脑，请检查设备连接和授权。</string>
     <string name="browser_attention_count">需关注 · %1$d</string>
-    <string name="browser_jump">定位 · %1$s</string>
+    <string name="browser_jump">全局需关注 · 打开 %1$s</string>
     <string name="browser_no_attention">暂无需关注的会话。</string>
     <string name="browser_clear">清除筛选</string>
     <string name="browser_event_attention">最近有提示</string>
