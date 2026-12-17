@@ -17,7 +17,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -264,8 +263,11 @@ private fun MessageBubble(message: LanMessage, agent: String) {
             Column(Modifier.widthIn(max = 560.dp).padding(14.dp)) {
                 if (message.truncated) Text(stringResource(R.string.live_chat_truncated),
                     style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                Text(message.text, style = MaterialTheme.typography.bodyMedium, lineHeight = 23.sp,
-                    fontFamily = if (message.text.contains("```")) FontFamily.Monospace else FontFamily.Default)
+                if (mine) {
+                    Text(message.text, style = MaterialTheme.typography.bodyMedium, lineHeight = 23.sp)
+                } else {
+                    ChatMarkdownBody(remember(message.text) { parseChatMarkdown(message.text) })
+                }
             }
         }
     }

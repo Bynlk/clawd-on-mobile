@@ -5,12 +5,16 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.30</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 30 次更新 · 对话阅读位置　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.31</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 31 次更新 · Markdown 与代码阅读　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l31">2026-12-18 · 31 · Markdown 与代码阅读</h3>
+<ul>
+<li>助手回复支持常用 Markdown 和可横滑代码块，溢出时提示滑动，极端长行软换行。用户消息与链接、图片语法保留原文，不请求外部资源。Android 单元 111 项通过，含界面 176 项通过、2 项截图测试跳过。未发布。</li>
+</ul>
 <h3 id="l30">2026-12-18 · 30 · 对话阅读位置</h3>
 <ul>
 <li>对话上翻时保留阅读位置，收到新内容会提示，回到底部或点击按钮可看最新消息。长回复和按钮分区显示，历史请求失败清空内容。Android 单元 103 项通过，含界面 163 项通过、2 项截图测试跳过。独立代码复核与合成组件盲审通过。未发布。</li>
@@ -225,7 +229,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.30 · 2026-12-18 · 对话阅读位置 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.31 · 2026-12-18 · Markdown 与代码阅读 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -501,6 +505,9 @@
 <p>0.30 · A09 对话阅读位置。沿用已授权的文本历史及约 1.5 秒轮询，不增加传输、发送或授权能力。手机弹窗和平板右栏共用双侧气泡。首次到达及停在底部时跟随最新，离底或拖动时冻结当前列表，仅在内存暂存最近一页变化。上翻分页按消息 ID 去重、保持可见消息及偏移，不跳底。离底提供回到最新按钮，独立于消息列表，长回复不被按钮遮挡。有更新时显示新内容提示，支持无障碍读出。手动回到底部或点击按钮应用最新页，跨页缺口用最新页游标重新分页，不拼接不连续内容。</p>
 <p>后端负责 ChatReading.kt 与单测，前端负责 ChatDialog.kt 的列表、分页、跟随与生命周期，设计负责回最新控件及中英文资源，交互负责模拟界面测试。重复轮询不报新，核验同 ID 正文变化、分页期间新增、整页突发、拖动与返回。保持现有防截屏、授权代次、草稿及回执规则，离底时成功返回的空页也等回底再应用。旧分页游标失效后丢弃迟到的成功结果，同一轮阅读内请求失败仍清空正文及暂存，切换来源、暂停或撤权不继承。只用隔离合成数据验证，不录制受保护正文。Markdown 和代码展示留待后续。</p>
 <p>0.30 自动化验收 100%。Android 单元 103 项通过，含界面 163 项通过、2 项截图测试跳过。5 项对话模拟测试覆盖手机上翻锚点、更新提示与跳转、旧分页在途时切换最新后分别收到成功、拒绝及通信失败，以及平板长回复与按钮不重叠、授权失效清空。独立代码复核确认已修复离底空页、旧游标失败清理和长回复遮挡。修订后两名新盲审员确认长文位置保持、独立按钮未遮挡正文，回到最新展示的是用户消息。Robolectric 独立组件截图仅使用合成消息，未采集受保护窗口，未验证真实 Agent、实体设备或全部键盘和字体组合。</p>
+<p>0.31 · A09 Markdown 与代码阅读。只解析已获授权的助手文本，用户原文保持不变。原生显示一级至六级 ATX 标题、简单列表、引用、粗体、行内代码和独立围栏代码块。代码保留缩进、空行及语言提示，长行在块内横向滚动，超出可见宽度时显示滑动提示。排版宽度到达 8190 物理像素时软换行，保留原文。未闭合围栏按代码展示，截断继续沿用原提示。未支持的语法保留可读文本，链接与图片保留原文，不跳转、不加载。</p>
+<p>后端负责 ChatMarkdown.kt 与单测，前端接入 ChatDialog.kt，设计负责独立 Compose 渲染组件，交互覆盖合成文本与界面。按单条历史 4096 字符上限验证混合段落、空代码、恶意标记、长行和截断，不引入浏览器、执行器、剪贴板或新依赖。保留授权隔离、双侧气泡、原位阅读与防截屏。避免极端输入产生大量布局，超过 64 个内容块或 256 个文本片段时退回原文。</p>
+<p>0.31 自动化验收 100%。Android 单元 111 项通过，含界面 176 项通过、2 项截图测试跳过。覆盖转义和残缺标记、长短代码的提示差异、手机和平板横滑时正文纵向位置不变，双倍字号下 4092 字源代码行与 4000 个换行分别检查尾字排版和滚到底部。独立代码复核与修订盲审通过。手机与平板横滑至最大偏移后，行尾 END 的三个字形均落在可视范围，补图经独立辨认。合成界面图仅展示阅读行为，链接及图片原文可能折行，不能点击或预览。未验证真实 Agent、实体设备和全部字体。</p>
 <h3>P2 · 实时会话工作台</h3>
 <p>按第 07 章继续。复用已授权的会话摘要渠道，限定为工作状态、需关注提示和更新时间，拒绝正文与命令。新增状态必须按设备显式授权，不自动扩展旧授权。上游状态只能证明最近事件，不能当作仍有效的审批。Android 近期列表与树形优先展示中断、提示，支持筛选和一键定位；保留同名电脑隔离及无数据回退。</p>
 <p>修改 host 的摘要适配与授权面板、插件白名单、Android 会话模型与浏览页、测试。验收旧版字段缺失、未知状态、取消授权、更新重排、搜索、无结果与设备断线，检查真实插件到 JVM 的状态变化。风险为状态过时、越权及动态列表误触。禁止启动真实终端。</p>
@@ -905,4 +912,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.30</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.31</footer></main></div></body></html>
