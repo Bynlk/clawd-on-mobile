@@ -1,0 +1,17 @@
+<resources>
+    <string name="notification_access_title">System notifications</string>
+    <string name="notification_access_permission">Android notification permission is needed.</string>
+    <string name="notification_access_app_blocked">Notifications for Clawd Mobile are blocked in Android settings.</string>
+    <string name="notification_access_channel_missing">Android allows app notifications. No desktop pet notification channel has been created yet. If you use the floating pet, turn it on and check again.</string>
+    <string name="notification_access_channel_blocked">Android allows app notifications. The desktop pet notification channel is turned off. In app notification settings, look for the Floating pet category.</string>
+    <string name="notification_access_allowed">Android allows app notifications. The desktop pet notification channel is enabled.</string>
+    <string name="notification_access_channel_only_allowed">The desktop pet notification channel is enabled. Android still requires app notification permission.</string>
+    <string name="notification_access_channel_only_missing">No desktop pet notification channel has been created yet. If you use the floating pet, turn it on and check again.</string>
+    <string name="notification_access_channel_only_blocked">The desktop pet notification channel is turned off. In app notification settings, look for the Floating pet category.</string>
+    <string name="notification_access_channel_only_unknown">Couldn’t check the desktop pet notification channel.</string>
+    <string name="notification_access_allowed_legacy">Android allows notifications for Clawd Mobile.</string>
+    <string name="notification_access_unknown">Couldn’t check notification access.</string>
+    <string name="notification_access_request">Request notification permission</string>
+    <string name="notification_access_settings">Open notification settings</string>
+    <string name="notification_access_manual">If settings don’t open, go to Settings → Apps → Clawd Mobile → Notifications.</string>
+</resources>

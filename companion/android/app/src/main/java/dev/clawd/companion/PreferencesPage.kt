@@ -1,5 +1,10 @@
 package dev.clawd.companion
 
+import android.Manifest
+import android.content.Context
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -9,12 +14,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable
 internal fun PreferencesPage(prefs: Preferences) {
@@ -23,6 +33,7 @@ internal fun PreferencesPage(prefs: Preferences) {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         PetStudio()
+        NotificationPreferences()
         Text(stringResource(R.string.branch_appearance), style = MaterialTheme.typography.titleMedium)
         Surface(shape = RoundedCornerShape(22.dp)) {
             Column {
@@ -33,6 +44,70 @@ internal fun PreferencesPage(prefs: Preferences) {
         }
         GroupOrderPicker(prefs)
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+internal fun NotificationPreferences(
+    readAccess: (Context) -> NotificationAccess = ::notificationAccess,
+    openSettings: (Context, Boolean) -> Boolean = ::openNotificationSettings,
+    readChannel: (Context) -> NotificationAccess? = ::petChannelAccess,
+) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val readCurrentAccess by rememberUpdatedState(readAccess)
+    val readCurrentChannel by rememberUpdatedState(readChannel)
+    fun readStates() = readCurrentAccess(context) to readCurrentChannel(context)
+    var states by remember(context) { mutableStateOf(readStates()) }
+    var actionFailed by rememberSaveable { mutableStateOf(false) }
+    var requesting by rememberSaveable { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        requesting = false
+        states = readStates()
+    }
+
+    DisposableEffect(lifecycle, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) states = readStates()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
+    fun requestPermission() {
+        if (Build.VERSION.SDK_INT < 33 || requesting) return
+        states = readStates()
+        if (states.first != NotificationAccess.PermissionNeeded) return
+        requesting = true
+        actionFailed = false
+        try {
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } catch (_: RuntimeException) {
+            requesting = false
+            actionFailed = true
+            states = readStates()
+        }
+    }
+
+    NotificationAccessCard(
+        access = states.first,
+        onRequest = ::requestPermission,
+        onSettings = {
+            states = readStates()
+            actionFailed = !openSettings(context, states.first == NotificationAccess.ChannelBlocked)
+        },
+        channel = states.second,
+    )
+    if (actionFailed) {
+        AlertDialog(
+            onDismissRequest = { actionFailed = false },
+            modifier = Modifier.testTag("notification-access-action-failed"),
+            title = { Text(stringResource(R.string.notification_access_title)) },
+            text = { Text(stringResource(R.string.notification_access_manual)) },
+            confirmButton = {
+                TextButton(onClick = { actionFailed = false }) { Text(stringResource(android.R.string.ok)) }
+            },
+        )
     }
 }
 

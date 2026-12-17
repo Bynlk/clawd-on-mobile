@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-private const val CHANNEL = "floating_pet"
+internal const val PET_NOTIFICATION_CHANNEL = "floating_pet"
 private const val NOTIFICATION_ID = 921
 private const val STOP = "dev.clawd.companion.STOP_PET"
 private val visible = MutableStateFlow(false)
@@ -210,9 +210,9 @@ class PetOverlayService : Service() {
     private fun notification(): Notification {
         val builder = if (Build.VERSION.SDK_INT >= 26) {
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(
-                NotificationChannel(CHANNEL, getString(R.string.overlay_channel), NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(PET_NOTIFICATION_CHANNEL, getString(R.string.overlay_channel), NotificationManager.IMPORTANCE_LOW)
             )
-            Notification.Builder(this, CHANNEL)
+            Notification.Builder(this, PET_NOTIFICATION_CHANNEL)
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)

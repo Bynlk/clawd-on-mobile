@@ -1,0 +1,17 @@
+<resources>
+    <string name="notification_access_title">系统通知</string>
+    <string name="notification_access_permission">需要授予 Android 通知权限。</string>
+    <string name="notification_access_app_blocked">Android 系统设置已关闭 Clawd Mobile 的通知。</string>
+    <string name="notification_access_channel_missing">Android 允许应用发送通知，桌宠通知通道尚未创建。如需使用系统桌宠，请开启后再检查。</string>
+    <string name="notification_access_channel_blocked">Android 允许应用发送通知，桌宠通知通道已关闭。可在应用通知设置中查找「悬浮桌宠」类别。</string>
+    <string name="notification_access_allowed">Android 允许应用发送通知，桌宠通知通道已开启。</string>
+    <string name="notification_access_channel_only_allowed">桌宠通知通道已开启，发送通知仍需 Android 允许此应用发通知。</string>
+    <string name="notification_access_channel_only_missing">桌宠通知通道尚未创建。如需使用系统桌宠，请开启后再检查。</string>
+    <string name="notification_access_channel_only_blocked">桌宠通知通道已关闭。可在应用通知设置中查找「悬浮桌宠」类别。</string>
+    <string name="notification_access_channel_only_unknown">无法检查桌宠通知通道。</string>
+    <string name="notification_access_allowed_legacy">Android 允许 Clawd Mobile 发送通知。</string>
+    <string name="notification_access_unknown">无法检查通知权限。</string>
+    <string name="notification_access_request">申请通知权限</string>
+    <string name="notification_access_settings">打开通知设置</string>
+    <string name="notification_access_manual">如无法打开，请前往系统设置 → 应用 → Clawd Mobile → 通知。</string>
+</resources>
