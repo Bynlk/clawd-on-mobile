@@ -14,6 +14,13 @@
     ko: ["로컬 네트워크","휴대폰과 같은 네트워크의 주소를 선택하세요.","시작","중지","휴대폰 연결","새 코드","스캔 후 이름과 SHA-256을 확인하세요. 2분간 1회용이며 공유하지 마세요.","사설 IPv4에 연결하세요.","주소, 포트 39847 및 기기를 확인하세요.","온라인","오프라인","세션 요약 공유","공유 중지","연결 해제","에이전트, 프로젝트 이름, 세션 번호 및 갱신 시간만 공유합니다. 전송과 승인은 불가능합니다.","해제 확인"],
     es: ["Red local","Elige la dirección de la red del móvil.","Iniciar","Detener","Vincular móvil","Nuevo código","Escanea y verifica el nombre y la huella SHA-256. Un solo uso durante 2 minutos. No compartir.","Conéctate a una red IPv4 privada.","Comprueba la dirección, el puerto 39847 y el dispositivo.","En línea","Sin conexión","Compartir resumen","Dejar de compartir","Desvincular","Solo agente, proyecto, identificador y hora. Sin envíos ni aprobaciones.","Confirmar retirada"],
   };
+  const activityLabels = {
+    zh: ["工作状态", "分享状态", "停止状态共享", "包括运行、完成、中断及最近提示，不含请求内容。"],
+    en: ["Activity", "Share activity", "Stop sharing activity", "Running, done, interrupted and recent alerts. No request contents."],
+    ja: ["作業状況", "状況を共有", "共有停止", "進行、完了、中断、最近の通知のみ。"],
+    ko: ["작업 상태", "상태 공유", "상태 공유 중지", "진행, 완료, 중단 및 최근 알림만 공유합니다."],
+    es: ["Actividad", "Compartir actividad", "Dejar de compartir actividad", "Solo progreso, finalización, interrupciones y avisos recientes."],
+  };
   let confirmId;
   globalThis.renderCompanionLan = (panel, core, state, act) => {
     const [network, help, start, stop, invite, renew, instructions, absent, error, online,
@@ -60,6 +67,11 @@
       const id = device.id;
       if (lan.running) button(item, device.allowed ? unshare : share, "grant-" + id,
         () => act({ op: "grant", id, allowed: !device.allowed }));
+      if (lan.running && device.allowed) {
+        const [title, enable, disable, description] = activityLabels[core.state.snapshot?.lang] || activityLabels.en;
+        button(row(title + " · " + device.code, description), device.activity ? disable : enable,
+          "activity-" + id, () => act({ op: "activity", id, allowed: !device.activity }));
+      }
       const armed = confirmId === id;
       button(item, armed ? confirm : forget, "revoke-" + id, () => {
         confirmId = armed ? null : id;

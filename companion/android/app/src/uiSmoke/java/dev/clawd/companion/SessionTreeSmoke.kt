@@ -47,4 +47,39 @@ class SessionTreeSmoke {
         compose.onNodeWithText("second").performClick()
         assertEquals(rows.last(), opened)
     }
+
+    @Test fun attentionFilterAndShortcutFollowLatestDevice() {
+        val prefs = Preferences(compose.activity)
+        prefs.chooseMode(BrowseMode.Recent)
+        val first = SessionRow("1", "a", "Desk", "Agent", "project", "first", 2, "running")
+        val second = first.copy(deviceId = "b", title = "second", activity = "attention", updatedAtMillis = 1)
+        val rows = androidx.compose.runtime.mutableStateOf(listOf(first, second))
+        var opened: SessionRow? = null
+        val pets = PetLibrary(compose.activity.application, compose.activity.lifecycleScope)
+        compose.setContent {
+            CompositionLocalProvider(LocalPetLibrary provides pets) {
+                MaterialTheme { SessionBrowser(SessionFeed(rows.value) { opened = it }, prefs) {} }
+            }
+        }
+        compose.onNodeWithText("定位 · second").performClick()
+        assertEquals(second, opened)
+        compose.onNodeWithText("需关注 · 1").performClick()
+        compose.onNodeWithText("最近有提示").assertExists()
+        compose.onNodeWithText("first").assertDoesNotExist()
+        compose.onNodeWithText("项目").performClick()
+        val stopped = first.copy(activity = "interrupted")
+        compose.runOnIdle { rows.value = listOf(stopped, second.copy(activity = "done")) }
+        compose.onNodeWithText("first").assertExists()
+        compose.onNodeWithText("最近").performClick()
+        compose.onNodeWithText("定位 · first").performClick()
+        assertEquals(stopped, opened)
+        compose.onNodeWithText("已中断").assertExists()
+        compose.runOnIdle { rows.value = listOf(first) }
+        compose.onNodeWithText("暂无需关注的会话。").assertExists()
+        compose.onNodeWithText("清除筛选").performClick()
+        compose.onNodeWithText("工作中").assertExists()
+        compose.runOnIdle { rows.value = emptyList() }
+        compose.onNodeWithText("工作中").assertDoesNotExist()
+        prefs.chooseMode(BrowseMode.Projects)
+    }
 }

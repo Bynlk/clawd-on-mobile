@@ -9,6 +9,7 @@ const net = require("node:net");
 const { forge, qr } = require("./lan-deps");
 
 const LIMIT = 65536;
+const ACTIVITIES = new Set(["attention", "interrupted", "running", "done", "idle"]);
 const random = size => crypto.randomBytes(size).toString("hex");
 const digest = data => crypto.createHash("sha256").update(data).digest("hex");
 const secret = s => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
@@ -43,7 +44,7 @@ function identity() {
 }
 
 // Only the host may supply summaries. Never serialize the original row or its extra fields.
-function summaries(rows) {
+function summaries(rows, withActivity = false) {
   if (!Array.isArray(rows)) return [];
   const result = [];
   const seen = new Set();
@@ -55,6 +56,8 @@ function summaries(rows) {
       || !label(agent) || !label(project) || !label(title, 120)
       || !Number.isSafeInteger(updatedAtMillis) || updatedAtMillis < 0) continue;
     const item = { id, agent, project, title, updatedAtMillis };
+    const activity = withActivity && row.activity;
+    if (ACTIVITIES.has(activity)) item.activity = activity;
     remaining -= Buffer.byteLength(JSON.stringify(item)) + 1;
     if (remaining < 0 || result.length >= 64) break;
     seen.add(id);
@@ -71,6 +74,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   let state, server, invitation, timer;
   let pin = "";
   let sessions = [];
+  let sessionsWithActivity = [];
   let lifecycle = Promise.resolve();
 
   function save(next) {
@@ -98,6 +102,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       for (const key of ["id", "hash"]) {
         if (new Set(data.devices.map(d => d[key])).size !== data.devices.length) throw Error("Duplicate device");
       }
+      for (const d of data.devices) d.activity = d.allowed && d.activity === true;
       tls.createSecureContext({ key: data.key, cert: data.cert });
       state = data;
     } else save(identity());
@@ -108,8 +113,8 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     const address = server?.address();
     return {
       running: !!address, host: address?.address || "", port: address?.port || 0, pin, name,
-      devices: (state?.devices || []).map(({ id, name, allowed, pairedAt, hash, lastSeen }) => ({
-        id, name, allowed, pairedAt, code: hash.slice(0, 12),
+      devices: (state?.devices || []).map(({ id, name, allowed, activity, pairedAt, hash, lastSeen }) => ({
+        id, name, allowed, activity, pairedAt, code: hash.slice(0, 12),
         online: presence.has(id), lastSeen: presence.has(id) ? lastSeen : 0
       })),
       invite: invitation && now() < invitation.expires ? { ...invitation.display } : null
@@ -160,12 +165,14 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     return publish();
   }
 
-  function update(id, allowed) {
-    if (!state?.devices.some(d => d.id === id)) throw Error("Unknown device");
-    const devices = allowed === undefined ? state.devices.filter(d => d.id !== id)
-      : state.devices.map(d => d.id === id ? { ...d, allowed } : d);
+  function update(id, change) {
+    const device = state?.devices.find(d => d.id === id);
+    if (!device) throw Error("Unknown device");
+    if (change?.activity && !device.allowed) throw Error("Summary permission required");
+    const devices = change ? state.devices.map(d => d.id === id ? { ...d, ...change } : d)
+      : state.devices.filter(d => d.id !== id);
     save({ ...state, devices });
-    if (allowed === undefined) offline(id);
+    if (!change) offline(id);
     return publish();
   }
 
@@ -182,7 +189,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       if (!invitation || now() >= invitation.expires) return failure("expired");
       if (invitation.hash !== digest(req.token) || device) return failure("invalid");
       if (state.devices.length >= 32) return failure("busy");
-      const entry = { id: random(16), hash, name: req.name, allowed: false, pairedAt: now(), lastSeen: now() };
+      const entry = { id: random(16), hash, name: req.name, allowed: false, activity: false, pairedAt: now(), lastSeen: now() };
       save({ ...state, devices: [...state.devices, entry] });
       seen(entry);
       clearInvite();
@@ -194,7 +201,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       else {
         seen(device);
         response.allowed = device.allowed;
-        if (device.allowed) response.sessions = sessions;
+        if (device.allowed) response.sessions = device.activity ? sessionsWithActivity : sessions;
         publish();
       }
     }
@@ -230,6 +237,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     clearInvite();
     for (const id of presence.keys()) offline(id);
     sessions = [];
+    sessionsWithActivity = [];
     if (server) {
       const closed = new Promise(resolve => server.close(resolve));
       server = null;
@@ -277,9 +285,17 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     revoke: id => update(id),
     grant(id, allowed) {
       if (typeof allowed !== "boolean") throw TypeError("Expected boolean");
-      return update(id, allowed);
+      return update(id, allowed ? { allowed } : { allowed, activity: false });
     },
-    setSessions(rows) { sessions = summaries(rows); }
+    activity(id, allowed) {
+      if (typeof allowed !== "boolean") throw TypeError("Expected boolean");
+      return update(id, { activity: allowed });
+    },
+    setSessions(rows) {
+      // Budget each permission scope separately so status changes cannot truncate basic summaries.
+      sessions = summaries(rows);
+      sessionsWithActivity = summaries(rows, true);
+    }
   };
 }
 

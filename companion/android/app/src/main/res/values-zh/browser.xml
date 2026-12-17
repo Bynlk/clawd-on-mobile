@@ -6,7 +6,6 @@
     <string name="browser_empty">暂无会话</string>
     <string name="browser_count">%1$d 个会话</string>
     <string name="browser_devices">查看设备</string>
-    <string name="browser_help">请保持电脑在线，并在电脑上授权只读共享。活跃会话会显示在这里。</string>
     <string name="browser_search">搜索设备、Agent、项目或会话</string>
     <string name="browser_close">关闭搜索</string>
     <string name="browser_none">没有匹配的会话</string>
@@ -17,4 +16,18 @@
     <string name="browser_up">上一级</string>
     <string name="browser_opened">已展开</string>
     <string name="browser_closed">已收起</string>
+    <string name="browser_unpaired">尚未配对电脑。请先添加一台电脑。</string>
+    <string name="browser_no_active">电脑已连接，当前没有可显示的活跃会话。</string>
+    <string name="browser_no_permission">已连接，请在电脑上授权只读会话摘要。</string>
+    <string name="browser_offline">没有在线电脑，请检查设备连接和授权。</string>
+    <string name="browser_attention_count">需关注 · %1$d</string>
+    <string name="browser_jump">定位 · %1$s</string>
+    <string name="browser_no_attention">暂无需关注的会话。</string>
+    <string name="browser_clear">清除筛选</string>
+    <string name="browser_event_attention">最近有提示</string>
+    <string name="browser_event_interrupted">已中断</string>
+    <string name="browser_event_running">工作中</string>
+    <string name="browser_event_done">已完成</string>
+    <string name="browser_event_idle">空闲</string>
+    <string name="browser_event_note">仅显示电脑最近上报的事件。是否仍需处理，请在电脑上确认。</string>
 </resources>

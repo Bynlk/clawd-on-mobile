@@ -191,3 +191,68 @@ test("storage codec wraps every save and decode failure preserves the identity",
   assert.equal(restored.pin, peer.pin);
   assert.ok(restored.devices[0].allowed);
 });
+
+test("activity requires a separate per-device grant and a closed set of values", async t => {
+  const lan = fixture(t).create();
+  const peer = await lan.start(host);
+  const a = key(), b = key();
+  for (const phone of [a, b]) {
+    const { token } = JSON.parse((await lan.invite()).invite.text);
+    assert.ok((await request(peer, pair(phone, token))).ok);
+  }
+  const [first, second] = lan.snapshot().devices;
+  assert.equal(first.activity, false);
+  assert.throws(() => lan.activity(first.id, true), /Summary permission/);
+  lan.grant(first.id, true);
+  lan.grant(second.id, true);
+  const valid = ["attention", "interrupted", "running", "done", "idle"];
+  const states = [...valid, "approve", { command: "private" }, null, undefined];
+  const basic = states.map((_, i) => ({
+    id: "row" + i, agent: "Codex", project: "demo", title: "Session", updatedAtMillis: 100
+  }));
+  lan.setSessions(basic.map((row, i) => ({ ...row, activity: states[i], body: "private" })));
+  assert.deepEqual((await request(peer, sync(a))).sessions, basic);
+  assert.equal((await request(peer, { ...sync(a), activity: true })).error, "invalid");
+  assert.throws(() => lan.activity(first.id, "true"), TypeError);
+  assert.equal(lan.activity(first.id, true).devices[0].activity, true);
+  assert.deepEqual((await request(peer, sync(a))).sessions,
+    basic.map((row, i) => i < valid.length ? { ...row, activity: valid[i] } : row));
+  assert.deepEqual((await request(peer, sync(b))).sessions, basic);
+  lan.activity(first.id, false);
+  assert.deepEqual((await request(peer, sync(a))).sessions, basic);
+  lan.activity(first.id, true);
+  assert.equal(lan.grant(first.id, false).devices[0].activity, false);
+  assert.deepEqual((await request(peer, sync(a))).sessions, []);
+  lan.grant(first.id, true);
+  assert.deepEqual((await request(peer, sync(a))).sessions, basic);
+});
+
+test("legacy summary grants never imply activity, explicit consent survives restart", async t => {
+  const { create, dir } = fixture(t);
+  const lan = create();
+  const peer = await lan.start(host);
+  const phone = key();
+  const { token } = JSON.parse((await lan.invite()).invite.text);
+  assert.ok((await request(peer, pair(phone, token))).ok);
+  const { id } = lan.snapshot().devices[0];
+  lan.grant(id, true);
+  await lan.stop();
+  const file = path.join(dir, "lan.json");
+  const legacy = JSON.parse(fs.readFileSync(file, "utf8"));
+  delete legacy.devices[0].activity;
+  fs.writeFileSync(file, JSON.stringify(legacy));
+  const restored = create();
+  const oldPeer = await restored.start(host);
+  const row = { id: "a", agent: "Codex", project: "demo", title: "Session", updatedAtMillis: 100 };
+  const active = { ...row, activity: "running" };
+  restored.setSessions([active]);
+  assert.equal(oldPeer.devices[0].activity, false);
+  assert.deepEqual((await request(oldPeer, sync(phone))).sessions, [row]);
+  restored.activity(id, true);
+  await restored.stop();
+  const next = create();
+  const nextPeer = await next.start(host);
+  next.setSessions([active]);
+  assert.equal(nextPeer.devices[0].activity, true);
+  assert.deepEqual((await request(nextPeer, sync(phone))).sessions, [active]);
+});

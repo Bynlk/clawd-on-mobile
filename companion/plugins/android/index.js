@@ -21,6 +21,7 @@ serve((message, send) => {
     else if (op === "invite") await lan.invite();
     else if (op === "revoke") lan.revoke(id);
     else if (op === "grant") lan.grant(id, allowed);
+    else if (op === "activity") lan.activity(id, allowed);
     else if (op === "sessions") lan?.setSessions(rows);
     else throw Error("Unknown command");
   }).catch(() => send({ type: "android:state", value: lan?.snapshot() ?? null, failed: true }));

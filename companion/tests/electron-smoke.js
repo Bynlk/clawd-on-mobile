@@ -54,10 +54,13 @@ if (!process.versions.electron) {
     ipcMain.handle("settings:get-text-scale-context", () => ({}));
     ipcMain.handle("settings:get-startup-render-state", () => ({}));
     ipcMain.handle("doctor:run-checks", () => []);
+    let badge = "running";
     host.start({ ipcMain, getSettingsWindow: () => win,
       profile: preview ? path.resolve(__dirname, "../.work/preview-android") : undefined,
-      readSessions: () => ({ sessions: journey ? [{ id: "isolated", agentId: "codex",
-        cwd: "/test/Workspace", sessionTitle: "must not leak", updatedAt: 42 }] : [] }) });
+      readSessions: journey ? () => require(path.join(src, "state-session-snapshot")).buildSessionSnapshot(
+        new Map([["isolated", { agentId: "codex", state: badge === "running" ? "working" : "idle",
+          requiresCompletionAck: badge === "done", cwd: "/test/Workspace", sessionTitle: "must not leak",
+          updatedAt: 42 }]])) : undefined });
     win = new BrowserWindow({
       show: false, width: 980, height: 740,
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
@@ -173,6 +176,12 @@ if (!process.versions.electron) {
         assert.equal((await read()).lan.devices[0].code, identity.devices[0].code);
         await click("grant-");
         await waitFor(() => fs.existsSync(path.join(journey, "synced")));
+        await click("activity-");
+        await waitFor(() => fs.existsSync(path.join(journey, "running")));
+        badge = "done";
+        await waitFor(() => fs.existsSync(path.join(journey, "finished")));
+        await click("activity-");
+        await waitFor(() => fs.existsSync(path.join(journey, "hidden")));
         await click("revoke-");
         await click("revoke-");
         await waitFor(() => fs.existsSync(path.join(journey, "done")));

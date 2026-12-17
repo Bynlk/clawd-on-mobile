@@ -22,7 +22,8 @@ import kotlin.concurrent.schedule
 internal enum class LanStatus { Online, Connecting, Offline, Revoked, Untrusted }
 
 internal data class LanSession(
-    val id: String, val agent: String, val project: String, val title: String, val updatedAtMillis: Long
+    val id: String, val agent: String, val project: String, val title: String, val updatedAtMillis: Long,
+    val activity: String? = null
 )
 
 internal data class LanDevice(
@@ -52,6 +53,7 @@ internal class LanCredentials(
 internal class LanFailure(val reason: String) : IOException(reason)
 
 private fun ByteArray.hex() = joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+private val activityCodes = setOf("running", "interrupted", "idle", "attention", "done")
 private val hex64 = Regex("[0-9a-f]{64}")
 private val unsafe = Regex("""[\\/\p{Cc}\p{Cf}]""")
 private val sessionId = Regex("[A-Za-z0-9_-]{1,64}")
@@ -223,7 +225,11 @@ internal class LanClient(private val allowLoopback: Boolean = false) {
             val id = row.string("id", 64)
             val updated = row.number("updatedAtMillis")
             require(sessionId.matches(id) && updated in 0..9007199254740991L)
-            LanSession(id, row.string("agent", 64), row.string("project", 64), row.string("title", 120), updated)
+            val activity = row.get("activity")?.takeIf { value ->
+                value.isJsonPrimitive && value.asJsonPrimitive.isString
+            }?.asString?.takeIf { it in activityCodes }
+            LanSession(id, row.string("agent", 64), row.string("project", 64), row.string("title", 120),
+                updated, activity)
         }
         require(sessions.map { it.id }.distinct().size == sessions.size)
         return online.copy(allowed = true, sessions = sessions)

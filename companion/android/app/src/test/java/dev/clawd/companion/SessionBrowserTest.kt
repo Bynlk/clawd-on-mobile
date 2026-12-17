@@ -40,4 +40,29 @@ class SessionBrowserTest {
         val paths = groups.single().children.map { it.children.single().path }
         assertEquals(3, paths.toSet().size)
     }
+
+    @Test fun eventsMoveBetweenPriorityAndRecentWithoutCrossingDevices() {
+        val alert = other.copy(activity = "attention")
+        val stopped = first.copy(activity = "interrupted", updatedAtMillis = 2)
+        val active = second.copy(activity = "running")
+        val list = listOf(active, alert, stopped)
+        assertEquals(listOf(stopped, alert, active), matchingSessions(list, ""))
+        assertEquals(listOf(stopped, alert), matchingSessions(list, "", true))
+        assertEquals(listOf(alert), matchingSessions(list, "claude", true))
+        assertEquals(listOf("a", "b"), sessionGroups(matchingSessions(list, "")).map { it.path.single() })
+        assertTrue(matchingSessions(list, "build", true).isEmpty())
+        val next = listOf(active, alert, stopped.copy(activity = "done", updatedAtMillis = 6))
+        assertEquals(listOf("b", "a"), sessionGroups(matchingSessions(next, "")).map { it.path.single() })
+        assertEquals(listOf(alert), matchingSessions(next, "", true))
+        assertTrue(matchingSessions(listOf(first, other.copy(activity = "unknown")), "", true).isEmpty())
+    }
+
+    @Test fun emptyStateDistinguishesPairingFromPermissionAndConnectivity() {
+        val offline = LanDevice("a", "PC", "192.168.1.2", LanStatus.Offline)
+        val connected = offline.copy(status = LanStatus.Online)
+        assertEquals(R.string.browser_unpaired, emptySessionHint(emptyList()))
+        assertEquals(R.string.browser_offline, emptySessionHint(listOf(offline)))
+        assertEquals(R.string.browser_no_permission, emptySessionHint(listOf(connected)))
+        assertEquals(R.string.browser_no_active, emptySessionHint(listOf(connected.copy(allowed = true))))
+    }
 }

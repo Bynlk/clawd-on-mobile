@@ -27,16 +27,22 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       hosts: status === "running" ? interfaces() : [] };
   }
   let polling;
+  let sharingActivity = false;
   function updateSessions() {
     let rows = [];
-    try { rows = summaries(readSessions?.()); } catch { /* clear stale summaries */ }
+    try {
+      const allowActivity = runtime.snapshot().lan?.devices.some(d => d.allowed && d.activity);
+      rows = summaries(readSessions?.(), allowActivity);
+    } catch { /* clear stale summaries */ }
     try { runtime.android({ op: "sessions", rows }); } catch { /* child shutting down */ }
   }
   const runtime = factory({ profile, onChange(snapshot) {
     if (closed) return;
     const allowed = snapshot.lan?.running && snapshot.lan.devices.some(d => d.allowed);
+    const activity = !!allowed && snapshot.lan.devices.some(d => d.allowed && d.activity);
+    if (allowed && (!polling || activity !== sharingActivity)) updateSessions();
+    sharingActivity = activity;
     if (allowed && !polling) {
-      updateSessions();
       polling = setInterval(updateSessions, 3000);
     } else if (!allowed && polling) {
       clearInterval(polling);

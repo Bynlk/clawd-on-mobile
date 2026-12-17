@@ -41,3 +41,19 @@ test("desktop identity fails closed without secure storage or on tampering", () 
   bytes[20] ^= 1;
   assert.throws(() => codec.decode(bytes.toString("base64")));
 });
+
+test("latest event is a coarse attention flag, gated separately from summary access", () => {
+  const snapshot = { sessions: [
+    { id: "a", badge: "running", lastEvent: { rawEvent: "PermissionRequest", command: "private" } },
+    { id: "b", badge: "done", lastEvent: { rawEvent: "Notification" } },
+    { id: "c", badge: "interrupted" },
+    { id: "d", badge: "running" },
+    { id: "e", badge: "idle" },
+    { id: "f", badge: "private" },
+  ] };
+  assert.ok(summaries(snapshot).every(row => !("activity" in row)));
+  const rows = summaries(snapshot, true);
+  assert.deepEqual(rows.map(row => row.activity), ["attention", "done", "interrupted", "running", "idle", undefined]);
+  assert.doesNotMatch(JSON.stringify(rows), /private|PermissionRequest|Notification/);
+  assert.throws(() => control({ op: "activity", id: "a".repeat(32), allowed: "false" }));
+});

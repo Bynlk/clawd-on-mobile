@@ -21,7 +21,7 @@ internal fun visibleSessions(devices: List<LanDevice>): List<SessionRow> {
         .flatMap { device ->
             val label = if (names[device.name] == 1) device.name else device.name + " · " + device.host
             device.sessions.map {
-                SessionRow(it.id, device.id, label, it.agent, it.project, it.title, it.updatedAtMillis)
+                SessionRow(it.id, device.id, label, it.agent, it.project, it.title, it.updatedAtMillis, it.activity)
             }
         }
 }
@@ -34,6 +34,9 @@ internal fun SessionInfo(row: SessionRow, close: () -> Unit) {
                 Text(row.title, style = MaterialTheme.typography.titleLarge)
                 Text(row.device + " · " + row.agent)
                 Text(row.project)
+                ActivityLabel(row)
+                if (row.needsAttention) Text(stringResource(R.string.browser_event_note),
+                    style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.link_time, DateFormat.getDateTimeInstance().format(Date(row.updatedAtMillis))))
                 Text(stringResource(R.string.link_privacy), style = MaterialTheme.typography.bodySmall)
             }

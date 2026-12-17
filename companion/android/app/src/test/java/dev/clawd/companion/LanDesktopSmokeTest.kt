@@ -27,12 +27,19 @@ class DesktopLanJourney {
         client.pair(peer, invite, "Android JVM")
         awaitCondition(20) {
             try {
-                client.sync(peer).sessions.any { it.agent == "codex" && it.project == "Workspace" }
+                client.sync(peer).sessions.any { it.agent == "codex" && it.project == "Workspace" && it.activity == null }
             } catch (_: java.io.IOException) {
                 false // Utility process is deliberately restarted after pairing.
             }
         }
         check(File(directory, "synced").createNewFile())
+        for ((expected, marker) in listOf("running" to "running", "done" to "finished", null to "hidden")) {
+            awaitCondition(15) {
+                val row = client.sync(peer).sessions.singleOrNull()
+                row != null && row.activity == expected
+            }
+            check(File(directory, marker).createNewFile())
+        }
         awaitCondition(20) {
             try {
                 client.sync(peer)

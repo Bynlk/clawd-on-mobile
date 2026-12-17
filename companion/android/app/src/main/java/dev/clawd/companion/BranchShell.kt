@@ -61,7 +61,7 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
                     pages.SaveableStateProvider(tab.name) {
                         when (tab) {
                             Tab.Sessions -> SessionBrowser(
-                                feed = SessionFeed(sessions) { selection = it.deviceId to it.id },
+                                feed = SessionFeed(sessions, emptySessionHint(lan.devices)) { selection = it.deviceId to it.id },
                                 preferences = prefs,
                                 onDevices = { tab = Tab.Devices }
                             )
