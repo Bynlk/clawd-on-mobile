@@ -9,6 +9,40 @@ const { createRequire } = require("node:module");
 const { createHash } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
 const { SHA, FILES, transform, build } = require("../build");
+const finalize = require("../build/finalize");
+
+test("Windows retries only the final rename and preserves the last failure", t => {
+  const waits = [];
+  const transient = code => Object.assign(new Error(code), { code });
+  const codes = ["EPERM", "EBUSY", "EACCES"];
+  const rename = t.mock.method(fs, "renameSync", (from, to) => {
+    assert.deepEqual([from, to], ["pending", "enhanced"]);
+    if (codes.length) throw transient(codes.shift());
+  });
+  t.mock.method(fs, "lstatSync", () => undefined);
+  finalize("pending", "enhanced", "win32", ms => waits.push(ms));
+  assert.deepEqual(waits, [25, 50, 100]);
+  assert.equal(rename.mock.callCount(), 4);
+  waits.length = 0;
+  const denied = transient("EPERM");
+  rename.mock.mockImplementation(() => { throw denied; });
+  assert.throws(() => finalize("pending", "enhanced", "win32", ms => waits.push(ms)), e => e === denied);
+  assert.equal(waits.reduce((a, b) => a + b, 0), 1575);
+});
+
+test("no retry on unrelated errors, other platforms or competing output", t => {
+  const stat = t.mock.method(fs, "lstatSync", () => undefined);
+  let code = "EPERM";
+  const rename = t.mock.method(fs, "renameSync", () => { throw Object.assign(new Error(), { code }); });
+  assert.throws(() => finalize("pending", "enhanced", "linux", assert.fail), { code });
+  code = "ENOENT";
+  assert.throws(() => finalize("pending", "enhanced", "win32", assert.fail), { code });
+  code = "EBUSY";
+  assert.throws(() => finalize("pending", "enhanced", "win32", () => {
+    stat.mock.mockImplementation(() => ({}));
+  }), { code: "EEXIST" });
+  assert.equal(rename.mock.callCount(), 3);
+});
 const buildRequire = createRequire(require.resolve("../build"));
 const acorn = buildRequire("acorn");
 const walk = buildRequire("acorn-walk");

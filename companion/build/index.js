@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const anchors = require("./anchors");
+const finalize = require("./finalize");
 
 const SHA = "bb0f7767121baea962322d232a3181195fe49d43";
 const FILES = ["src/main.js", "src/preload-settings.js", "src/settings-renderer.js", "src/settings.html"];
@@ -60,7 +61,7 @@ function build({ host = false } = {}) {
     }
     added.push("src/companion/plugins/android/vendor/");
   }
-  fs.renameSync(temp, root);
+  finalize(temp, root);
   return { root, original, sha: SHA, changed: [...FILES].sort(), added };
 }
 
