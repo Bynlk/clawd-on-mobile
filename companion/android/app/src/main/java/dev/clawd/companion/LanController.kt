@@ -80,6 +80,29 @@ internal fun hasPairingFile(base: File): Boolean {
 
 internal enum class PairingLoad { Loading, Failed, Ready }
 
+internal fun LanDevice.acceptSummary(next: LanDevice, clock: () -> Long): LanDevice {
+    require(next.id == id && next.host == host)
+    return next.copy(summaryReadAtMillis = when {
+        next.status == LanStatus.Online && next.allowed -> clock()
+        next.status == LanStatus.Offline && next.transportLost -> summaryReadAtMillis
+        else -> null
+    })
+}
+
+// A failed address change never supplies a new read time. Only a transport outage
+// preserves the previous one, even if the next poll of the old address also fails.
+internal fun List<LanDevice>.afterReconnectFailure(peer: LanCredentials, failure: Throwable): List<LanDevice> {
+    val failed = peer.failedSync(failure)
+    if (failed.transportLost) return this
+    return map {
+        when {
+            it.id != peer.pin -> it
+            failed.status == LanStatus.Revoked -> failed
+            else -> it.copy(summaryReadAtMillis = null)
+        }
+    }
+}
+
 /** Isolated fixtures replace both removal side effects without receiving pairing secrets. */
 internal interface DeviceRemoval {
     fun saveWithout(id: String)
@@ -111,7 +134,8 @@ internal class LanController(
     receiptLedger: ReceiptLedger = ledgerFor(application),
     private val syncPeer: ((LanCredentials) -> LanDevice)? = null,
     onStatusNotices: ((List<StatusNotices.Kind>) -> Unit)? = null,
-    private val removal: DeviceRemoval? = null
+    private val removal: DeviceRemoval? = null,
+    private val summaryClock: () -> Long = System::currentTimeMillis
 ) {
     private companion object {
         private val ledgers = java.util.WeakHashMap<Application, ReceiptLedger>()
@@ -197,8 +221,9 @@ internal class LanController(
         polling?.cancel()
         expiry?.cancel()
         devices = devices.map {
-            if (it.status == LanStatus.Online) it.copy(status = LanStatus.Connecting, allowed = false, sessions = emptyList())
-            else it
+            if (it.status == LanStatus.Online) it.copy(status = LanStatus.Connecting, allowed = false,
+                sessions = emptyList(), summaryReadAtMillis = null)
+            else it.copy(summaryReadAtMillis = null)
         }
     }
 
@@ -247,13 +272,14 @@ internal class LanController(
                         withContext(Dispatchers.IO) {
                             runCatching {
                                 val result = syncPeer?.invoke(peer) ?: client.sync(peer)
-                                if (result.id != peer.pin) throw LanFailure("untrusted")
+                                if (result.id != peer.pin || result.host != peer.host) throw LanFailure("untrusted")
                                 result
                             }
                         }
                             .getOrElse { peer.failedSync(it) }
                     }) { next ->
-                        devices = devices.map { if (it.id == peer.pin) next else it }
+                        if (!foreground || busy || peers.none { it === peer }) return@poll
+                        devices = devices.map { if (it.id == peer.pin) it.acceptSummary(next, summaryClock) else it }
                         scheduleExpiry()
                         // Only accepted poll results advance the model, never timer or UI updates.
                         notices?.accepted(peer.pin, devices)
@@ -314,12 +340,8 @@ internal class LanController(
                 }
                 val reconnect = result.getOrElse {
                     error = (it as? LanFailure)?.reason ?: "offline"
-                    if (error == "revoked") {
-                        devices = devices.map { row ->
-                            if (row.id == existing.pin) existing.device(LanStatus.Revoked) else row
-                        }
-                        clearReceipts(existing.pin)
-                    }
+                    devices = devices.afterReconnectFailure(existing, it)
+                    if (error == "revoked") clearReceipts(existing.pin)
                     return@change
                 }
                 // Consume a denial before saving the address or waiting for the next poll.

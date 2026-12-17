@@ -1,0 +1,3 @@
+<resources>
+    <string name="summary_read_time">会话摘要上次成功同步 · %1$s %2$s</string>
+</resources>

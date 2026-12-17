@@ -1,0 +1,3 @@
+<resources>
+    <string name="summary_read_time">Last successful session summary sync · %1$s %2$s</string>
+</resources>

@@ -304,4 +304,5 @@ internal fun DeviceStatus(device: LanDevice, label: String = device.name) {
         LanStatus.Revoked -> stringResource(R.string.link_revoked)
         LanStatus.Untrusted -> stringResource(R.string.link_untrusted)
     }, color = MaterialTheme.colorScheme.primary)
+    SummaryReadLabel(device.summaryReadAtMillis)
 }
