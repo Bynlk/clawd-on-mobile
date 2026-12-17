@@ -3,7 +3,14 @@
 (() => {
   const manager = "companion-plugins";
   const android = "companion-android";
-  const errorCodes = new Set(["INVALID_PLUGIN", "START_FAILED", "START_TIMEOUT", "PROCESS_EXIT", "PROTOCOL_ERROR", "HEARTBEAT_TIMEOUT"]);
+  const errorCodes = new Set(["INVALID_PLUGIN", "START_FAILED", "START_TIMEOUT", "PROCESS_EXIT", "PROTOCOL_ERROR", "HEARTBEAT_TIMEOUT", "REVOCATION_IPC_FAILED"]);
+  const revocationFailure = {
+    zh: "撤权通信失败，插件已停止，所有手机暂时断开。恢复后请重新核对权限。",
+    en: "Revocation could not be delivered. The plugin stopped and all phones disconnected. Check permissions after recovery.",
+    ja: "権限解除の通信に失敗し、プラグインが停止して全端末が切断されました。復旧後に権限を確認してください。",
+    ko: "권한 취소 전송 실패로 플러그인이 중지되고 모든 휴대폰의 연결이 끊겼습니다. 복구 후 권한을 확인하세요.",
+    es: "No se pudo enviar la revocación. Se detuvo el complemento y se desconectaron todos los móviles. Revisa los permisos al recuperar la conexión.",
+  };
   const copy = {
     en: {
       plugins: "Plugins", android: "Android Companion", builtin: "Built-in",
@@ -115,7 +122,9 @@
       const text = copy[core.state.snapshot?.lang] || copy.en;
       const detail = core.state.activeTab === android;
       const failed = current?.status === "error";
-      const status = unavailable ? text.unavailable : text[current?.status] || "…";
+      const status = unavailable ? text.unavailable : failed && current.error === "REVOCATION_IPC_FAILED"
+        ? revocationFailure[core.state.snapshot?.lang] || revocationFailure.en
+        : text[current?.status] || "…";
       const error = !unavailable && failed && errorCodes.has(current.error) ? " · " + current.error : "";
       const version = current?.version ? " · v" + current.version : "";
       const row = buildSettingRow({

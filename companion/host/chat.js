@@ -67,8 +67,7 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
   const grants = new Map();
   const busy = new Set();
   const ledger = receipts(profile);
-  let confirming = false;
-  let generation = 0;
+  let confirming = null;
   function device(id) {
     const lan = getLan();
     return lan?.running && lan.devices.find(d => d.id === id && d.online && d.allowed);
@@ -88,9 +87,14 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
     for (const grant of grants.values()) if (grant.active) access(grant);
     return candidates(snapshot).map(({ row: { id, project, title } }) => ({ id, project, title }));
   }
+  function invalidate(id, sessionId) {
+    const matches = grant => (id === undefined || grant.deviceId === id) &&
+      (sessionId === undefined || grant.sessionId === sessionId);
+    if (confirming && matches(confirming)) confirming.cancelled = true;
+    for (const [k, grant] of grants) if (matches(grant)) grants.delete(k);
+  }
   function revoke(id, sessionId) {
-    generation++;
-    grants.delete(key(id, sessionId));
+    invalidate(id, sessionId);
     dispatch({ op: "chat", id, sessionId, mode: null });
   }
   function reconcile(lan) {
@@ -120,24 +124,27 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
     const item = target(sessionId);
     const d = device(id);
     if (!item || !d || confirming || !["read", "write"].includes(mode)) throw Error("Unavailable");
-    confirming = true;
+    confirming = { deviceId: id, sessionId, cancelled: false };
     try {
-      const epoch = generation;
       const name = identity(item.t);
       const deadline = Date.now() + 90000;
       if (!await confirm({ name: d.name, code: d.code, row: item.row, mode })) return;
-      if (Date.now() > deadline || !stillValid()) throw Error("Expired");
+      if (confirming.cancelled || Date.now() > deadline || !stillValid()) throw Error("Expired");
       const file = await history.resolve(item.t);
       const original = fileKey(file);
       const pinned = { ...item.t, transcriptPath: file };
       const proof = mode === "write" ? await delivery.bind(pinned, peers()) : null;
       if (mode === "write" && !proof) throw Error("Read only");
       const latest = target(sessionId);
-      if (fileKey(file) !== original || epoch !== generation || !latest || identity(latest.t) !== name || !device(id) || !stillValid()) throw Error("Changed");
+      if (fileKey(file) !== original || confirming.cancelled || !latest || identity(latest.t) !== name || !device(id) || !stillValid()) throw Error("Changed");
       grants.set(key(id, sessionId), { deviceId: id, sessionId, identity: name, mode, file,
         proof, fileKey: original, active: false });
-      dispatch({ op: "chat", id, sessionId, mode });
-    } finally { confirming = false; }
+      try { dispatch({ op: "chat", id, sessionId, mode }); }
+      catch (error) {
+        invalidate(id, sessionId);
+        throw error;
+      }
+    } finally { confirming = null; }
   }
   async function request(r) {
     const grant = grants.get(key(r.deviceId, r.sessionId));
@@ -177,7 +184,7 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
       return { ok: true, status };
     } catch { return unavailable; }
   }
-  return { listed, reconcile, authorize, request };
+  return { listed, reconcile, authorize, request, invalidate };
 }
 
 module.exports = { createChat };

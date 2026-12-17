@@ -38,6 +38,7 @@ serve((message, send) => {
     } else if (op === "stop") await lan.stop();
     else if (op === "invite") await lan.invite();
     else if (op === "revoke") lan.revoke(id);
+    else if (op === "retrySave") lan.retrySave();
     else if (op === "grant") lan.grant(id, allowed);
     else if (op === "activity") lan.activity(id, allowed);
     else if (op === "chat") lan.chat(id, message.sessionId, message.mode);

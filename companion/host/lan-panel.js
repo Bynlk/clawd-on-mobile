@@ -57,7 +57,19 @@
     const [chat, select, hideChat, read, write, disconnect, hint, chatError] =
       chatLabels[core.state.snapshot?.lang] || chatLabels.en;
     if (state.chatError) row(chat, chatError).descriptionElement.setAttribute("role", "alert");
-    if (state.failed) row(network, error).descriptionElement.setAttribute("role", "alert");
+    if (lan?.unsavedRevocation) {
+      const messages = {
+        zh: ["撤权未保存，当前已限制访问。重启插件后旧权限可能恢复，请在重启前重试。", "重试保存"],
+        en: ["Access restricted. Changes were not saved. Retry before restarting the plugin or old permissions may return.", "Retry save"],
+        ja: ["アクセスは制限中です。保存に失敗したため、再起動で以前の権限が戻る恐れがあります。再起動前に再試行してください。", "保存を再試行"],
+        ko: ["접근을 제한했지만 저장하지 못했습니다. 재시작하면 이전 권한이 복원될 수 있으니 먼저 다시 저장하세요.", "다시 저장"],
+        es: ["Acceso restringido. No se guardó el cambio. Reintenta antes de reiniciar el complemento o podrían volver los permisos anteriores.", "Reintentar guardado"],
+      };
+      const [warning, retry] = messages[core.state.snapshot?.lang] || messages.en;
+      const item = row(network, warning);
+      item.descriptionElement.setAttribute("role", "alert");
+      button(item, retry, "retry-save", () => act({ op: "retrySave" }));
+    } else if (state.failed) row(network, error).descriptionElement.setAttribute("role", "alert");
     if (!lan?.running) {
       if (!state.hosts?.length) row(network, absent);
       for (const host of state.hosts || []) {

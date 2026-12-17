@@ -131,10 +131,28 @@ function createRuntime({ onChange = () => {}, profile, onRequest, fork = launch,
     if (!current || state.status !== "running") throw Error("Plugin not running");
     if (command.op === "start") current.authorized = true;
     if (!current.authorized) throw Error("LAN not enabled");
-    const child = current.child;
+    const run = current;
+    const child = run.child;
     const value = { ...command, type: "android:control" };
-    if (child.postMessage) child.postMessage(value);
-    else child.send(value);
+    const { op, allowed, mode } = command;
+    const withdrawal = op === "stop" || op === "revoke" || op === "clearReply" ||
+      ((op === "grant" || op === "activity") && allowed === false) ||
+      (op === "chat" && (mode === null || mode === "read"));
+    // The plugin serves cached data independently. Losing a withdrawal must
+    // retire that process, even if the host already invalidated chat access.
+    try {
+      if (child.postMessage) child.postMessage(value);
+      else if (withdrawal) {
+        if (child.connected === false) return retire(run, "REVOCATION_IPC_FAILED");
+        // A false return can be backpressure. The callback reports delivery failure.
+        child.send(value, error => {
+          if (error) retire(run, "REVOCATION_IPC_FAILED");
+        });
+      } else child.send(value);
+    } catch (error) {
+      if (!withdrawal) throw error;
+      return retire(run, "REVOCATION_IPC_FAILED");
+    }
     return state;
   }
 

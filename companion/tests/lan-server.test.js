@@ -442,7 +442,9 @@ test("slow chat keeps sync responsive, limits concurrency and drops replies acro
 
 test("withdrawal after dispatch cannot establish that a send failed", async t => {
   const started = Promise.withResolvers(), reply = Promise.withResolvers();
+  let calls = 0;
   const { lan, peer, a, id, row } = await replyFixture(t, () => {
+    calls++;
     started.resolve();
     return reply.promise;
   });
@@ -453,6 +455,7 @@ test("withdrawal after dispatch cannot establish that a send failed", async t =>
   lan.chat(id, row.id, null);
   reply.resolve({ ok: true, status: "queued" });
   assert.deepEqual(await pending, { v: 1, ok: true, status: "unknown" });
+  assert.equal(calls, 1);
 });
 
 test("a timed out send is unknown and never retried", async t => {
@@ -479,10 +482,10 @@ test("plugin correlates host replies while allowing controls and ignoring unknow
   const plugin = require("../plugins/android/lan");
   let handle, rpc;
   t.mock.method(sdk, "serve", handler => { handle = handler; });
-  const chat = t.mock.fn();
+  const chat = t.mock.fn(), retrySave = t.mock.fn();
   t.mock.method(plugin, "createLan", options => {
     rpc = options.requestChat;
-    return { start() {}, chat };
+    return { start() {}, chat, retrySave };
   });
   const entry = require.resolve("../plugins/android/index");
   const previous = process.argv[2];
@@ -499,6 +502,8 @@ test("plugin correlates host replies while allowing controls and ignoring unknow
     await new Promise(resolve => setImmediate(resolve));
   };
   await control("start", { profileKey: key() });
+  await control("retrySave");
+  assert.equal(retrySave.mock.callCount(), 1);
   const signal = new AbortController().signal;
   const first = rpc({ op: "history" }, signal);
   const second = rpc({ op: "send" }, signal);
@@ -515,3 +520,65 @@ test("plugin correlates host replies while allowing controls and ignoring unknow
   assert.deepEqual(await second, { ok: false, error: "busy" });
   assert.equal(send.mock.callCount(), 2);
 });
+
+for (const action of ["grant", "revoke", "activity"]) {
+  test(action + " reduction survives failed replacement in memory, retry persists it across restart", async t => {
+    const { lan, peer, a, b, id, second, row, reply, dir } = await replyFixture(t);
+    lan.setSessions([{ ...row, activity: "running" }]);
+    for (const phone of [id, second.id]) {
+      lan.grant(phone, true);
+      lan.activity(phone, true);
+      lan.chat(phone, row.id, "write");
+      lan.shareReply(phone, reply);
+    }
+    const replace = fs.renameSync;
+    const failure = t.mock.method(fs, "renameSync", (src, dest) => {
+      if (dest === path.join(dir, "lan.json")) throw Error("replacement failed");
+      return replace(src, dest);
+    });
+    assert.throws(() => lan[action](id, false), /replacement failed/);
+    assert.throws(() => lan.retrySave(), /replacement failed/);
+    assert.equal(lan.snapshot().unsavedRevocation, true);
+    for (let i = 0; i < 2; i++) {
+      const result = await request(peer, sync(a));
+      if (action === "revoke") assert.equal(result.error, "revoked");
+      else if (action === "grant") {
+        assert.deepEqual(result.sessions, []);
+        assert.equal(result.reply, undefined);
+        assert.equal(result.allowed, false);
+        assert.deepEqual(lan.snapshot().devices[0].chats, {});
+      } else {
+        assert.equal(result.sessions[0].activity, undefined);
+        assert.equal(result.sessions[0].chat, "write");
+      }
+      const other = await request(peer, sync(b));
+      assert.equal(other.sessions[0].activity, "running");
+      assert.equal(other.sessions[0].chat, "write");
+      assert.equal(other.reply.text, reply.text);
+      assert.equal(lan.snapshot().unsavedRevocation, true);
+    }
+    failure.mock.restore();
+    await lan.stop();
+    const reopened = await lan.start(host);
+    assert.equal(reopened.unsavedRevocation, true);
+    assert.equal(reopened.devices[0].id === id && reopened.devices[0].activity, false);
+    await lan.stop();
+    // A new plugin process can only recover the last successful disk image.
+    const probe = createLan({ dir, allowLoopback: true });
+    t.after(() => probe.stop());
+    const before = await probe.start(host);
+    assert.equal(before.devices.find(d => d.id === id).activity, true);
+    await probe.stop();
+    assert.equal(lan.retrySave().unsavedRevocation, false);
+    const restored = createLan({ dir, allowLoopback: true });
+    t.after(() => restored.stop());
+    const after = await restored.start(host);
+    const target = after.devices.find(d => d.id === id);
+    if (action === "revoke") assert.equal(target, undefined);
+    else {
+      assert.equal(target.allowed, action === "activity");
+      assert.equal(target.activity, false);
+    }
+    assert.equal(after.devices.find(d => d.id === second.id).allowed, true);
+  });
+}

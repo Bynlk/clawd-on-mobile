@@ -13,7 +13,7 @@ function interfaces() {
 function control(input) {
   const { op, host, id, allowed } = input || {};
   if (op === "start" && interfaces().includes(host)) return { op, host };
-  if (op === "stop" || op === "invite") return { op };
+  if (op === "stop" || op === "invite" || op === "retrySave") return { op };
   if (typeof id === "string" && /^[a-f0-9]{32}$/.test(id)) {
     if (op === "revoke" || op === "clearReply") return { op, id };
     if (op === "chat" && [null, "read", "write"].includes(input.mode) &&

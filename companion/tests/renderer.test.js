@@ -181,3 +181,13 @@ test("bridge failures show a safe read retry without silently repeating a write"
   assert.equal(attempts, 1);
   assert.equal(ui.control().getAttribute("aria-checked"), "false");
 });
+
+test("withdrawal IPC error explains the outage and permission recovery", async () => {
+  const ui = setup();
+  await tick();
+  ui.select(manager);
+  ui.listeners.change({ ...state(5, "error"), error: "REVOCATION_IPC_FAILED" });
+  assert.match(ui.text(), /所有手机暂时断开/);
+  assert.match(ui.text(), /重新核对权限/);
+  assert.match(ui.text(), /重试/);
+});

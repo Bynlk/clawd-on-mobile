@@ -43,20 +43,54 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   let reviewing = false;
   let choices = [];
   let targets = [];
-  let transferEpoch = 0;
-  let recipients = "";
+  // A plugin snapshot can already be in flight when the desktop revokes access.
+  // Only a new desktop grant/start may reopen the corresponding boundary.
+  const recipients = new Map();
+  const blocked = new Set();
+  const reopening = new Set();
+  let stopped = false;
+  function freeze(id) {
+    if (id === undefined) {
+      stopped = true;
+      recipients.clear();
+      reopening.clear();
+    } else {
+      blocked.add(id);
+      reopening.delete(id);
+      recipients.delete(id);
+    }
+    chat?.invalidate(id);
+  }
+  function reconcileRecipients(lan, failed) {
+    const online = new Set();
+    if (!stopped && lan?.running) {
+      for (const d of lan.devices) {
+        // An old snapshot carrying pre-revocation chat modes is not a fresh grant.
+        if (!failed && d.allowed && reopening.has(d.id) && !Object.keys(d.chats ?? {}).length) {
+          reopening.delete(d.id);
+          blocked.delete(d.id);
+        }
+        if (d.allowed && d.online && !blocked.has(d.id)) online.add(d.id);
+      }
+    }
+    for (const id of recipients.keys()) if (!online.has(id)) recipients.delete(id);
+    for (const id of online) if (!recipients.has(id)) recipients.set(id, Symbol());
+  }
   function view({ enabled, status, error, version, lan, failed, chatError }) {
     return { enabled, status, error, version, revision, lan, failed, chatError, choices, targets,
       hosts: status === "running" ? interfaces() : [] };
   }
   let polling;
   let sharingActivity = false;
+  const canShare = d => !stopped && d.allowed && !blocked.has(d.id);
   function updateSessions() {
     let rows = [];
     choices = [];
     targets = [];
     try {
-      const allowActivity = runtime.snapshot().lan?.devices.some(d => d.allowed && d.activity);
+      const lan = runtime.snapshot().lan;
+      if (!lan?.running || !lan.devices.some(canShare)) return;
+      const allowActivity = lan.devices.some(d => canShare(d) && d.activity);
       const snapshot = readSessions?.();
       rows = summaries(snapshot, allowActivity, allowActivity ? pending?.() : undefined);
       choices = replies.choices(snapshot);
@@ -74,13 +108,11 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   const runtime = factory({ profile, onRequest: request => chat?.request(request) || { ok: false, error: "denied" },
     onChange(snapshot) {
     if (closed) return;
-    const allowed = snapshot.lan?.running && snapshot.lan.devices.some(d => d.allowed);
-    const ids = allowed ? snapshot.lan.devices.filter(d => d.allowed && d.online).map(d => d.id).join(",") : "";
-    if (ids !== recipients) transferEpoch++;
-    recipients = ids;
+    reconcileRecipients(snapshot.lan, snapshot.failed);
+    const allowed = snapshot.lan?.running && snapshot.lan.devices.some(canShare);
     if (!allowed) { choices = []; targets = []; }
     chat?.reconcile(snapshot.lan);
-    const activity = !!allowed && snapshot.lan.devices.some(d => d.allowed && d.activity);
+    const activity = !!allowed && snapshot.lan.devices.some(d => canShare(d) && d.activity);
     if (allowed && (!polling || activity !== sharingActivity)) updateSessions();
     sharingActivity = activity;
     if (allowed && !polling) {
@@ -97,6 +129,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   function close() {
     if (closed) return;
     closed = true;
+    freeze();
     clearInterval(polling);
     for (const channel of installed) ipcMain.removeHandler(channel);
     runtime.stop();
@@ -120,23 +153,24 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
     handle("companion-plugins:android", args => {
       if (args.length !== 1) throw Error("Expected one Android action");
       const command = control(args[0]);
+      if (command.op === "stop") freeze();
+      if (command.op === "revoke" || (command.op === "grant" && !command.allowed)) freeze(command.id);
+      const token = recipients.get(command.id);
+      const owner = target();
+      const current = () => !closed && token && recipients.get(command.id) === token && target() === owner;
       if (command.op === "chat") {
-        if (!chat) throw Error("Unavailable");
-        const owner = target();
-        const epoch = transferEpoch;
-        return chat.authorize(command, () => !closed && epoch === transferEpoch && target() === owner)
+        if (!chat || (command.mode !== null && !current())) throw Error("Unavailable");
+        return chat.authorize(command, current)
           .then(() => runtime.snapshot())
           .catch(() => ({ ...runtime.snapshot(), chatError: true }));
       }
       if (command.op === "reviewReply") {
         if (reviewing) throw Error("Confirmation pending");
-        const owner = target();
-        const epoch = transferEpoch;
         reviewing = true;
         return replies.review({
           select() {
             const lan = runtime.snapshot().lan;
-            if (closed || epoch !== transferEpoch || target() !== owner || !lan?.running) return null;
+            if (!current() || !lan?.running) return null;
             const device = lan.devices.find(d => d.id === command.id);
             return replies.proposal(device, readSessions?.(), command.sessionId);
           },
@@ -148,10 +182,18 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
         if (runtime.snapshot().status !== "running") throw Error("Plugin not running");
         command.profileKey = profileKey(profile, secureStorage);
       }
-      return runtime.android(command);
+      if (command.op === "grant" && command.allowed && blocked.has(command.id)) reopening.add(command.id);
+      if (command.op === "start") stopped = false;
+      try { return runtime.android(command); }
+      catch (error) {
+        if (command.op === "start") freeze();
+        if (command.op === "grant" && command.allowed) reopening.delete(command.id);
+        throw error;
+      }
     });
     handle(WRITE, args => {
       if (args.length !== 1 || typeof args[0] !== "boolean") throw new Error("Expected boolean");
+      if (!args[0]) freeze();
       return runtime.setEnabled(args[0]);
     });
     return close;

@@ -119,6 +119,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   const chats = new Map();
   const rates = new Map();
   let state, server, invitation, timer;
+  let unsavedRevocation = false;
   let pin = "";
   let sessions = [];
   let sessionsWithActivity = [];
@@ -134,6 +135,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       fs.rmSync(tmp, { force: true });
     }
     state = next;
+    unsavedRevocation = false;
   }
 
   function load() {
@@ -285,7 +287,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     }
     const address = server?.address();
     return {
-      running: !!address, host: address?.address || "", port: address?.port || 0, pin, name,
+      running: !!address, host: address?.address || "", port: address?.port || 0, pin, name, unsavedRevocation,
       devices: (state?.devices || []).map(({ id, name, allowed, activity, pairedAt, hash, lastSeen }) => ({
         id, name, allowed, activity, pairedAt, code: hash.slice(0, 12),
         chats: Object.fromEntries(Array.from(chats.get(id) ?? [], ([sid, grant]) => [sid, grant.mode])),
@@ -350,9 +352,24 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     if (change?.activity && !device.allowed) throw Error("Summary permission required");
     const devices = change ? state.devices.map(d => d.id === id ? { ...d, ...change } : d)
       : state.devices.filter(d => d.id !== id);
-    save({ ...state, devices });
-    if (!change) offline(id);
-    else { pruneChats(); pruneReplies(); }
+    const next = { ...state, devices };
+    // A failed write must never undo a reduction in access. Increases still
+    // require a successful atomic save. Every save includes prior reductions.
+    if (!change || change.allowed === false || change.activity === false) {
+      state = next;
+      if (!change) offline(id);
+      else { pruneChats(); pruneReplies(); }
+      try { save(next); }
+      catch (error) {
+        unsavedRevocation = true;
+        publish();
+        throw error;
+      }
+    } else {
+      save(next);
+      pruneChats();
+      pruneReplies();
+    }
     return publish();
   }
 
@@ -473,6 +490,10 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       return publish();
     },
     revoke: id => update(id),
+    retrySave() {
+      if (unsavedRevocation) save(state);
+      return publish();
+    },
     grant(id, allowed) {
       if (typeof allowed !== "boolean") throw TypeError("Expected boolean");
       return update(id, allowed ? { allowed } : { allowed, activity: false });

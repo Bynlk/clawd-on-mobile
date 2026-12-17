@@ -193,3 +193,98 @@ test("real Node child responds to heartbeat, reports crash and exits after recov
   await exited;
   assert.equal(runtime.snapshot().status, "disabled");
 });
+
+function runningLan(t) {
+  const f = fixture(t);
+  f.runtime.setEnabled(true);
+  const [child] = f.children;
+  child.pid = 123;
+  child.emit("message", READY);
+  f.runtime.android({ op: "start" });
+  const stale = { type: "android:state", value: { running: true, devices: ["a", "b"].map(id =>
+    ({ id, allowed: true, activity: true, chats: { s: "write" }, replySessionId: "s" })) } };
+  child.emit("message", stale);
+  return { ...f, child, stale };
+}
+
+for (const command of [
+  { op: "stop" }, { op: "revoke" }, { op: "clearReply" }, { op: "grant", allowed: false },
+  { op: "activity", allowed: false }, { op: "chat", mode: null }, { op: "chat", mode: "read" },
+]) {
+  test("withdrawal IPC failure retires the Electron handle: " + JSON.stringify(command), t => {
+    const { runtime, child, states, stale } = runningLan(t);
+    child.postMessage = () => { throw Error("private data"); };
+    const state = runtime.android({ ...command, id: "a", sessionId: "s" });
+    assert.equal(child.killed, 1);
+    assert.deepEqual(state, { enabled: false, status: "error", error: "REVOCATION_IPC_FAILED", version: "0.1.0" });
+    assert.equal(states.at(-1), state);
+    child.emit("message", stale);
+    assert.equal(runtime.snapshot(), state);
+    assert.throws(() => runtime.android({ op: "sessions", rows: [] }), /not running/);
+  });
+}
+
+test("withdrawal Node callback failure retires only its original process", async t => {
+  const { runtime, child, children } = runningLan(t);
+  delete child.postMessage;
+  const callbacks = [];
+  child.send = (value, cb) => { callbacks.push(cb); return false; };
+  for (const id of ["a", "b"]) runtime.android({ op: "revoke", id });
+  assert.equal(child.killed, 0);
+  await new Promise(resolve => setImmediate(resolve));
+  callbacks[0](Error("broken IPC"));
+  assert.equal(child.killed, 1);
+  assert.equal(runtime.snapshot().error, "REVOCATION_IPC_FAILED");
+  runtime.setEnabled(true);
+  children[1].emit("message", READY);
+  callbacks[1](Error("late failure"));
+  assert.equal(children[1].killed, 0);
+  assert.equal(runtime.snapshot().status, "running");
+});
+
+test("withdrawal on disconnected or throwing Node IPC fails closed", t => {
+  for (const connected of [false, true]) {
+    const { runtime, child } = runningLan(t);
+    delete child.postMessage;
+    child.connected = connected;
+    child.send = t.mock.fn(() => { throw Error("write failed"); });
+    runtime.android({ op: "grant", id: "a", allowed: false });
+    assert.equal(child.send.mock.callCount(), Number(connected));
+    assert.equal(child.killed, 1);
+    assert.equal(runtime.snapshot().error, "REVOCATION_IPC_FAILED");
+  }
+});
+
+test("withdrawal under Node backpressure preserves the other phone on success", t => {
+  const { runtime, child, stale } = runningLan(t);
+  delete child.postMessage;
+  let callback;
+  child.send = (value, cb) => { callback = cb; return false; };
+  runtime.android({ op: "revoke", id: "a" });
+  callback(null);
+  child.emit("message", { type: "android:state", value: { running: true, devices: stale.value.devices.slice(1) } });
+  assert.equal(child.killed, 0);
+  assert.equal(runtime.snapshot().status, "running");
+  assert.equal(runtime.snapshot().lan.devices[0].id, "b");
+});
+
+test("withdrawal failure terminates a real isolated Node child before its next heartbeat", { timeout: 5000 }, async t => {
+  let child;
+  const { runtime } = fixture(t, {
+    fork(...args) { child = fork(...args); return child; },
+  });
+  runtime.setEnabled(true);
+  await once(child, "message");
+  const exited = once(child, "exit");
+  // Keep the real child and its kill handle, simulate only the control channel.
+  // No profile, network listener or actual pairing is needed.
+  t.mock.method(child, "send", (value, callback) => {
+    if (value.op === "revoke") queueMicrotask(() => callback(Error("broken IPC")));
+    return true;
+  });
+  runtime.android({ op: "start" });
+  runtime.android({ op: "revoke", id: "a" });
+  await exited;
+  assert.equal(runtime.snapshot().error, "REVOCATION_IPC_FAILED");
+  assert.equal(child.killed, true);
+});
