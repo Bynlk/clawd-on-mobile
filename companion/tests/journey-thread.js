@@ -55,11 +55,19 @@ module.exports = function journeyThread(profile, src, badge) {
     current = () => [target.id, { ...target, requiresCompletionAck: true, updatedAt: 43 }];
   }
   const delivery = require(path.join(src, "companion/host/delivery")).createDelivery({ queueOptions });
-  return { append, switchToLive, check: () => assert.equal(dispatched, 1), options: {
-    readSessions: () => require(path.join(src, "state-session-snapshot")).buildSessionSnapshot(new Map([current()])),
-    readRuntime: key => key === current()[0] ? current()[1] : undefined,
-    pending: () => [],
-    chatOptions: { confirm: async () => true,
-      delivery },
-  } };
+  const approvals = [];
+  return {
+    append, switchToLive,
+    check: () => assert.equal(dispatched, 2),
+    setPending(active) {
+      approvals.length = 0;
+      if (active) approvals.push({ sessionId: id, rawSessionId: id, agentId: "codex", isCodex: true, profileId: "local" });
+    },
+    options: {
+      readSessions: () => require(path.join(src, "state-session-snapshot")).buildSessionSnapshot(new Map([current()])),
+      readRuntime: key => key === current()[0] ? current()[1] : undefined,
+      pending: () => approvals,
+      chatOptions: { confirm: async () => true, delivery },
+    },
+  };
 };

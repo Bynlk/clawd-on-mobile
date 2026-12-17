@@ -196,15 +196,23 @@ if (!process.versions.electron) {
         await waitFor(() => fs.existsSync(path.join(journey, "running")));
         badge = "done";
         await waitFor(() => fs.existsSync(path.join(journey, "finished")));
+        await click("chat-");
+        await click("write-");
+        fixture.setPending(true);
+        await waitFor(() => fs.existsSync(path.join(journey, "blocked")));
+        fixture.setPending(false);
+        await waitFor(() => fs.existsSync(path.join(journey, "resumed")));
+        fixture.setPending(true);
         await click("activity-");
         await waitFor(() => fs.existsSync(path.join(journey, "hidden")));
+        fixture.setPending(false);
+        await click("end-");
         await click("choose-");
         await click("review-");
         await waitFor(() => fs.existsSync(path.join(journey, "shown")));
         assert.doesNotMatch(JSON.stringify(await read()), /Isolated reply/);
         await click("clear-");
         await waitFor(() => fs.existsSync(path.join(journey, "cleared")));
-        await click("chat-");
         await click("read-");
         await waitFor(() => fs.existsSync(path.join(journey, "history")));
         fixture.append("New reply");
@@ -229,7 +237,7 @@ if (!process.versions.electron) {
         assert.equal((await read()).lan.devices.length, 0);
         await click("stop");
         await waitFor(async () => !(await read()).lan.running);
-        console.log("LAN: rendered QR, paired, read authorized summary and activity, shared and cleared one reply, paged history, observed append, queued once, revoked and stopped");
+        console.log("LAN: paired, checked pending with activity visible and hidden, resumed sending, shared and cleared reply, paged history, observed append, verified deduplication, revoked and stopped");
       }
       await run(toggle + ".click()");
       await until("!" + android + " && document.activeElement === " + manager);

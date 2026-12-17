@@ -57,3 +57,52 @@ test("latest event is a coarse attention flag, gated separately from summary acc
   assert.doesNotMatch(JSON.stringify(rows), /private|PermissionRequest|Notification/);
   assert.throws(() => control({ op: "activity", id: "a".repeat(32), allowed: "false" }));
 });
+
+test("live requests override done, isolate scoped threads and never disclose the request", () => {
+  const base = { agentId: "codex", rawSessionId: "codex:thread", cwd: "C:\\private\\app", badge: "done" };
+  const snapshot = { sessions: [
+    { ...base, id: "local" },
+    { ...base, id: "remote", host: "server", profileId: "remote" },
+    { ...base, id: "wsl", platform: "wsl", wslDistro: "Ubuntu" },
+    { ...base, id: "claude", agentId: "claude-code" },
+    { ...base, id: "other", rawSessionId: "other", cwd: "D:\\private\\app" },
+  ] };
+  const p = { agentId: "codex", sessionId: "remote", rawSessionId: "thread",
+    toolInput: { command: "private" }, questions: ["private"] };
+  const flags = entries => summaries(snapshot, true, entries).map(row => row.activity);
+  assert.deepEqual(flags([p]), ["done", "attention", "done", "done", "done"]);
+  assert.deepEqual(flags([{ ...p, sessionId: "missing", wslDistro: "Ubuntu" }]),
+    ["done", "done", "attention", "done", "done"]);
+  assert.deepEqual(flags([{ ...p, sessionId: "missing" }]), ["attention", "done", "done", "done", "done"]);
+  assert.deepEqual(summaries(snapshot, false, [p]), summaries(snapshot));
+  assert.doesNotMatch(JSON.stringify(summaries(snapshot, true, [p])), /private|thread|command|questions/);
+  assert.deepEqual(flags([]), Array(5).fill("done"));
+});
+
+test("live markers and native questions outrank badges until resolved", () => {
+  const snapshot = { sessions: [
+    { id: "a", badge: "done", pendingAttention: true },
+    { id: "b", badge: "interrupted", effectiveState: "notification" },
+    { id: "c", badge: "done", state: "notification" },
+    { id: "d", badge: "running", lastEvent: { rawEvent: "Stop" } },
+  ] };
+  const entries = [{ sessionId: "a", isCodexNotify: true }, { sessionId: "d", isClaudeTurnAskNotify: true }];
+  assert.deepEqual(summaries(snapshot, true, entries).map(row => row.activity), Array(4).fill("attention"));
+  assert.equal(summaries(snapshot, true, [])[3].activity, "running");
+});
+
+test("closed responses and mismatched Codex profiles never mark a session pending", () => {
+  const snapshot = { sessions: [
+    { id: "a", agentId: "codex", badge: "done" },
+    { id: "b", agentId: "codex", badge: "done", codexProfileId: "extra" },
+  ] };
+  const entries = [
+    { sessionId: "a", res: { destroyed: true } },
+    { sessionId: "a", res: { writableEnded: true } },
+    { sessionId: "a", codexProfileId: "extra" },
+    { sessionId: "b" },
+  ];
+  assert.deepEqual(summaries(snapshot, true, entries).map(row => row.activity), ["done", "done"]);
+  entries.push({ sessionId: "b", codexProfileId: "extra", isCodexUserInputNotify: true });
+  assert.deepEqual(summaries(snapshot, true, entries).map(row => row.activity), ["done", "attention"]);
+});

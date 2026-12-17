@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
-const { summaries } = require("./mobile");
+const { summaries, attention, recentNotice, marked } = require("./mobile");
 const { createHistory } = require("./history");
 
 const digest = fields => createHash("sha256").update(JSON.stringify(fields)).digest("hex");
@@ -73,8 +73,8 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
     const lan = getLan();
     return lan?.running && lan.devices.find(d => d.id === id && d.online && d.allowed);
   }
-  function target(sessionId) {
-    const list = candidates(readSessions()).filter(x => x.row.id === sessionId);
+  function target(sessionId, snapshot = readSessions()) {
+    const list = candidates(snapshot).filter(x => x.row.id === sessionId);
     if (list.length !== 1) return null;
     const { s, row } = list[0];
     const raw = readRuntime(s.id);
@@ -101,10 +101,10 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
       } else if (d.chats?.[grant.sessionId] === grant.mode) grant.active = true;
     }
   }
-  function access(grant) {
+  function access(grant, snapshot) {
     if (!grant || grants.get(key(grant.deviceId, grant.sessionId)) !== grant ||
         device(grant.deviceId)?.chats?.[grant.sessionId] !== grant.mode) return null;
-    const item = target(grant.sessionId);
+    const item = target(grant.sessionId, snapshot);
     try {
       if (item && identity(item.t) === grant.identity && fileKey(grant.file) === grant.fileKey)
         return { ...item.t, transcriptPath: grant.file };
@@ -155,13 +155,13 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
       if (busy.has(r.sessionId)) return { ok: false, error: "busy" };
       const deadline = Date.now() + 5500;
       const validate = async () => {
-        const current = access(grant);
+        const snapshot = readSessions();
+        const current = access(grant, snapshot);
         if (!current || Date.now() >= deadline) return false;
-        const waiting = pending();
-        const ids = new Set([t.id, t.rawSessionId, t.rawSessionId.replace(/^codex:/, "")]);
-        return Array.isArray(waiting) && !waiting.some(p => ids.has(p?.sessionId) || ids.has(p?.rawSessionId))
-          && !current.pendingAttention && current.effectiveState !== "notification" && current.state !== "notification"
-          && !["PermissionRequest", "CodexUserInputRequest", "Elicitation", "Notification"].includes(current.lastEvent?.rawEvent)
+        const waiting = pending?.();
+        if (!Array.isArray(waiting)) return false;
+        const { active, ambiguous } = attention(snapshot, waiting);
+        return !active.has(current.id) && !ambiguous.has(current.id) && !marked(current) && !recentNotice(current)
           && (t.agentId !== "claude-code" || (current.state === "idle" && current.badge === "done" &&
             peers().filter(other => other.agentPid === current.agentPid).length === 1));
       };

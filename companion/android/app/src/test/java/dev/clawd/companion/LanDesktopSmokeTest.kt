@@ -33,18 +33,30 @@ class DesktopLanJourney {
             }
         }
         check(File(directory, "synced").createNewFile())
-        for ((expected, marker) in listOf("running" to "running", "done" to "finished", null to "hidden")) {
+        for ((expected, marker) in listOf("running" to "running", "done" to "finished")) {
             awaitCondition(15) {
                 val row = client.sync(peer).sessions.singleOrNull()
                 row != null && row.activity == expected && row.reply == null
             }
             check(File(directory, marker).createNewFile())
         }
+        val sessionId = client.sync(peer).sessions.single().id
+        fun checkSend(activity: String?, operation: String, status: String, marker: String) {
+            awaitCondition(15) {
+                val row = client.sync(peer).sessions.single()
+                row.id == sessionId && row.chat == "write" && row.activity == activity && row.reply == null
+            }
+            // Bypass the UI guard to verify desktop enforcement even with a stale client.
+            check(client.send(peer, sessionId, operation.repeat(32), "isolated") == status)
+            check(File(directory, marker).createNewFile())
+        }
+        checkSend("attention", "c", "failed", "blocked")
+        checkSend("done", "d", "queued", "resumed")
+        checkSend(null, "e", "failed", "hidden")
         awaitCondition(15) { client.sync(peer).sessions.single().reply?.text == "Isolated reply" }
         check(File(directory, "shown").createNewFile())
         awaitCondition(15) { client.sync(peer).sessions.single().reply == null }
         check(File(directory, "cleared").createNewFile())
-        val sessionId = client.sync(peer).sessions.single().id
         fun mode() = client.sync(peer).sessions.single().chat
         val op = "a".repeat(32)
         awaitCondition(15) { mode() == "read" }

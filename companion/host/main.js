@@ -58,7 +58,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
     try {
       const allowActivity = runtime.snapshot().lan?.devices.some(d => d.allowed && d.activity);
       const snapshot = readSessions?.();
-      rows = summaries(snapshot, allowActivity);
+      rows = summaries(snapshot, allowActivity, allowActivity ? pending?.() : undefined);
       choices = replies.choices(snapshot);
       targets = chat ? chat.listed(snapshot) : [];
     } catch { /* clear stale summaries */ }

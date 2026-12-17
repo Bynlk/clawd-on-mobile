@@ -188,6 +188,33 @@ test("pending approvals by either session identifier or event block input", asyn
   assert.equal(f.deliveries.length, 0);
 });
 
+test("after a native question clears and Stop arrives, other environments do not block sending", async t => {
+  const f = fixture(t);
+  await f.authorize("write");
+  const rawSessionId = f.session.rawSessionId;
+  f.approvals.push({ sessionId: f.session.id, isCodexUserInputNotify: true });
+  assert.deepEqual(await f.request("send"), status("failed"));
+  f.approvals.length = 0;
+  f.session.lastEvent = { rawEvent: "Stop" };
+  f.approvals.push({ sessionId: f.session.id, res: { writableEnded: true } },
+    { sessionId: f.session.id, codexProfileId: "extra" });
+  for (const scope of [{ host: "remote" }, { wslDistro: "Ubuntu" }, { agentId: "claude-code" },
+    { platform: "wsl" }, { profileId: "other" }, { isCodexNotify: true }]) {
+    f.approvals.push({ sessionId: "other", rawSessionId, ...scope });
+  }
+  assert.deepEqual(await f.request("send", { operationId: "2".repeat(32) }), status("queued"));
+  assert.equal(f.deliveries.length, 1);
+});
+
+test("missing pending registry fails closed", async t => {
+  const f = fixture(t);
+  f.options.pending = () => null;
+  f.restart();
+  await f.authorize("write");
+  assert.deepEqual(await f.request("send"), status("failed"));
+  assert.equal(f.deliveries.length, 0);
+});
+
 test("concurrent send is busy and last validation catches a newly pending approval", async t => {
   const f = fixture(t);
   const started = Promise.withResolvers(), gate = Promise.withResolvers();
