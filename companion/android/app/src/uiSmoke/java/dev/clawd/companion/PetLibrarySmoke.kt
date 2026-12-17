@@ -1,6 +1,8 @@
 package dev.clawd.companion
 
+import android.graphics.Bitmap
 import android.net.Uri
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -15,6 +17,62 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34])
 class PetLibrarySmoke {
+    @Test fun sizeAndSelectionAreVisibleImmediatelyToTheService() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = app.getSharedPreferences("pets", 0)
+        val pets = PetLibrary(app, this)
+        val original = pets.size
+        try {
+            pets.move(1)
+            assertEquals(pets.selected, prefs.getString("selected", null))
+            pets.resize(140)
+            assertEquals(128, prefs.getInt("size", 0))
+            pets.resize(24)
+            assertEquals(32, prefs.getInt("size", 0))
+            pets.resize(78)
+            assertEquals(78, PetLibrary(app, this).size)
+        } finally {
+            pets.resize(original)
+            pets.move(-1)
+        }
+    }
+
+    @Test fun transparentImportLeavesCurrentPetAndFilesUntouched() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val pets = PetLibrary(app, this)
+        val resolver = shadowOf(app.contentResolver)
+        val prefs = app.getSharedPreferences("pets", 0)
+        val folder = java.io.File(app.noBackupFilesDir, "pets")
+        val files = folder.list().orEmpty().toSet()
+        val names = pets.names
+        val selected = pets.selected
+        val saved = prefs.getString("selected", null)
+        val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        fun register(name: String): Uri {
+            val uri = Uri.parse("content://test/$name.png")
+            val bytes = ByteArrayOutputStream()
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes))
+            resolver.registerInputStream(uri, bytes.toByteArray().inputStream())
+            return uri
+        }
+        try {
+            bitmap.eraseColor(0)
+            assertFalse(pets.add(register("empty")))
+            assertFalse(pets.busy)
+            assertEquals(selected, pets.selected)
+            assertEquals(saved, prefs.getString("selected", null))
+            assertEquals(names, pets.names)
+            assertEquals(files, folder.list().orEmpty().toSet())
+            bitmap.setPixel(7, 8, 0x80FF0000.toInt())
+            assertTrue(pets.add(register("visible")))
+            assertTrue(pets.custom)
+            assertEquals(pets.selected, prefs.getString("selected", null))
+        } finally {
+            bitmap.recycle()
+            if (pets.selected != selected && pets.custom) pets.remove()
+        }
+    }
+
     @Test fun importPersistsWithoutTheOriginalAndRemovalKeepsBuiltins() = runBlocking {
         val app = RuntimeEnvironment.getApplication()
         val uri = Uri.parse("content://test/pet.png")
@@ -25,6 +83,7 @@ class PetLibrarySmoke {
         val before = pets.names
         try {
             assertTrue(pets.add(uri))
+            assertEquals(pets.selected, app.getSharedPreferences("pets", 0).getString("selected", null))
             val restored = PetLibrary(app, this)
             assertTrue(restored.custom)
             assertEquals(pets.selected, restored.selected)

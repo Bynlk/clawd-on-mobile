@@ -5,12 +5,19 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.19</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 19 次更新 · 会话草稿与回执恢复　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.20</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 20 次更新 · Android　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l20">2026-12-18 · 20 · 桌宠跟随系统窗口跨应用显示</h3>
+<ul>
+<li>在「我的」选宠，点击「开启系统桌宠」并允许显示在其他应用上层。按 Home 或打开其他应用后，桌宠继续上下浮动。按住角色拖动，点击透明处可直接操作下层应用。</li>
+<li>移除应用内悬浮模式和体验入口。选宠缩略图只用于设置，不授权时没有浮窗。可换宠、调大小、导入图片，点击「停止系统桌宠」或撤销权限即可关闭。</li>
+<li>当前动画为静态图片整体上下浮动，不保留导入图片的多帧动画。全透明图片无法导入。</li>
+<li>MuMu Android 15 已验证离开界面、划掉任务、透明角和圆环内孔首击点透、实体拖动、换宠、大小、导入、停止及撤权。旧系统的复杂轮廓可能像素化，Android 12 及以下和真机待验。未发布。</li>
+</ul>
 <h3 id="l19">2026-12-18 · 19 · 短时断线保留草稿，重启手机应用后可查发送结果</h3>
 <ul>
 <li>
@@ -169,7 +176,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.19 · 2026-12-18 · 会话草稿与回执恢复 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.20 · 2026-12-18 · Android 系统悬浮桌宠 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -450,30 +457,21 @@
 <p><strong>双端一致性。</strong> JVM 测试用两条独立管道同时连接 Node 模拟电脑，逐项比较 Kotlin 本地端与 Node 端的握手、排队回执、查询及补取结果。复用操作编号，交换电脑目标时两端都拒绝请求，模拟重传时只投递一次，逆序恢复仍收到各自的固定回复。只验证明确覆盖的路径，不保证两端全部错误语义一致。Kotlin 演示仅查询已受理的操作，Node 模拟器还支持将未见过的操作标为未知并禁止后续重投。</p>
 <p><strong>本轮离线聊天验收完成度 100%。</strong> 27 项常规 JVM 测试、7 项 Compose 交互测试和 2 项原生绘图测试通过。验证跨设备草稿、排队、回执丢失后的补取、重建、撤权、退出与历史分页。Robolectric 的 Android 14 环境实际绘制 390 × 844 手机和 960 × 740 深色平板，共 5 张截图。复跑步骤见 <a href="companion/android/README.md">Android 说明</a>。不代表实机、真实网络或真实 Agent 通过。</p>
 <h3>桌宠</h3>
-<p><strong>用户确认的优先任务，紧接会话恢复开发。</strong> 桌宠只允许使用 Android 系统级悬浮窗。彻底删除应用内悬浮模式、入口及体验版文案。设置页选宠缩略图仅用作控件。未授予悬浮权限时不显示桌宠，保留聊天和设置，提供系统授权入口。</p>
+<p><strong>用户确认的优先任务。</strong> 桌宠只允许使用 Android 系统级悬浮窗。彻底删除应用内悬浮模式、入口及体验版文案。设置页选宠缩略图仅用作控件。未授予悬浮权限时不显示桌宠，保留聊天和设置，提供系统授权入口。打包检查拒绝旧预览资源，验证系统悬浮权限声明。</p>
 <ul>
-<li>
-<p>修改 companion/android 的清单、前台服务、系统窗口、动画绘制、偏好、设置页、资源和测试。用户主动开启后由独立于页面的前台服务持有透明窗口，按 Home、退出界面、切换其他应用和划掉最近任务后仍动态可见。允许跨应用自由拖动，切换角色、大小和本机导入即时生效。停止或撤权后移除窗口并停止服务。</p>
-</li>
-<li>
-<p>按实际可见区域接收触摸。透明区域第一次点按就要让下层控件收到事件，不能靠第二次点击、模拟点击或重放手势。风险包括系统遮挡限制、不同版本的触摸区域、动画透明边缘、系统回收与厂商后台策略。</p>
-</li>
-<li>
-<p>交互会话独占 MuMu 独立测试实例，只使用测试包、必要的系统权限页和内置浏览器本地测试页。逐项记录后台、跨应用拖动、首次点透、换宠、改大小、导入、撤权、停止和划掉任务证据。模拟器与真机结论分列。</p>
-</li>
-<li>
-<p>桌面端作为视觉来源，优先复用实际提交的显示状态、主题 ID、资源版本及交互区域。手机管理悬浮窗、资源缓存与播放，避免复制整套上游状态机。</p>
-</li>
-<li>
-<p>支持聚合所有电脑、多宠、指定设备、指定 Agent 或项目。聚合展示需明确关联会话，点击提示进入准确目标。聚合优先级建议待处理、异常、工作、空闲。</p>
-</li>
-<li>
-<p>覆盖拖动、单击、双击、三击、长按、大小、穿透、休眠、气泡和快速回复。手势映射交互评审后确定。无悬浮权限时聊天与通知独立可用。</p>
-</li>
-<li>
-<p>按内容摘要拉取兼容的 SVG、APNG 与主题资源，缓存去重、限制大小、校验格式。不执行未信任主题脚本。新资源不支持时使用备用动画并说明原因。用户主题和旧角色差异需逐一验证。</p>
-</li>
+<li>修改 companion/android 的清单、前台服务、系统窗口、动画绘制、偏好、设置页、资源和测试。用户主动开启后由独立于页面的前台服务持有透明窗口，按 Home、退出界面、切换其他应用和划掉最近任务后仍动态可见。允许跨应用自由拖动，切换角色、大小和本机导入即时生效。停止或撤权后移除窗口并停止服务。</li>
+<li>按实际可见区域接收触摸。透明区域第一次点按就要让下层控件收到事件，不能靠第二次点击、模拟点击或重放手势。风险包括系统遮挡限制、不同版本的触摸区域、动画透明边缘、系统回收与厂商后台策略。</li>
+<li>交互会话独占 MuMu 独立测试实例，只使用测试包、必要的系统权限页和内置浏览器本地测试页。逐项记录后台、跨应用拖动、首次点透、换宠、改大小、导入、撤权、停止和划掉任务证据。模拟器与真机结论分列。</li>
 </ul>
+<p><strong>第 20 次更新，本轮 MuMu 验收 100%。</strong> 在独立实例 1（Android 15，API 35，1920 × 1080）验证授权、退出页面、Home、跨应用、切换三个内置角色、56 → 106 dp、导入、手动停止与撤权。应用从最近任务划掉后，窗口和服务仍在，连续截图可见浮动。浏览器本地按钮在默认透明角和导入圆环内孔各一次点击均从 0 变为 1。实体慢拖 2.9 秒时左边界依次为 896、1035、1200、1435 像素，下层计数为 0。全透明图片被拒绝，原角色保留。证据保存在本机 companion/.work/mumu-overlay，包含截图、服务记录与浏览器事件。</p>
+<p>Android 13 起优先按透明通道设置系统触摸区域。旧系统或接口不可用时将角色分为最多 16 个可见矩形，同一份图像用于绘制和触摸，复杂轮廓可能像素化。兼容路径已做逻辑测试，尚未在 Android 12 及以下设备验证。当前动画为静态图片整体上下浮动，未实现多帧导入、桌面主题同步与多机聚合。厂商后台限制、强行停止后的行为及真机功耗未验证。</p>
+<ul>
+<li>桌面端作为视觉来源，优先复用实际提交的显示状态、主题 ID、资源版本及交互区域。手机管理悬浮窗、资源缓存与播放，避免复制整套上游状态机。</li>
+<li>支持聚合所有电脑、多宠、指定设备、指定 Agent 或项目。聚合展示需明确关联会话，点击提示进入准确目标。聚合优先级建议待处理、异常、工作、空闲。</li>
+<li>覆盖拖动、单击、双击、三击、长按、大小、穿透、休眠、气泡和快速回复。手势映射交互评审后确定。无悬浮权限时聊天与通知独立可用。</li>
+<li>按内容摘要拉取兼容的 SVG、APNG 与主题资源，缓存去重、限制大小、校验格式。不执行未信任主题脚本。新资源不支持时使用备用动画并说明原因。用户主题和旧角色差异需逐一验证。</li>
+</ul>
+<p>系统桌宠测试记录见 companion/.work/mumu-overlay/pet03/report.md 与 pet04/report.md。最终调试包只调整中英文导入错误提示，复核代码与清单一致，覆盖安装后复测透明图拒绝、原宠保留、圆环首击和停止。66 项 JVM 测试通过，含界面的完整套件共 89 项，87 项通过，跳过两项截图测试。APK 验证包含服务类型、任务移除行为配置和完整权限名称。</p>
 <h2 id="s06">06　自部署中继与通信协议</h2>
 <p><strong>目标体验。</strong> 用户有公网可达服务器即可部署。桌面插件引导 SSH 部署，另提供一条命令和 Docker，配简单 Web 管理页。无需用户手动维护数据库、反向代理或证书。建议首发 Linux 单文件 Go 服务配嵌入式 SQLite，不依赖 Redis。服务器架构范围在部署验证时确定。</p>
 <ol>
@@ -678,4 +676,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.19</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.20</footer></main></div></body></html>

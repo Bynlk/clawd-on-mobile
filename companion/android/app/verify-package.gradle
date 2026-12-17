@@ -3,11 +3,30 @@ import java.util.zip.ZipFile
 // Inspect the actual unsigned contents, including every DEX and both Android string pool encodings.
 def verifyPackage = tasks.register('verifyBranchPackage') {
     dependsOn 'packageDebug'
+    def aapt = new File(android.sdkDirectory, "build-tools/${android.buildToolsVersion}/" +
+        (System.getProperty('os.name').startsWith('Windows') ? 'aapt2.exe' : 'aapt2'))
     def apk = layout.buildDirectory.file('outputs/apk/debug/app-debug.apk')
     inputs.file(apk)
     doLast {
+        def manifest = providers.exec {
+            commandLine aapt, 'dump', 'xmltree', '--file', 'AndroidManifest.xml', apk.get().asFile
+        }.standardOutput.asText.get()
+        // Match complete attributes in their own element, never a prefix in the string pool.
+        def nodes = manifest.split(/(?m)^\s*E: /)
+        ['SYSTEM_ALERT_WINDOW', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_SPECIAL_USE'].each { permission ->
+            if (!nodes.any { it.startsWith('uses-permission ') && it.contains('="android.permission.' + permission + '"') }) {
+                throw new GradleException("Missing overlay permission: $permission")
+            }
+        }
+        def service = nodes.find { it.startsWith('service ') && it.contains('="dev.clawd.companion.PetOverlayService"') }
+        if (!service || !(service =~ /:exported\(0x\w+\)=false/) ||
+                !(service =~ /:stopWithTask\(0x\w+\)=false/) ||
+                !(service =~ /:foregroundServiceType\(0x\w+\)=0x40000000/)) {
+            throw new GradleException('Expected private specialUse pet service independent of recent tasks')
+        }
         def forbidden = ['DemoActivity', 'DemoScreenKt', 'BrowserFixtureActivity',
-                         'SimulationClient', 'LocalPeer', 'demo_enter', '体验本地演示']
+                         'SimulationClient', 'LocalPeer', 'demo_enter', '体验本地演示',
+                         'pet_preview', '体验应用内悬浮桌宠', 'Try a floating pet in the app']
         def entryPoint = 'Ldev/clawd/companion/MainActivity;'
         boolean found = false
         new ZipFile(apk.get().asFile).withCloseable { zip ->
@@ -19,7 +38,7 @@ def verifyPackage = tasks.register('verifyBranchPackage') {
                 forbidden.each { marker ->
                     ['UTF-8', 'UTF-16LE'].each { encoding ->
                         if (raw.contains(new String(marker.getBytes(encoding), 'ISO-8859-1'))) {
-                            throw new GradleException("Test fixture in ${entry.name}: $marker")
+                            throw new GradleException("Unexpected content in ${entry.name}: $marker")
                         }
                     }
                 }

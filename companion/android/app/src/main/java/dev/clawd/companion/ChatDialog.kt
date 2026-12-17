@@ -124,7 +124,6 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, close: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     ActivityLabel(row)
                 }
-                PetPortrait(Modifier.size(42.dp))
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val page = history

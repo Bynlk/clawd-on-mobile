@@ -1,0 +1,6 @@
+<resources>
+    <string name="overlay_channel">悬浮桌宠</string>
+    <string name="overlay_notification">桌宠正在其他应用上方显示</string>
+    <string name="overlay_stop">关闭桌宠</string>
+    <string name="overlay_failure">无法显示桌宠，请检查悬浮窗权限后重试。</string>
+</resources>

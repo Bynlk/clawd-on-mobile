@@ -71,6 +71,7 @@ class BranchCaptureSmoke {
     @Test fun phone() {
         compose.onNodeWithText("体验本地演示").assertDoesNotExist()
         compose.onNodeWithText("查看设备").assertExists()
+        compose.onNodeWithContentDescription("Clawd").assertDoesNotExist()
         capture("branch-home")
         compose.onNodeWithTag("tab-Devices").performClick()
         compose.onNodeWithText("尚未配对电脑").assertIsDisplayed()
@@ -78,6 +79,7 @@ class BranchCaptureSmoke {
         compose.onNodeWithTag("tab-Me").performClick()
         compose.onNodeWithContentDescription("下一个桌宠").performClick()
         compose.onNodeWithText("Calico").assertIsDisplayed()
+        compose.onNodeWithText("开启系统桌宠").assertIsDisplayed()
         capture("branch-me")
         compose.onNodeWithContentDescription("上一个桌宠").performClick()
         compose.onNodeWithTag("choice-theme").performScrollTo().performClick()

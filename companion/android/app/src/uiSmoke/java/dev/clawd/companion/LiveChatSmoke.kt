@@ -2,8 +2,6 @@ package dev.clawd.companion
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.lifecycle.lifecycleScope
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import org.junit.Rule
@@ -33,11 +31,8 @@ class LiveChatSmoke {
         }
         val chat = LanChat(wire, ReceiptLedger(TestReceipts())) { _, _ -> peer }
         kotlinx.coroutines.runBlocking { chat.restore(setOf(peer.pin)) }
-        val pets = PetLibrary(compose.activity.application, compose.activity.lifecycleScope)
         compose.setContent {
-            CompositionLocalProvider(LocalPetLibrary provides pets) {
-                MaterialTheme { ChatDialog(row.value, chat) {} }
-            }
+            MaterialTheme { ChatDialog(row.value, chat) {} }
         }
         fun awaitText(text: String) {
             compose.waitUntil(5000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }

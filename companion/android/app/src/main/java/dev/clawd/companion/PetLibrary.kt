@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.compose.runtime.*
 import java.io.File
 import java.util.UUID
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
@@ -31,6 +32,7 @@ internal class PetLibrary(
     var selected by mutableStateOf(prefs.getString("selected", null)?.takeIf { it in names } ?: names.first())
         private set
     var size by mutableIntStateOf(prefs.getInt("size", 56).coerceIn(32, 128))
+        private set
     var showSize by mutableStateOf(prefs.getBoolean("showSize", true))
         private set
     var busy by mutableStateOf(false)
@@ -38,7 +40,12 @@ internal class PetLibrary(
     val full get() = names.size >= builtins.size + MAX_CUSTOM
     val custom get() = selected !in builtins
 
-    fun saveSize() = prefs.edit().putInt("size", size).apply()
+    fun resize(dp: Int) {
+        val next = dp.coerceIn(32, 128)
+        if (next == size) return
+        size = next
+        prefs.edit().putInt("size", next).apply()
+    }
 
     fun toggleSize() {
         showSize = !showSize
@@ -73,6 +80,7 @@ internal class PetLibrary(
 
     internal suspend fun add(uri: Uri): Boolean {
         if (busy || full || uri.scheme != "content") return false
+        val targetSize = (size * context.resources.displayMetrics.density).roundToInt().coerceIn(1, 1024)
         busy = true
         try {
             val name = withContext(Dispatchers.IO) {
@@ -93,7 +101,7 @@ internal class PetLibrary(
                                 }
                             }
                         }
-                        normalize(temp)
+                        normalize(temp, targetSize)
                         val dest = File(folder, "${UUID.randomUUID()}.png")
                         check(temp.renameTo(dest))
                         dest.name
@@ -114,7 +122,7 @@ internal class PetLibrary(
         }
     }
 
-    private fun normalize(file: File) {
+    private fun normalize(file: File, targetSize: Int) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
         require(bounds.outMimeType in listOf("image/jpeg", "image/png", "image/webp"))
@@ -124,6 +132,17 @@ internal class PetLibrary(
             while (maxOf(bounds.outWidth, bounds.outHeight) / inSampleSize > 768) inSampleSize *= 2
         }
         val bitmap = requireNotNull(BitmapFactory.decodeFile(file.path, options))
+        // Match the overlay raster. Even a nonempty source can lose every pixel when scaled.
+        if (bitmap.hasAlpha()) {
+            val scale = targetSize.toFloat() / maxOf(bitmap.width, bitmap.height)
+            val frame = Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).roundToInt().coerceAtLeast(1),
+                (bitmap.height * scale).roundToInt().coerceAtLeast(1), true)
+            val row = IntArray(frame.width)
+            require((0 until frame.height).any { y ->
+                frame.getPixels(row, 0, frame.width, 0, y, frame.width, 1)
+                row.any { pixel -> (pixel ushr 24) != 0 }
+            })
+        }
         file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     }
 }

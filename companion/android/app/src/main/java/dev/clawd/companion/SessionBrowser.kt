@@ -249,7 +249,6 @@ private fun BrowserBanner(count: Int, onDevices: () -> Unit) {
                     else stringResource(R.string.browser_count, count),
                     fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
-            PetPortrait(Modifier.size(68.dp))
         }
     }
 }

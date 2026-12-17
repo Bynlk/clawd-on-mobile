@@ -2,8 +2,6 @@ package dev.clawd.companion
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.lifecycle.lifecycleScope
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import org.junit.Assert.assertEquals
@@ -28,11 +26,8 @@ class SessionTreeSmoke {
         )
         var opened: SessionRow? = null
         val feed = SessionFeed(rows) { opened = it }
-        val pets = PetLibrary(compose.activity.application, compose.activity.lifecycleScope)
         compose.setContent {
-            CompositionLocalProvider(LocalPetLibrary provides pets) {
-                MaterialTheme { SessionBrowser(feed, prefs) {} }
-            }
+            MaterialTheme { SessionBrowser(feed, prefs) {} }
         }
         val group = compose.onNodeWithText("Alpha")
         val leaf = compose.onNodeWithText("first")
@@ -55,11 +50,8 @@ class SessionTreeSmoke {
         val second = first.copy(deviceId = "b", title = "second", activity = "attention", updatedAtMillis = 1)
         val rows = androidx.compose.runtime.mutableStateOf(listOf(first, second))
         var opened: SessionRow? = null
-        val pets = PetLibrary(compose.activity.application, compose.activity.lifecycleScope)
         compose.setContent {
-            CompositionLocalProvider(LocalPetLibrary provides pets) {
-                MaterialTheme { SessionBrowser(SessionFeed(rows.value) { opened = it }, prefs) {} }
-            }
+            MaterialTheme { SessionBrowser(SessionFeed(rows.value) { opened = it }, prefs) {} }
         }
         compose.onNodeWithText("定位 · second").performClick()
         assertEquals(second, opened)
@@ -92,16 +84,13 @@ class SessionTreeSmoke {
         val pc = LanDevice("a", "Desk", "192.168.1.2", LanStatus.Online, true, listOf(session))
         val devices = androidx.compose.runtime.mutableStateOf(listOf(pc))
         val opened = androidx.compose.runtime.mutableStateOf(false)
-        val pets = PetLibrary(compose.activity.application, compose.activity.lifecycleScope)
         compose.setContent {
-            CompositionLocalProvider(LocalPetLibrary provides pets) {
-                MaterialTheme {
-                    val rows = visibleSessions(devices.value)
-                    SessionBrowser(SessionFeed(rows) { opened.value = true }, prefs) {}
-                    if (opened.value) {
-                        val row = rows.single()
-                        SessionInfo(row, sharedReplyFor(row, devices.value)) { opened.value = false }
-                    }
+            MaterialTheme {
+                val rows = visibleSessions(devices.value)
+                SessionBrowser(SessionFeed(rows) { opened.value = true }, prefs) {}
+                if (opened.value) {
+                    val row = rows.single()
+                    SessionInfo(row, sharedReplyFor(row, devices.value)) { opened.value = false }
                 }
             }
         }
