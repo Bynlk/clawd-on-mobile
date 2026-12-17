@@ -1,0 +1,6 @@
+<resources>
+    <string name="chat_sync_offline">连接已中断，正在自动重试</string>
+    <string name="chat_sync_offline_detached">连接已中断，恢复后请重新打开会话</string>
+    <string name="chat_sync_last_success">上次同步 · %1$s %2$s</string>
+    <string name="chat_history_reading_limit">已达本次阅读上限，无法继续加载更早消息。</string>
+</resources>

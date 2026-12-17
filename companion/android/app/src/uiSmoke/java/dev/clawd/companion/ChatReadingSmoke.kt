@@ -148,7 +148,10 @@ class ChatReadingSmoke {
             // can account for any change to the rendered history.
             compose.waitUntil(6000) { requestedNext.count == 0L }
             if (failure != null) {
-                waitFor(label(R.string.live_chat_unavailable))
+                val statusTag = if (failure is LanFailure) "chat-unavailable" else "chat-sync-offline"
+                compose.waitUntil(6000) {
+                    compose.onAllNodesWithTag(statusTag).fetchSemanticsNodes().isNotEmpty()
+                }
                 compose.onNodeWithText("Sample message 85").assertDoesNotExist()
                 compose.onNodeWithTag("chat-latest-button").assertDoesNotExist()
                 compose.onNodeWithTag("chat-message-list").assertDoesNotExist()

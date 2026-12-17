@@ -32,12 +32,22 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-internal fun ChatDialog(row: SessionRow, chat: LanChat, embedded: Boolean = false, close: () -> Unit) {
+internal fun ChatDialog(
+    row: SessionRow,
+    chat: LanChat,
+    embedded: Boolean = false,
+    onSyncChanged: (Long?) -> Unit = {},
+    nowMillis: () -> Long = System::currentTimeMillis,
+    close: () -> Unit,
+) {
     val content: @Composable () -> Unit = {
         val scope = rememberCoroutineScope()
         val colors = MaterialTheme.colorScheme
         val list = remember { LazyListState() }
         var reading by remember { mutableStateOf(ChatReading()) }
+        var sync by remember { mutableStateOf(ChatSync()) }
+        val reportSync by rememberUpdatedState(onSyncChanged)
+        val clock by rememberUpdatedState(nowMillis)
         var resetVersion by remember { mutableIntStateOf(0) }
         var unavailable by remember { mutableStateOf(false) }
         var older by remember { mutableStateOf(false) }
@@ -51,9 +61,11 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, embedded: Boolean = fals
         val writable = row.chat == "write" && row.activity != "attention"
         val atEnd by remember { derivedStateOf { !list.canScrollBackward && !list.isScrollInProgress } }
 
-        fun clear() {
+        fun clear(error: Throwable? = null) {
             resetVersion++
             reading = ChatReading()
+            sync = if (error != null) sync.failed(error) else ChatSync()
+            reportSync(sync.lastSuccess)
             older = false
             unavailable = true
         }
@@ -75,7 +87,7 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, embedded: Boolean = fals
                     throw e
                 } catch (e: Exception) {
                     val reason = (e as? LanFailure)?.reason
-                    if (reason != "busy" && reason != "storage") clear()
+                    if (reason != "busy" && reason != "storage") clear(e)
                     cleanupFailed = reason == "storage" && chat.pending(row) != null
                     outcome = when {
                         reason == "storage" -> "storage"
@@ -108,16 +120,21 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, embedded: Boolean = fals
                         val previous = reading.history
                         val follow = before == null && (previous == null || previous.messages.isEmpty() || atEnd)
                         reading = reading.receive(page, older = before != null, follow = follow)
+                        if (before == null) {
+                            val now = clock()
+                            sync = sync.success(now)
+                            reportSync(now)
+                        }
                         unavailable = false
                         val changed = previous?.messages?.lastOrNull()?.id != page.messages.lastOrNull()?.id
                         if (follow && changed && page.messages.isNotEmpty()) list.requestScrollToItem(0)
                     }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (e: Exception) {
                     // A stale cursor invalidates page data, but a failure still clears this reading state.
                     if (version == resetVersion) {
-                        clear()
+                        clear(e)
                         // Legacy hosts cannot prove grant continuity after an interrupted refresh.
                         if (row.chatEpoch == null) chat.drafts[row] = ""
                     }
@@ -138,13 +155,16 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, embedded: Boolean = fals
                     Text(listOf(row.device, row.agent, row.project).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     ActivityLabel(row)
+                    if (!sync.offline && sync.lastSuccess != null) ChatSyncLabel(sync)
                 }
             }
             Column(Modifier.weight(1f).fillMaxWidth()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     val page = reading.history
                     when {
-                        unavailable -> Text(stringResource(R.string.live_chat_unavailable), Modifier.padding(24.dp))
+                        sync.offline -> ChatSyncLabel(sync)
+                        unavailable -> Text(stringResource(R.string.live_chat_unavailable),
+                            Modifier.padding(24.dp).testTag("chat-unavailable"))
                         page == null -> CircularProgressIndicator()
                         page.messages.isEmpty() -> Text(stringResource(R.string.live_chat_empty))
                         else -> {
@@ -156,7 +176,9 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, embedded: Boolean = fals
                                 items(ordered.asReversed(), key = { it.id }) { message ->
                                     MessageBubble(message, row.agent)
                                 }
-                                if (page.before != null) item {
+                                if (reading.limited) {
+                                    item { ChatHistoryLimit() }
+                                } else if (page.before != null) item {
                                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                         TextButton(onClick = { older = true }, enabled = !older,
                                             modifier = Modifier.testTag("chat-load-older")) {

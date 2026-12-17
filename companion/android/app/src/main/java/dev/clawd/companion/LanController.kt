@@ -180,11 +180,7 @@ internal class LanController(application: Application, private val scope: Corout
                     while (isActive) {
                         val result = withContext(Dispatchers.IO) { runCatching { client.sync(peer) } }
                         val next = result.getOrElse {
-                            peer.device(when ((it as? LanFailure)?.reason) {
-                                "revoked" -> LanStatus.Revoked
-                                "untrusted" -> LanStatus.Untrusted
-                                else -> LanStatus.Offline
-                            })
+                            peer.failedSync(it)
                         }
                         devices = devices.map { if (it.id == peer.pin) next else it }
                         scheduleExpiry()

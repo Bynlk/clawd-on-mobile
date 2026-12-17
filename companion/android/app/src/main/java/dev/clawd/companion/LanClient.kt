@@ -41,7 +41,8 @@ internal data class LanSession(
 internal data class LanDevice(
     val id: String, val name: String, val host: String,
     val status: LanStatus = LanStatus.Connecting,
-    val allowed: Boolean = false, val sessions: List<LanSession> = emptyList(), val code: String = ""
+    val allowed: Boolean = false, val sessions: List<LanSession> = emptyList(), val code: String = "",
+    val transportLost: Boolean = false
 )
 
 internal class LanInvite(

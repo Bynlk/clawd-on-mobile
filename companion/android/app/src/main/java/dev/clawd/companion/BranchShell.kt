@@ -31,6 +31,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 
 private enum class Tab(val label: Int) {
     Sessions(R.string.nav_sessions), Devices(R.string.devices), Me(R.string.nav_me)
@@ -39,7 +42,15 @@ private enum class Tab(val label: Int) {
 // Keep the original grant in memory until dismissal. A snapshot can go straight
 // from A to B without a visible offline or revoked interval.
 internal class SessionSelection {
-    private var clicked by mutableStateOf<SessionRow?>(null)
+    internal sealed interface Detail {
+        class Grant(val row: SessionRow) : Detail {
+            var lastSuccess by mutableStateOf<Long?>(null)
+        }
+        class Offline(val deviceId: String, val sync: ChatSync) : Detail
+    }
+
+    var detail by mutableStateOf<Detail?>(null)
+        private set
 
     private fun resolve(row: SessionRow, sessions: List<SessionRow>) =
         sessions.singleOrNull { it.deviceId == row.deviceId && it.id == row.id }
@@ -47,19 +58,41 @@ internal class SessionSelection {
                 it.project == row.project && it.device == row.device }
 
     fun open(row: SessionRow, devices: List<LanDevice>) {
-        clicked = resolve(row, visibleSessions(devices))
+        detail = resolve(row, visibleSessions(devices))?.let { Detail.Grant(it) }
     }
 
-    fun close() { clicked = null }
+    fun close() { detail = null }
 
-    fun resolve(sessions: List<SessionRow>) = clicked?.let { resolve(it, sessions) }
+    fun close(expected: Detail) { if (detail === expected) close() }
+
+    fun reportSync(expected: Detail.Grant, lastSuccess: Long?) {
+        if (detail === expected) expected.lastSuccess = lastSuccess
+    }
+
+    fun resolve(sessions: List<SessionRow>) = (detail as? Detail.Grant)?.let { resolve(it.row, sessions) }
+
+    private fun isTransportOffline(deviceId: String, devices: List<LanDevice>) =
+        devices.singleOrNull { it.id == deviceId }?.let {
+            it.status == LanStatus.Offline && it.transportLost
+        } == true
 
     @Composable
-    fun current(sessions: List<SessionRow>): SessionRow? {
-        val original = clicked ?: return null
+    fun current(sessions: List<SessionRow>, devices: List<LanDevice> = emptyList()): SessionRow? {
+        val original = detail ?: return null
         val selected = resolve(sessions)
-        if (selected == null) SideEffect { if (clicked === original) close() }
+        if (selected == null) {
+            val offline = offline(devices)
+            SideEffect { if (detail === original) detail = offline }
+        }
         return selected
+    }
+
+    fun offline(devices: List<LanDevice>): Detail.Offline? = when (val original = detail) {
+        is Detail.Grant -> if (original.row.chat != null && isTransportOffline(original.row.deviceId, devices)) {
+            Detail.Offline(original.row.deviceId, ChatSync(original.lastSuccess, offline = true))
+        } else null
+        is Detail.Offline -> original.takeIf { isTransportOffline(it.deviceId, devices) }
+        null -> null
     }
 }
 
@@ -129,7 +162,10 @@ internal fun SessionWorkspace(
         }
         val snapshot = devices()
         val sessions = visibleSessions(snapshot)
-        val selected = selection.current(sessions)
+        val opened = selection.detail
+        val selected = selection.current(sessions, snapshot)
+        val offline = selection.offline(snapshot)
+        fun closeDetail() { if (opened != null) selection.close(opened) }
         val mounted = generation
         fun interactive() = mounted == generation && active() && lifecycle.currentState == Lifecycle.State.RESUMED
         val browser: @Composable () -> Unit = {
@@ -140,16 +176,20 @@ internal fun SessionWorkspace(
                         if (interactive()) selection.open(it, devices())
                     },
                     preferences = prefs, filters = filters, marks = marks,
-                    detailOpen = selected != null,
+                    detailOpen = selected != null || offline != null,
                     onDevices = { if (interactive()) onDevices() }
                 )
             }
         }
-        val detail: (@Composable () -> Unit)? = if (selected == null) null else ({
-            SecureSessionPane(onClose = selection::close) {
-                SessionDetail(selected, snapshot, chat, embedded = true, close = selection::close)
-            }
-        })
+        val detail: (@Composable () -> Unit)? = when {
+            selected != null && opened is SessionSelection.Detail.Grant -> ({
+                SecureSessionPane(onClose = ::closeDetail) {
+                    SessionDetail(selected, opened, selection, snapshot, chat, embedded = true, close = ::closeDetail)
+                }
+            })
+            offline != null -> ({ SessionOfflinePlaceholder(offline.sync, ::closeDetail) })
+            else -> null
+        }
         Column((if (wide) Modifier else Modifier.widthIn(max = 760.dp)).fillMaxSize()) {
             PageTitle("Clawd")
             Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -157,23 +197,46 @@ internal fun SessionWorkspace(
                     SessionPanes(browser, detail)
                 } else {
                     browser()
-                    if (selected != null) {
-                        SessionDetail(selected, snapshot, chat, embedded = false, close = selection::close)
+                    if (selected != null && opened is SessionSelection.Detail.Grant) {
+                        SessionDetail(selected, opened, selection, snapshot, chat, embedded = false, close = ::closeDetail)
+                    } else if (offline != null) {
+                        Dialog(onDismissRequest = ::closeDetail,
+                            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
+                            Surface(shape = RoundedCornerShape(22.dp)) {
+                                SessionOfflinePlaceholder(offline.sync, ::closeDetail)
+                            }
+                        }
                     }
                 }
             }
         }
-        BackHandler(wide && selected != null) { selection.close() }
+        BackHandler(wide && (selected != null || offline != null), onBack = ::closeDetail)
     }
 }
 
 @Composable
 private fun SessionDetail(
-    row: SessionRow, devices: List<LanDevice>, chat: LanChat, embedded: Boolean, close: () -> Unit,
+    row: SessionRow,
+    grant: SessionSelection.Detail.Grant,
+    selection: SessionSelection,
+    devices: List<LanDevice>,
+    chat: LanChat,
+    embedded: Boolean,
+    close: () -> Unit,
 ) {
-    key(row.stableKey, row.chatEpoch, row.chat) {
-        if (row.chat != null) ChatDialog(row, chat, embedded, close)
-        else SessionInfo(row, sharedReplyFor(row, devices), embedded, close)
+    key(grant) {
+        if (row.chat != null) {
+            ChatDialog(row, chat, embedded, onSyncChanged = { selection.reportSync(grant, it) }, close = close)
+        } else SessionInfo(row, sharedReplyFor(row, devices), embedded, close)
+    }
+}
+
+@Composable
+private fun SessionOfflinePlaceholder(sync: ChatSync, close: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(20.dp).testTag("session-offline-placeholder"),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        ChatSyncLabel(sync, detached = true)
+        TextButton(onClick = close) { Text(stringResource(android.R.string.ok)) }
     }
 }
 
