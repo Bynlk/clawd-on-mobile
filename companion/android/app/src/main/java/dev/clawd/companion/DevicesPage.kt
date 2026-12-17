@@ -142,6 +142,13 @@ private fun DeviceCard(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 internal fun DevicesPage(lan: LanController, icon: @Composable () -> Unit) {
+    val state = lan.pairingLoad
+    if (state != PairingLoad.Ready) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+            PairingLoadCard(state, lan::retryPairingLoad)
+        }
+        return
+    }
     var forgetting by remember { mutableStateOf<String?>(null) }
     val labels = deviceLabels(lan.devices)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),

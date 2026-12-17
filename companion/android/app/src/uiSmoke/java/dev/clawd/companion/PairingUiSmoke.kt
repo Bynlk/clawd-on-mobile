@@ -1,5 +1,6 @@
 package dev.clawd.companion
 
+import android.os.Looper
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -8,7 +9,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "zh-rCN-w390dp-h844dp-port-mdpi")
@@ -16,7 +19,17 @@ class PairingUiSmoke {
     @get:Rule val compose = createAndroidComposeRule<BrowserFixtureActivity>()
 
     @Test fun requireIdentityConfirmationBeforeConnecting() {
-        val lan = LanController(compose.activity.application, compose.activity.lifecycleScope)
+        // This test covers the scanner and confirmation, so start with an isolated
+        // empty store. Drain the asynchronous bootstrap before mounting Compose.
+        val lan = LanController(compose.activity.application, compose.activity.lifecycleScope,
+            loadPeers = { emptyList() })
+        val main = shadowOf(Looper.getMainLooper())
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(6)
+        while (lan.pairingLoad == PairingLoad.Loading && System.nanoTime() < deadline) {
+            main.idle()
+            if (lan.pairingLoad == PairingLoad.Loading) Thread.sleep(5)
+        }
+        check(lan.pairingLoad == PairingLoad.Ready) { "Scanner fixture did not finish loading: ${lan.pairingLoad}" }
         compose.setContent { MaterialTheme { DevicesPage(lan) {} } }
         compose.onNodeWithText("扫码配对").assertExists()
         compose.onNodeWithText("选择二维码图片").assertExists()

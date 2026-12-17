@@ -17,7 +17,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileNotFoundException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -31,7 +30,8 @@ internal class LanVault(app: Application) {
         private val version = kotlinx.coroutines.flow.MutableStateFlow(0L)
         val revisions: kotlinx.coroutines.flow.StateFlow<Long> = version
     }
-    private val file = AtomicFile(File(app.noBackupFilesDir, "lan-v1"))
+    private val base = File(app.noBackupFilesDir, "lan-v1")
+    private val file = AtomicFile(base)
     private val alias = "companion-lan-v1"
 
     private fun key(create: Boolean): SecretKey {
@@ -46,11 +46,12 @@ internal class LanVault(app: Application) {
     }
 
     fun load(): List<LanCredentials> = synchronized(files) {
-        val bytes = try { file.readFully() } catch (_: FileNotFoundException) { return emptyList() }
+        if (!hasPairingFile(base)) return emptyList()
+        val bytes = file.readFully()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, bytes, 0, 12))
-        val json = cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString()
-        return Gson().fromJson(json, Array<LanCredentials>::class.java).toList()
+        val json = cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString(throwOnInvalidSequence = true)
+        return LanClient().validateSaved(Gson().fromJson(json, Array<LanCredentials>::class.java).toList())
     }
 
     fun save(peers: List<LanCredentials>) = synchronized(files) {
@@ -71,7 +72,21 @@ internal class LanVault(app: Application) {
     }
 }
 
-internal class LanController(application: Application, private val scope: CoroutineScope) {
+// A failed open is not proof of absence. AtomicFile may also have a recoverable backup.
+internal fun hasPairingFile(base: File): Boolean {
+    val files = checkNotNull(base.parentFile?.list())
+    return files.any { it == base.name || it == base.name + ".bak" || it == base.name + ".new" }
+}
+
+internal enum class PairingLoad { Loading, Failed, Ready }
+
+internal class LanController(
+    application: Application,
+    private val scope: CoroutineScope,
+    private val loadPeers: (() -> List<LanCredentials>)? = null,
+    private val pairingRevision: () -> Long = { LanVault.revisions.value },
+    receiptLedger: ReceiptLedger = ledgerFor(application)
+) {
     private companion object {
         private val ledgers = java.util.WeakHashMap<Application, ReceiptLedger>()
 
@@ -84,12 +99,14 @@ internal class LanController(application: Application, private val scope: Corout
     private var receiptLoadFailed = false
     private val client = LanClient()
     private var peers = emptyList<LanCredentials>()
-    private var ready = false
+    var pairingLoad by mutableStateOf(PairingLoad.Loading)
+        private set
+    private val ready get() = pairingLoad == PairingLoad.Ready
     private var foreground = false
     private var polling: Job? = null
     private val recovery = LanRecovery()
     private var expiry: Job? = null
-    val chat = LanChat(client, ledgerFor(application)) { row, write ->
+    val chat = LanChat(client, receiptLedger) { row, write ->
         val current = visibleSessions(devices).find { it.stableKey == row.stableKey }
         if (!foreground || busy || current?.chat == null || current.chatEpoch != row.chatEpoch || current.chat != row.chat ||
             (write && (current.chat != "write" || current.activity == "attention"))) null
@@ -115,18 +132,34 @@ internal class LanController(application: Application, private val scope: Corout
     var busy by mutableStateOf(false)
         private set
 
-    init {
+    init { readPairings() }
+
+    fun retryPairingLoad() {
+        if (pairingLoad == PairingLoad.Failed) readPairings()
+    }
+
+    private fun readPairings() {
+        pairingLoad = PairingLoad.Loading
         scope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { vault.load() } }
-            peers = result.getOrElse { error = "storage"; return@launch }
-            devices = peers.map { it.device() }
-            ready = true
-            refresh()
+            while (true) {
+                val revision = pairingRevision()
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { loadPeers?.let { client.validateSaved(it()) } ?: vault.load() }
+                }
+                if (revision != pairingRevision()) continue
+                peers = result.getOrElse { pairingLoad = PairingLoad.Failed; return@launch }
+                devices = peers.map { it.device() }
+                pairingLoad = PairingLoad.Ready
+                refresh()
+                break
+            }
         }
     }
 
     fun start() {
+        if (foreground) return
         foreground = true
+        retryPairingLoad()
         refresh()
     }
 
@@ -206,7 +239,7 @@ internal class LanController(application: Application, private val scope: Corout
     fun cancel() { pending = null }
 
     fun scan(raw: String) {
-        if (busy) return
+        if (!ready || busy) return
         clearError()
         pending = try {
             client.parse(raw)

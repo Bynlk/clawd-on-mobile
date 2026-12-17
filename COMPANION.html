@@ -5,12 +5,16 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.33</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 33 次更新 · 前台联网恢复与弱网退避　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.34</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 34 次更新 · 配对读取恢复　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l34">2026-12-18 · 34 · 配对读取恢复</h3>
+<ul>
+<li>读取配对资料失败时，首页和设备页提供重试，返回前台也会重试。读取完成前暂停配对变更。Android 单元 128 项通过，含界面 210 项通过、2 项截图测试跳过。模拟重建通过，真实密钥失效时不保证可恢复。未发布。</li>
+</ul>
 <h3 id="l33">2026-12-18 · 33 · 前台联网恢复与弱网退避</h3>
 <ul>
 <li>前台网络恢复后提前同步，通信失败逐台退避。进入后台注销监听并停止轮询，恢复后不自动重开或重发。Android 单元 124 项通过，含界面 200 项通过、2 项截图测试跳过。独立复核与模拟轨迹盲审通过，真实换网与恢复用时待验证。未发布。</li>
@@ -237,7 +241,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.33 · 2026-12-18 · 前台联网恢复与弱网退避 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.34 · 2026-12-18 · 配对读取恢复 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -523,6 +527,9 @@
 <p>后端负责 LanController.kt、重试逻辑与单测。每台电脑独立，正常同步间隔 5 秒，通信失败按 5、10、20、40、60 秒退避并封顶。收到网络恢复时提前唤醒等待，不并发启动同机的网络恢复请求，在途时最多保留一次后续唤醒。成功、回前台和手动刷新恢复正常节奏。明确撤权清除并停止轮询，后台及旧监听回调不得恢复旧状态。不重开详情，不自动重发、审批或放宽证书校验。前端负责 MainActivity.kt、网络监听和 ACCESS_NETWORK_STATE 普通权限，交互负责模拟生命周期与重复事件验证。本轮无新增可见入口。</p>
 <p>A09 工具活动另列来源验证。现有隔离样本不足以证明两端活动配对，历史仅允许用户与助手文本。先隔离验证 Codex 的函数调用与 Claude 的工具块来源、会话归属、去重与分页，再规划可选能力协商及折叠展示。不得传命令参数或结果正文，不执行、不自动批准。附件和语音仍待单独协议。</p>
 <p>0.33 自动化验收 100%。Android 单元 124 项通过，含界面 200 项通过、2 项截图测试跳过。6 项调度单测覆盖同机跨刷新串行、不同设备独立、取消、退避与撤权停止。Robolectric 在 API 23 和 34 共运行 5 项监听用例，含同一受限网络变为合格后只唤醒一次、350 毫秒合并、重复与旧回调无效。已修复旧读取尚未退出时刷新重叠及 API 23 初始网络筛选不一致。仅模拟事件，未实测系统回调路由、真实换网或弱网，不把 0.32 的合成界面图计作换网实操。固定代码复核与两名独立盲审通过。真实切网、恢复用时、同会话恢复及系统回调顺序列入真机回归。接续核对 recovery33-r2-prod、order-recovery33-r3 与 mumu-33 脱敏轨迹。</p>
+<p>0.34 · A12 进程重建后的配对读取恢复。当前 LanVault 首次读取异常后控制器会一直停在未就绪状态。首次启动、返回前台和手动重试共用单次读取，连续点击不重复读，已有正常快照不反复装载。明确没有保存文件才显示未配对，读取或解密失败不允许添加、删除或覆盖配对，不展示会话和正文。恢复后只按新鲜同步的授权展示，不恢复原详情，不发送、不审批。后台读取结束不启动联网，回前台继续。</p>
+<p>后端负责 LanController.kt 和配对读取测试，前端在 BranchShell.kt 默认会话首页与 DevicesPage.kt 设备页区分读取中、读取失败、未配对，设计负责双语提示与重试组件，交互使用内存替身验证实际设备页。验证首次失败、手动与前台重试、重复操作、恢复为空、恢复已有配对、后台结束和持续失败。不改变密钥与存储格式，不清空文件，保留原回执错误处理。Android Keystore 异常及真实系统杀进程仍需真机验证。</p>
+<p>0.34 自动化验收 100%。Android 单元 128 项通过，含界面 210 项通过、2 项截图测试跳过。覆盖读取中与持续失败、前台与手动重试、旧版本结果丢弃、后台完成、空结果、已有配对及回执故障隔离。已修复首页把失败显示为未配对。r2 和 r4 的模拟环境空闲等待超时保留为失败记录。将新增控制器测试与原界面测试分配到 API 35 和 34 的独立环境后，r5 全量通过。两轮盲审可辨失败与重试，持续失败提示无法说明配对资料能否恢复，截图中已保存设备只到正在连接。未验证真实系统回收、密钥失效或成功联网。</p>
 <h3>P2 · 实时会话工作台</h3>
 <p>按第 07 章继续。复用已授权的会话摘要渠道，限定为工作状态、需关注提示和更新时间，拒绝正文与命令。新增状态必须按设备显式授权，不自动扩展旧授权。上游状态只能证明最近事件，不能当作仍有效的审批。Android 近期列表与树形优先展示中断、提示，支持筛选和一键定位；保留同名电脑隔离及无数据回退。</p>
 <p>修改 host 的摘要适配与授权面板、插件白名单、Android 会话模型与浏览页、测试。验收旧版字段缺失、未知状态、取消授权、更新重排、搜索、无结果与设备断线，检查真实插件到 JVM 的状态变化。风险为状态过时、越权及动态列表误触。禁止启动真实终端。</p>
@@ -927,4 +934,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.33</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.34</footer></main></div></body></html>

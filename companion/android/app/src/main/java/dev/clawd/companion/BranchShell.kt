@@ -8,6 +8,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -101,6 +103,7 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
     var tab by rememberSaveable { mutableStateOf(Tab.Sessions) }
     val filters = remember { BrowserFilter() }
     val pages = rememberSaveableStateHolder()
+    val pairingLoad = lan.pairingLoad
     BackHandler(tab != Tab.Sessions) { tab = Tab.Sessions }
     Surface(color = MaterialTheme.colorScheme.background) {
         Column(
@@ -109,8 +112,19 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
         ) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
                 if (tab == Tab.Sessions) {
-                    SessionWorkspace(prefs, { lan.devices }, lan.chat, filters, lan.marks,
-                        active = { tab == Tab.Sessions }, onDevices = { tab = Tab.Devices })
+                    if (pairingLoad == PairingLoad.Ready) {
+                        SessionWorkspace(prefs, { lan.devices }, lan.chat, filters, lan.marks,
+                            active = { tab == Tab.Sessions && lan.pairingLoad == PairingLoad.Ready },
+                            onDevices = { tab = Tab.Devices })
+                    } else {
+                        Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+                            PageTitle("Clawd")
+                            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                                .padding(18.dp)) {
+                                PairingLoadCard(pairingLoad, lan::retryPairingLoad)
+                            }
+                        }
+                    }
                 } else {
                     Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
                         PageTitle(stringResource(tab.label))

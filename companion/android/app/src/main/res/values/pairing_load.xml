@@ -1,0 +1,5 @@
+<resources>
+    <string name="pairing_load_loading">Loading saved devices…</string>
+    <string name="pairing_load_failed">Couldn’t load saved devices</string>
+    <string name="pairing_load_retry">Try again</string>
+</resources>

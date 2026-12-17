@@ -116,6 +116,17 @@ internal fun authorizedReply(obj: JsonObject, sessions: List<LanSession>, now: L
 }
 
 internal class LanClient(private val allowLoopback: Boolean = false) : ChatTransport {
+    internal fun validateSaved(peers: List<LanCredentials>): List<LanCredentials> {
+        val pins = mutableSetOf<String>()
+        peers.forEach { peer ->
+            address(peer.host)
+            require(peer.port in 1..65535)
+            require(hex64.matches(peer.pin) && pins.add(peer.pin) && hex64.matches(peer.key))
+            require(peer.name.isNotBlank() && peer.name.length <= 64 && !unsafe.containsMatchIn(peer.name))
+        }
+        return peers
+    }
+
     // Never resolve scanner input through DNS, including ambiguous short and octal forms.
     private fun address(host: String): InetAddress {
         val octets = host.split('.').map {
