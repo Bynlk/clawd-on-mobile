@@ -21,8 +21,8 @@ function fixture(t) {
   const dir = fs.mkdtempSync(path.join(base, "lan-test-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   let time = Date.now();
-  function create(onChange, codec, requestChat) {
-    const server = createLan({ dir, codec, onChange, requestChat, allowLoopback: true, now: () => time });
+  function create(onChange, codec, requestChat, requestPet) {
+    const server = createLan({ dir, codec, onChange, requestChat, requestPet, allowLoopback: true, now: () => time });
     t.after(() => server.stop());
     return server;
   }
@@ -257,9 +257,9 @@ test("legacy summary grants never imply activity, explicit consent survives rest
   assert.deepEqual((await request(nextPeer, sync(phone))).sessions, [active]);
 });
 
-async function replyFixture(t, requestChat) {
+async function replyFixture(t, requestChat, requestPet) {
   const { create, dir, advance } = fixture(t);
-  const lan = create(undefined, undefined, requestChat);
+  const lan = create(undefined, undefined, requestChat, requestPet);
   const peer = await lan.start(host);
   const a = key(), b = key();
   for (const phone of [a, b]) {
@@ -567,11 +567,12 @@ test("a timed out send is unknown and never retried", async t => {
 test("plugin correlates host replies while allowing controls and ignoring unknown requests", async t => {
   const sdk = require("../sdk/lifecycle");
   const plugin = require("../plugins/android/lan");
-  let handle, rpc;
+  let handle, rpc, pet;
   t.mock.method(sdk, "serve", handler => { handle = handler; });
   const chat = t.mock.fn(), retrySave = t.mock.fn();
   t.mock.method(plugin, "createLan", options => {
     rpc = options.requestChat;
+    pet = options.requestPet;
     return { start() {}, chat, retrySave };
   });
   const entry = require.resolve("../plugins/android/index");
@@ -606,6 +607,11 @@ test("plugin correlates host replies while allowing controls and ignoring unknow
   assert.deepEqual(await first, { ok: true, messages: [] });
   assert.deepEqual(await second, { ok: false, error: "busy" });
   assert.equal(send.mock.callCount(), 2);
+  const readPet = pet("device", signal);
+  const message = send.mock.calls[2].arguments[0];
+  assert.deepEqual(message.request, { op: "pet", deviceId: "device" });
+  await control("response", { requestId: message.requestId, response: { ok: true, state: "working" } });
+  assert.deepEqual(await readPet, { ok: true, state: "working" });
 });
 
 for (const action of ["grant", "revoke", "activity"]) {
@@ -669,3 +675,89 @@ for (const action of ["grant", "revoke", "activity"]) {
     assert.equal(after.devices.find(d => d.id === second.id).allowed, true);
   });
 }
+
+test("pet TLS requests require both grants, return only a state, and never extend chat presence", async t => {
+  let state = "working";
+  const calls = [];
+  const { lan, peer, a, b, id, row, reply, advance } = await replyFixture(t, undefined, deviceId => {
+    calls.push(deviceId);
+    return { ok: true, state, text: "secret", sessionId: "private", reply };
+  });
+  const pet = { ...sync(a), op: "pet" };
+  const poll = fields => request(peer, { ...pet, ...fields });
+  assert.equal((await poll({ key: key() })).error, "revoked");
+  assert.equal((await poll()).error, "denied");
+  lan.grant(id, true);
+  assert.equal((await poll()).error, "denied");
+  lan.activity(id, true);
+  assert.equal((await poll({ key: b })).error, "denied");
+  assert.equal((await poll({ sessionId: row.id })).error, "invalid");
+  assert.deepEqual(calls, []);
+  lan.chat(id, row.id, "write");
+  lan.shareReply(id, reply);
+  const original = lan.snapshot().devices[0].lastSeen;
+  advance(15000);
+  for (state of ["working", "idle", "thinking", "juggling", "sweeping", "carrying", "notification", "error", "attention"]) {
+    assert.deepEqual(await poll(), { v: 1, ok: true, state });
+  }
+  assert.equal(lan.snapshot().devices[0].lastSeen, original);
+  advance(1000);
+  assert.deepEqual(await poll(), { v: 1, ok: true, state });
+  const device = lan.snapshot().devices[0];
+  assert.equal(device.online, false);
+  assert.equal(device.replySessionId, null);
+  assert.deepEqual(device.chats, {});
+  assert.equal((await request(peer, { ...sync(a), op: "history", sessionId: row.id })).error, "offline");
+  state = "private command";
+  assert.deepEqual(await poll(), { v: 1, ok: true, state: "idle" });
+  assert.ok(calls.every(value => value === id));
+  lan.activity(id, false);
+  assert.equal((await poll()).error, "denied");
+  lan.activity(id, true);
+  lan.grant(id, false);
+  assert.equal((await poll()).error, "denied");
+  lan.revoke(id);
+  assert.equal((await poll()).error, "revoked");
+});
+
+test("pet suppresses delayed results after revoke and regrant, and forgets unavailable host state", async t => {
+  const started = Promise.withResolvers(), gate = Promise.withResolvers();
+  let fail = false;
+  const { lan, peer, id, a } = await replyFixture(t, undefined, () => {
+    if (fail) throw Error("unavailable");
+    started.resolve();
+    return gate.promise;
+  });
+  lan.grant(id, true);
+  lan.activity(id, true);
+  const poll = () => request(peer, { ...sync(a), op: "pet" });
+  const waiting = poll();
+  await started.promise;
+  lan.activity(id, false);
+  lan.activity(id, true);
+  gate.resolve({ ok: true, state: "thinking" });
+  assert.equal((await waiting).error, "denied");
+  fail = true;
+  assert.deepEqual(await poll(), { v: 1, ok: true, state: "idle" });
+});
+
+test("pet host timeout aborts its IPC request and returns idle without replaying the prior result", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const started = Promise.withResolvers();
+  let count = 0;
+  const { lan, peer, id, a } = await replyFixture(t, undefined, (_, signal) => {
+    if (++count === 1) return { ok: true, state: "juggling" };
+    started.resolve(signal);
+    return new Promise(() => {});
+  });
+  lan.grant(id, true);
+  lan.activity(id, true);
+  const poll = () => request(peer, { ...sync(a), op: "pet" });
+  assert.deepEqual(await poll(), { v: 1, ok: true, state: "juggling" });
+  const waiting = poll();
+  const signal = await started.promise;
+  t.mock.timers.tick(2001);
+  assert.deepEqual(await waiting, { v: 1, ok: true, state: "idle" });
+  assert.equal(signal.aborted, true);
+  assert.equal(count, 2);
+});

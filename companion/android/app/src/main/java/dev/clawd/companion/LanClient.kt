@@ -179,6 +179,13 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
 
     fun sync(peer: LanCredentials) = exchange(peer, "sync")
 
+    // This operation neither reads sessions nor refreshes the foreground chat lease.
+    fun petState(peer: LanCredentials): String = parsePetState(transmit(peer, JsonObject().apply {
+        addProperty("v", 1)
+        addProperty("op", "pet")
+        addProperty("key", peer.key)
+    }))
+
     // A replacement address never authorizes a new phone or replaces the trusted identity.
     fun reconnect(peer: LanCredentials, invite: LanInvite): LanCredentials {
         if (invite.pin != peer.pin) throw LanFailure("untrusted")
@@ -219,7 +226,12 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
         val raw = Socket()
         // Chat RPCs have a 7 s desktop deadline, separate from connecting and TLS.
         val chatRequest = request.get("op").asString in setOf("send", "history", "result")
-        val timer = deadline.schedule(if (chatRequest) 12000L else 8000L) { runCatching { raw.close() } }
+        val timeout = when {
+            chatRequest -> 12000L
+            request.get("op").asString == "pet" -> 2500L
+            else -> 8000L
+        }
+        val timer = deadline.schedule(timeout) { runCatching { raw.close() } }
         try {
             raw.use {
                 raw.connect(InetSocketAddress(address(peer.host), peer.port), 3000)

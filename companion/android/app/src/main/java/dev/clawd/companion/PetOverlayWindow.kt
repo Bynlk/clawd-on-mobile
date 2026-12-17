@@ -12,8 +12,6 @@ import android.graphics.Region
 import android.hardware.input.InputManager
 import android.hardware.display.DisplayManager
 import android.os.Build
-import android.os.PowerManager
-import android.os.SystemClock
 import android.view.Gravity
 import android.view.Display
 import android.view.WindowInsets
@@ -23,7 +21,6 @@ import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import java.io.File
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 internal data class PetFrame(val image: Bitmap, val region: Region?, val tiles: List<PetBox>)
 
@@ -40,7 +37,13 @@ internal fun loadPetFrame(context: Context, name: String?, sizeDp: Int, legacy: 
             BitmapFactory.decodeFile(File(context.noBackupFilesDir, "pets/$name").path)
         } else null
     })
-    val size = (sizeDp * context.resources.displayMetrics.density).roundToInt().coerceIn(1, 1024)
+    return renderPetFrame(source, petPixels(context, sizeDp), legacy)
+}
+
+internal fun petPixels(context: Context, dp: Int) =
+    (dp * context.resources.displayMetrics.density).roundToInt().coerceIn(1, 1024)
+
+internal fun renderPetFrame(source: Bitmap, size: Int, legacy: Boolean): PetFrame {
     val scale = size.toFloat() / maxOf(source.width, source.height)
     val w = (source.width * scale).roundToInt().coerceAtLeast(1)
     val h = (source.height * scale).roundToInt().coerceAtLeast(1)
@@ -79,7 +82,6 @@ internal class PetOverlayWindow(
         service.createDisplayContext(display).createWindowContext(type, null)
     } else service
     private val manager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    private val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     private val position = service.getSharedPreferences("pet_position", Context.MODE_PRIVATE)
     private var fx = position.getFloat("x", .82f)
     private var fy = position.getFloat("y", .54f)
@@ -90,45 +92,74 @@ internal class PetOverlayWindow(
     private var downX = 0f
     private var downY = 0f
     private var dragging = false
-    private data class Tile(val view: View, val box: PetBox, val params: LayoutParams)
     private val windows = mutableListOf<Tile>()
-    private lateinit var frame: PetFrame
+    private var pressed: Tile? = null
     private var left = 0
     private var top = 0
+    private var native = false
+    private var switching = false
+    private var frameWidth = 0
+    private var frameHeight = 0
 
-    private fun attach(image: Bitmap, box: PetBox, nativeMask: Boolean) {
-        val src = Rect(box.left, box.top, box.right, box.bottom)
-        val dst = Rect(0, 0, box.width, box.height)
-        val view = object : View(context) {
-            private val paint = Paint()
-            override fun onDraw(canvas: Canvas) {
-                canvas.drawBitmap(image, src, dst, paint)
-            }
-        }
-        val params = LayoutParams(
-            box.width, box.height, type, LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL,
-            PixelFormat.TRANSLUCENT
+    private inner class Tile : View(this@PetOverlayWindow.context) {
+        private val paint = Paint()
+        private val src = Rect()
+        private val dst = Rect()
+        private var image: Bitmap? = null
+        val params = WindowManager.LayoutParams(
+            1, 1, this@PetOverlayWindow.type, LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.LEFT
-            x = this@PetOverlayWindow.left + box.left
-            y = this@PetOverlayWindow.top + box.top
-            if (nativeMask) {
-                flags = flags or LayoutParams.FLAG_NOT_TOUCHABLE
-                if (Build.VERSION.SDK_INT >= 31) {
-                    val input = context.getSystemService(Context.INPUT_SERVICE) as InputManager
-                    alpha = input.maximumObscuringOpacityForTouch
-                }
-            }
+            alpha = 0f
         }
-        view.setOnTouchListener { _, event -> touch(event) }
-        manager.addView(view, params)
-        windows.add(Tile(view, box, params))
+
+        init {
+            setOnTouchListener { _, event -> touch(this, event) }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            image?.let { canvas.drawBitmap(it, src, dst, paint) }
+        }
+
+        fun bind(bitmap: Bitmap, box: PetBox?, opacity: Float) {
+            val wasActive = image != null
+            if (!wasActive && box == null) return
+            image = if (box == null) null else bitmap
+            val changed = if (box == null) {
+                params.flags = params.flags or LayoutParams.FLAG_NOT_TOUCHABLE
+                params.alpha = 0f
+                params.width = 1
+                params.height = 1
+                true
+            } else {
+                src.set(box.left, box.top, box.right, box.bottom)
+                dst.set(0, 0, box.width, box.height)
+                val changed = !wasActive || params.width != box.width || params.height != box.height ||
+                    params.x != this@PetOverlayWindow.left + box.left || params.y != this@PetOverlayWindow.top + box.top
+                params.width = box.width
+                params.height = box.height
+                params.x = this@PetOverlayWindow.left + box.left
+                params.y = this@PetOverlayWindow.top + box.top
+                params.alpha = opacity
+                if (!native) params.flags = params.flags and LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                changed
+            }
+            if (changed) manager.updateViewLayout(this, params)
+            invalidate()
+        }
+
+        fun place() {
+            if (image == null) return
+            params.x = this@PetOverlayWindow.left + src.left
+            params.y = this@PetOverlayWindow.top + src.top
+            manager.updateViewLayout(this, params)
+        }
     }
 
-    fun show(next: PetFrame) {
-        close()
-        frame = next
-        val image = frame.image
+    private fun positionFor(image: Bitmap) {
+        frameWidth = image.width
+        frameHeight = image.height
         val bounds = if (Build.VERSION.SDK_INT >= 30) {
             val metrics = manager.currentWindowMetrics
             val bars = metrics.windowInsets.getInsetsIgnoringVisibility(
@@ -141,50 +172,70 @@ internal class PetOverlayWindow(
         }
         maxX = (bounds.width() - image.width).coerceAtLeast(0)
         maxY = (bounds.height() - image.height).coerceAtLeast(0)
-        x = (fx * maxX).roundToInt().coerceIn(0, maxX)
-        y = (fy * maxY).roundToInt().coerceIn(0, maxY)
+        x = (if (dragging) x else (fx * maxX).roundToInt()).coerceIn(0, maxX)
+        y = (if (dragging) y else (fy * maxY).roundToInt()).coerceIn(0, maxY)
         left = x
         top = y
-        // Each legacy window draws exactly its own solid pixels. There is no
-        // input layer to lag behind it, and no window at all over a hole.
-        for (box in frame.tiles) attach(image, box, next.region != null)
+    }
+
+    fun configurationChanged() {
+        frameWidth = 0
+    }
+
+    private var currentMask: Region? = null
+    private val opacity by lazy {
+        if (Build.VERSION.SDK_INT >= 31) {
+            (context.getSystemService(Context.INPUT_SERVICE) as InputManager).maximumObscuringOpacityForTouch
+        } else 1f
+    }
+
+    fun show(next: PetFrame) {
+        if (switching && next.region != null) return
+        if (windows.isNotEmpty() && native != (next.region != null)) close()
+        native = next.region != null
+        if (frameWidth != next.image.width || frameHeight != next.image.height) positionFor(next.image)
+        val initial = windows.isEmpty()
+        // Keep a bounded pool for pre-33 Android. Unused slots are invisible and non-touchable.
+        if (initial) repeat(if (native) 1 else MAX_PET_TILES) {
+            val tile = Tile()
+            manager.addView(tile, tile.params)
+            windows.add(tile)
+        }
+        currentMask = next.region
         val first = windows.first()
-        first.view.post {
+        if (!initial && native && first.isAttachedToWindow && !installMask(first)) return
+        // A live gesture belongs to its original View. Keep that window active even if
+        // a new silhouette has fewer runs. Swapping slots preserves the exact pixel union.
+        val held = pressed?.let { windows.indexOf(it) } ?: -1
+        for ((index, tile) in windows.withIndex()) {
+            val slot = petTileSlot(index, held, next.tiles.size)
+            tile.bind(next.image, next.tiles.getOrNull(slot), if (native) opacity else 1f)
+        }
+        if (initial) first.post {
             if (windows.firstOrNull() !== first) return@post
-            val mask = next.region
-            if (mask != null) {
-                val installed = Build.VERSION.SDK_INT >= 33 && runCatching {
-                    requireNotNull(first.view.rootSurfaceControl).setTouchableRegion(mask)
-                }.isSuccess
-                if (!installed) {
-                    useTiles()
-                    return@post
-                }
+            if (native) {
+                if (!installMask(first)) return@post
                 first.params.flags = first.params.flags and LayoutParams.FLAG_NOT_TOUCHABLE.inv()
                 try {
-                    manager.updateViewLayout(first.view, first.params)
+                    manager.updateViewLayout(first, first.params)
                 } catch (_: RuntimeException) {
                     failure()
                     return@post
                 }
             }
             service.onPetVisible()
-            first.view.post(animation)
         }
     }
 
-    private val animation = object : Runnable {
-        override fun run() {
-            val view = windows.firstOrNull()?.view ?: return
-            val awake = power.isInteractive
-            if (awake && !dragging) {
-                val amplitude = minOf(frame.image.height * .04f, context.resources.displayMetrics.density * 4)
-                val lift = (sin(SystemClock.uptimeMillis() * Math.PI / 1250) * amplitude).roundToInt()
-                move(x, (y + lift).coerceIn(0, maxY))
-            }
-            val interval = if (!awake) 1000L else if (windows.size > 1) 125L else 66L
-            if (windows.firstOrNull()?.view === view) view.postDelayed(this, interval)
+    private fun installMask(first: Tile): Boolean {
+        val installed = Build.VERSION.SDK_INT >= 33 && runCatching {
+            requireNotNull(first.rootSurfaceControl).setTouchableRegion(requireNotNull(currentMask))
+        }.isSuccess
+        if (!installed && !switching) {
+            switching = true
+            useTiles()
         }
+        return installed
     }
 
     private fun move(newLeft: Int, newTop: Int) {
@@ -192,11 +243,7 @@ internal class PetOverlayWindow(
         left = newLeft
         top = newTop
         try {
-            for (tile in windows) {
-                tile.params.x = left + tile.box.left
-                tile.params.y = top + tile.box.top
-                manager.updateViewLayout(tile.view, tile.params)
-            }
+            for (tile in windows) tile.place()
         } catch (_: RuntimeException) {
             failure()
         }
@@ -204,9 +251,11 @@ internal class PetOverlayWindow(
 
     private val dragFrame = Runnable { move(x, y) }
 
-    private fun touch(event: MotionEvent): Boolean {
+    private fun touch(tile: Tile, event: MotionEvent): Boolean {
+        if (pressed != null && pressed !== tile) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                pressed = tile
                 dragging = true
                 downX = event.rawX - left
                 downY = event.rawY - top
@@ -214,16 +263,19 @@ internal class PetOverlayWindow(
             MotionEvent.ACTION_MOVE -> if (dragging) {
                 x = (event.rawX - downX).roundToInt().coerceIn(0, maxX)
                 y = (event.rawY - downY).roundToInt().coerceIn(0, maxY)
-                windows.firstOrNull()?.view?.let { root ->
+                windows.firstOrNull()?.let { root ->
                     root.removeCallbacks(dragFrame)
                     root.postOnAnimation(dragFrame)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> if (dragging) {
+                pressed = null
                 dragging = false
                 fx = x.toFloat() / maxX.coerceAtLeast(1)
                 fy = y.toFloat() / maxY.coerceAtLeast(1)
                 position.edit().putFloat("x", fx).putFloat("y", fy).apply()
+                windows.firstOrNull()?.removeCallbacks(dragFrame)
+                move(x, y)
             }
         }
         return true
@@ -231,11 +283,11 @@ internal class PetOverlayWindow(
 
     fun close() {
         dragging = false
-        windows.firstOrNull()?.view?.let {
-            it.removeCallbacks(animation)
-            it.removeCallbacks(dragFrame)
-        }
-        for (tile in windows.asReversed()) runCatching { manager.removeViewImmediate(tile.view) }
+        pressed = null
+        currentMask = null
+        switching = false
+        windows.firstOrNull()?.removeCallbacks(dragFrame)
+        for (tile in windows.asReversed()) runCatching { manager.removeViewImmediate(tile) }
         windows.clear()
     }
 }

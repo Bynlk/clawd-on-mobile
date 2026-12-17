@@ -12,6 +12,8 @@ const LIMIT = 65536;
 const CHAT_EPOCH_BYTES = 16;
 const CHAT_ROW_OVERHEAD = ',"chat":"write","chatEpoch":""'.length + CHAT_EPOCH_BYTES * 2;
 const ACTIVITIES = new Set(["attention", "interrupted", "running", "done", "idle"]);
+const PET_STATES = new Set(["idle", "thinking", "working", "juggling", "sweeping", "carrying",
+  "notification", "error", "attention"]);
 const random = size => crypto.randomBytes(size).toString("hex");
 const digest = data => crypto.createHash("sha256").update(data).digest("hex");
 const secret = s => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
@@ -113,7 +115,7 @@ function summaries(rows, withActivity = false) {
   return result;
 }
 
-function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date.now, codec, requestChat }) {
+function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date.now, codec, requestChat, requestPet }) {
   const file = path.join(dir, "lan.json");
   const name = label(os.hostname()) ? os.hostname() : "Clawd";
   const sockets = new Set();
@@ -122,6 +124,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   const replies = new Map();
   const chats = new Map();
   const rates = new Map();
+  const petRequests = new Map();
   let state, server, invitation, timer;
   let unsavedRevocation = false;
   let pin = "";
@@ -380,6 +383,33 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     return publish();
   }
 
+  // No seen(), chat access, session cache or device mutation. A delayed reply
+  // belongs to the exact authorized device record and server that requested it.
+  async function handlePet(device) {
+    if (!device) return failure("revoked");
+    if (!device.allowed || !device.activity) return failure("denied");
+    const listener = server;
+    if (!petRequests.has(device)) {
+      const controller = new AbortController();
+      const deadline = setTimeout(() => controller.abort(), 2000);
+      const expired = new Promise(resolve => controller.signal.addEventListener("abort", () => resolve(null), { once: true }));
+      const result = Promise.race([
+        Promise.resolve().then(() => requestPet?.(device.id, controller.signal)), expired,
+      ]).catch(() => null).finally(() => {
+        clearTimeout(deadline);
+        if (petRequests.get(device) === result) petRequests.delete(device);
+      });
+      petRequests.set(device, result);
+    }
+    const response = await petRequests.get(device);
+    const current = state.devices.find(d => d.id === device.id);
+    if (!current) return failure("revoked");
+    if (server !== listener || current !== device || !current.allowed || !current.activity ||
+        response?.error === "denied") return failure("denied");
+    const value = response?.ok === true && PET_STATES.has(response.state) ? response.state : "idle";
+    return { v: 1, ok: true, state: value };
+  }
+
   function handle(req) {
     if (!req || typeof req !== "object" || Array.isArray(req)) return failure("invalid");
     if (req.v !== 1) return failure("version");
@@ -389,6 +419,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     const device = state.devices.find(d => d.hash === hash);
     if (["history", "send", "result"].includes(req.op)) return handleChat(req, device);
     if (Object.keys(req).length !== (pair ? 5 : 3)) return failure("invalid");
+    if (req.op === "pet") return handlePet(device);
     const response = { v: 1, ok: true, name, sessions: [] };
     if (pair) {
       if (!label(req.name) || !secret(req.token)) return failure("invalid");
@@ -445,6 +476,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
 
   async function close() {
     clearInvite();
+    petRequests.clear();
     for (const id of presence.keys()) offline(id);
     sessions = [];
     sessionsWithActivity = [];

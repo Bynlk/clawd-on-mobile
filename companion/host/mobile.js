@@ -99,4 +99,61 @@ function summaries(snapshot, includeActivity = false, entries) {
   return rows;
 }
 
-module.exports = { interfaces, control, summaries, attention, recentNotice, marked };
+// bb0f7767 state-priority.js: choose the logical state before resolving its
+// display hint. Equal priorities retain the first state, but the latest row
+// of that state owns the hint (state-visual-resolver.js).
+const priorities = new Map(Object.entries({
+  error: 8, notification: 7, sweeping: 6, attention: 5, carrying: 4, juggling: 4,
+  executing: 3.5, working: 3, thinking: 2, idle: 1,
+}));
+const hints = new Map([
+  ["clawd-working-thinking.svg", "thinking"],
+  ["clawd-working-juggling.svg", "juggling"],
+  ["clawd-working-conducting.svg", "juggling"],
+  ["clawd-headphones-groove.svg", "juggling"],
+  ["clawd-working-building.svg", "working"],
+  ["clawd-working-typing.svg", "working"],
+  ["clawd-working-debugger.svg", "working"],
+  ["claude-design", "working"],
+]);
+// state.js stores one-shots as idle with the original event in recentEvents.
+// Bound these cues to Clawd's minimum display times, never a stale badge.
+const cueMs = new Map(Object.entries({
+  attention: 4000, error: 5000, sweeping: 5500, notification: 5000, carrying: 3000,
+}));
+
+function petState(snapshot, entries = [], readRuntime, now = Date.now()) {
+  if (!Array.isArray(snapshot?.sessions)) return "idle";
+  const { active } = attention(snapshot, entries.filter(p =>
+    !p?._delayedResolve && !p?.res?.closed && !p?.res?.writableFinished));
+  let best = "idle", hint, latest = -1;
+  for (const s of snapshot.sessions) {
+    if (!s || typeof s.id !== "string" || !s.id || s.headless || s.hiddenFromHud ||
+        s.hudHiddenByPreference || s.state === "sleeping") continue;
+    const raw = readRuntime?.(s.id);
+    if (raw?.headless || raw?.state === "sleeping") continue;
+    const runtime = raw && (!raw.agentId || raw.agentId === s.agentId) &&
+      (!raw.profileId || raw.profileId === (s.profileId || "local")) &&
+      (!raw.codexProfileId || raw.codexProfileId === (s.codexProfileId || "default")) &&
+      (!raw.rawSessionId || raw.rawSessionId === s.rawSessionId) &&
+      (!raw.state || raw.state === s.state) ? raw : null;
+    let state = active.has(s.id) ? "notification" : s.effectiveState ?? s.state;
+    if (state === "idle") {
+      const event = Array.isArray(runtime?.recentEvents) ? runtime.recentEvents.at(-1) : null;
+      const age = now - event?.at;
+      if (Number.isSafeInteger(event?.at) && age >= 0 && age < cueMs.get(event.state)) state = event.state;
+    }
+    const at = Number.isFinite(s.updatedAt) ? s.updatedAt : 0;
+    if (priorities.get(state) > priorities.get(best) || (state === best && at >= latest)) {
+      best = state;
+      latest = at;
+      hint = runtime?.displayHint ?? s.displayHint;
+    }
+  }
+  if (["working", "executing", "thinking", "juggling"].includes(best)) {
+    return hints.get(hint) || (best === "executing" ? "working" : best);
+  }
+  return best;
+}
+
+module.exports = { interfaces, control, summaries, attention, recentNotice, marked, petState };

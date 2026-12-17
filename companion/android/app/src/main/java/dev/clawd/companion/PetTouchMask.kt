@@ -94,3 +94,11 @@ internal fun petTiles(pixels: IntArray, width: Int, height: Int): PetTiles {
     val out = IntArray(pixels.size) { i -> grid[(i / width * h / height) * w + (i % width * w / width)] }
     return PetTiles(out, requireNotNull(partition(out, width, height)))
 }
+
+// Swap the held window with slot zero only when it would otherwise be disabled.
+internal fun petTileSlot(index: Int, held: Int, count: Int): Int = when {
+    held < count -> index
+    index == held -> 0
+    index == 0 -> held
+    else -> index
+}

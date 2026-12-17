@@ -26,7 +26,12 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Persist credentials only. Never save a QR token, grants or session summaries. */
-private class LanVault(app: Application) {
+internal class LanVault(app: Application) {
+    companion object {
+        private val files = Any()
+        private val version = kotlinx.coroutines.flow.MutableStateFlow(0L)
+        val revisions: kotlinx.coroutines.flow.StateFlow<Long> = version
+    }
     private val file = AtomicFile(File(app.noBackupFilesDir, "lan-v1"))
     private val alias = "companion-lan-v1"
 
@@ -41,7 +46,7 @@ private class LanVault(app: Application) {
         return generator.generateKey()
     }
 
-    fun load(): List<LanCredentials> {
+    fun load(): List<LanCredentials> = synchronized(files) {
         val bytes = try { file.readFully() } catch (_: FileNotFoundException) { return emptyList() }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, bytes, 0, 12))
@@ -49,7 +54,7 @@ private class LanVault(app: Application) {
         return Gson().fromJson(json, Array<LanCredentials>::class.java).toList()
     }
 
-    fun save(peers: List<LanCredentials>) {
+    fun save(peers: List<LanCredentials>) = synchronized(files) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key(true))
         check(cipher.iv.size == 12)
@@ -63,6 +68,7 @@ private class LanVault(app: Application) {
             throw e
         }
         check(file.readFully().contentEquals(bytes))
+        version.value = version.value + 1
     }
 }
 

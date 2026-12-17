@@ -10,6 +10,7 @@ const { pathToFileURL } = require("node:url");
 const journey = process.env.CLAWD_LAN_JOURNEY;
 const preview = process.argv.includes("--preview");
 const capture = process.argv.includes("--capture");
+const recording = process.argv.includes("--pet-record");
 if (!process.versions.electron) {
   const { spawnSync } = require("node:child_process");
   const { build } = require("../build");
@@ -36,8 +37,14 @@ if (!process.versions.electron) {
     env.CODEX_HOME = path.join(profile, ".codex");
     env.CLAWD_TEST_CODEX = process.env.CLAWD_TEST_CODEX || "codex.exe";
   }
+  if (recording) {
+    assert.ok(!preview && !capture && !journey);
+    env.CLAWD_PET_ADDRESS = process.env.CLAWD_PET_ADDRESS;
+    env.CLAWD_PET_RUN = fs.mkdtempSync(path.resolve(__dirname, "../.work/motion-"));
+    console.log("Pet recording controls: " + env.CLAWD_PET_RUN);
+  }
   const result = spawnSync(executable, ["--user-data-dir=" + profile, "--disable-background-networking",
-    __filename, ...process.argv.slice(3), root], { cwd: profile, env, windowsHide: true, timeout: preview ? 0 : journey ? 120000 : 45000, stdio: "inherit" });
+    __filename, ...process.argv.slice(3), root], { cwd: profile, env, windowsHide: true, timeout: preview ? 0 : recording ? 1860000 : journey ? 120000 : 45000, stdio: "inherit" });
   if (result.error) throw result.error;
   assert.equal(result.status, 0);
   assert.equal(fs.readFileSync(path.join(profile, "result"), "utf8"), "passed");
@@ -68,7 +75,8 @@ if (!process.versions.electron) {
     ipcMain.handle("settings:get-startup-render-state", () => ({}));
     ipcMain.handle("doctor:run-checks", () => []);
     let badge = "running";
-    const fixture = journey && require("./journey-thread")(profile, src, () => badge);
+    const fixture = recording ? require("./pet-record")(profile, src)
+      : journey && require("./journey-thread")(profile, src, () => badge);
     host.start({ ipcMain, getSettingsWindow: () => win,
       profile: preview ? path.resolve(__dirname, "../.work/preview-android") : undefined,
       confirmReply: journey ? async (_window, item) => {
@@ -150,6 +158,12 @@ if (!process.versions.electron) {
       await until("!!" + android);
       assert.equal((await read()).status, "running");
       await run(android + ".click()");
+      if (recording) {
+        try { await fixture.run(run, read); }
+        finally { host.stop(); fixture.close(); }
+        fs.writeFileSync(path.join(profile, "result"), "passed");
+        return;
+      }
       if (cycle === 0) await screenshot("android");
       if (cycle === 0 && journey) {
         const action = prefix => "document.querySelector('[data-settings-focus-key^=lan-" + prefix + "]')";

@@ -5,7 +5,7 @@ const path = require("node:path");
 const { randomBytes } = require("node:crypto");
 
 const pending = new Map();
-async function requestChat(send, request, signal) {
+async function requestHost(send, request, signal) {
   const requestId = randomBytes(16).toString("hex");
   try {
     return await new Promise((resolve, reject) => {
@@ -32,7 +32,8 @@ serve((message, send) => {
       const dir = process.argv[2];
       if (!dir || !path.isAbsolute(dir)) throw Error("Missing profile");
       lan ??= require("./lan").createLan({ dir, onChange: emit,
-        requestChat: (request, signal) => requestChat(send, request, signal),
+        requestChat: (request, signal) => requestHost(send, request, signal),
+        requestPet: (deviceId, signal) => requestHost(send, { op: "pet", deviceId }, signal),
         codec: require("./codec").profileCodec(message.profileKey) });
       await lan.start(host, 39847);
     } else if (op === "stop") await lan.stop();

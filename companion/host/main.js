@@ -4,7 +4,7 @@ const { pathToFileURL } = require("node:url");
 const path = require("node:path");
 const { createRuntime } = require("./host/runtime");
 
-const { interfaces, control, summaries } = require("./host/mobile");
+const { interfaces, control, summaries, petState } = require("./host/mobile");
 const { profileKey } = require("./host/profile");
 const replies = require("./host/replies");
 const { createChat } = require("./host/chat");
@@ -47,6 +47,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   // Only a new desktop grant/start may reopen the corresponding boundary.
   const recipients = new Map();
   const blocked = new Set();
+  const activityBlocked = new Set();
   const reopening = new Set();
   let stopped = false;
   function freeze(id) {
@@ -105,7 +106,21 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
     history: chatOptions?.history,
     confirm: chatOptions?.confirm || (item => confirmChat(getSettingsWindow(), item)),
   });
-  const runtime = factory({ profile, onRequest: request => chat?.request(request) || { ok: false, error: "denied" },
+  function onRequest(request) {
+    const denied = { ok: false, error: "denied" };
+    if (closed) return denied;
+    if (request?.op !== "pet") return chat?.request(request) || denied;
+    // Background pet polling is authorized separately from chat presence.
+    const lan = runtime.snapshot().lan;
+    const device = lan?.running && lan.devices.find(d => d.id === request.deviceId);
+    if (!device || !canShare(device) || !device.activity || activityBlocked.has(device.id)) return denied;
+    try {
+      return { ok: true, state: petState(readSessions?.(), pending?.(), readRuntime) };
+    } catch {
+      return { ok: true, state: "idle" };
+    }
+  }
+  const runtime = factory({ profile, onRequest,
     onChange(snapshot) {
     if (closed) return;
     reconcileRecipients(snapshot.lan, snapshot.failed);
@@ -154,6 +169,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       if (args.length !== 1) throw Error("Expected one Android action");
       const command = control(args[0]);
       if (command.op === "stop") freeze();
+      if (command.op === "activity" && !command.allowed) activityBlocked.add(command.id);
       if (command.op === "revoke" || (command.op === "grant" && !command.allowed)) freeze(command.id);
       const token = recipients.get(command.id);
       const owner = target();
@@ -184,7 +200,11 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       }
       if (command.op === "grant" && command.allowed && blocked.has(command.id)) reopening.add(command.id);
       if (command.op === "start") stopped = false;
-      try { return runtime.android(command); }
+      try {
+        const result = runtime.android(command);
+        if (command.op === "activity" && command.allowed) activityBlocked.delete(command.id);
+        return result;
+      }
       catch (error) {
         if (command.op === "start") freeze();
         if (command.op === "grant" && command.allowed) reopening.delete(command.id);
