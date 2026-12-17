@@ -5,12 +5,16 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.36</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 36 次更新 · 需关注状态说明　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.37</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 37 次更新 · 提醒隐私与去重　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l37">2026-12-18 · 37 · 提醒隐私与去重</h3>
+<ul>
+<li>以独立内存模型验证电脑提示与中断的去重。初次同步、恢复连接及重授只建立基线，撤权和后台重置使旧候选失效。候选不携带来源或正文，未接入生产同步或系统通知。</li>
+</ul>
 <h3 id="l36">2026-12-18 · 36 · 需关注状态说明</h3>
 <ul>
 <li>列表、筛选和详情区分电脑提示与中断。可写对话遇提示说明发送暂停，只读对话明确电脑仅授权查看。本次发送因忙碌未提交时保留草稿并提示先核对再试。查回执时保留未确认状态。手机不据此判断是否有提问或审批，授权和发送条件保持不变。</li>
@@ -249,7 +253,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.36 · 2026-12-18 · 需关注状态说明 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.37 · 2026-12-18 · 提醒隐私与去重 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -544,6 +548,9 @@
 <p>0.36 · A10 需关注状态说明。现有 attention 可能来自近期提示、运行状态或仍在等待的桌面请求，不能单独证明存在审批或提问。保持原信号、来源、排序、筛选、授权和发送条件。会话列表、筛选、只读详情和授权对话的中英文提示应区分电脑提示与已中断，指出需到电脑核对；无可靠信息时不推断动作。不能把通用忙碌回包写成等待审批。不新增审批、回答或自动操作。</p>
 <p>前端负责 SessionBrowser.kt、DevicesPage.kt、ChatDialog.kt 及入口整合，设计负责 browser.xml、live_chat.xml 和必要独立文案资源，交互负责合成界面与同名多机、提示消失和发送条件回归。后端以已有宿主纯测试核对状态来源，补隔离回归并做 Android 全量。仅按现有匿名状态判断，禁止传输或记录请求内容，真实审批通道仍未启用。</p>
 <p>0.36 自动化验收 100%。宿主隔离测试 22 项通过，Android 单元 128 项通过，含界面 222 项通过、2 项截图测试跳过。普通提示与请求投影相同，手机不收请求内容。合成双机验证同名目标、提示消失和中断筛选。可写会话提示消失后恢复输入，只读保持不可发送。中断沿用原授权，合成提交一次收到明确忙碌后保留草稿，未自动重发。独立复核与修订盲审通过。电脑核对属于建议，合法手动重试仍可用，文案可能被理解为强制步骤。设备编号对应实体电脑及详情确定按钮的含义仍可改善。静图不证明真实投递，未接入实际提问或审批。</p>
+<p>0.37 · A13 提醒隐私和去重。只验证纯逻辑，消费 LanRecovery 已通过取消检查并由 LanController 接受的全量设备快照。复用 visibleSessions 的在线、摘要授权及 SessionRow.needsAttention 规则。以设备 ID 与会话 ID 二元组隔离，只识别明确上报的活动状态。初次、离线重连、重新授权、前台恢复、会话重现仅建立基线。连续可见时首次转为电脑提示或已中断才产生对应候选，同类更新不重报，恢复正常后可再次触发。</p>
+<p>后端新增 StatusNotices.kt、StatusNoticesTest.kt。按快照清理已移除、无权限、活动缺失、未知及身份冲突的行，后台重置。仅内存保留必要身份与状态。候选为不含来源和正文的临时对象，消费前核对最新快照与身份，仅本轮可领取一次，收到下一轮快照即丢弃所有未消费候选。撤权、状态改变、会话移除、暂停或丢失连接立即作废。无独立有效期的状态以同步有效性为准，聊天授权和临时回复到期不授予提醒权限。交互独立编写 StatusNoticeJourneyTest.kt，用合成多机序列核对实际列表与候选，验证重复、迟到、撤权、重连和隐私；不接系统通知、不落盘、不启动后台任务、不推断审批或提问。</p>
+<p>0.37 自动化验收 100%。Android 单元 136 项通过，含界面 230 项通过、2 项截图测试跳过。独立代码复核及两人轨迹盲审通过。单元测试按同机不同会话、异机同会话 ID 及重排验证隔离，候选无实例字段，领取仅返回类型。三份合成轨迹只含事件、计数和领取类型，无法单独证明来源。冲突行仍计入现有列表，模型对该身份不产生候选。尚无生产调用，后续接入须按顺序传入全部已接受的设备状态、在暂停时重置并于当轮同步领取。未验证真实操作、通知跳转或系统送达。</p>
 <h3>P2 · 实时会话工作台</h3>
 <p>按第 07 章继续。复用已授权的会话摘要渠道，限定为工作状态、需关注提示和更新时间，拒绝正文与命令。新增状态必须按设备显式授权，不自动扩展旧授权。上游状态只能证明最近事件，不能当作仍有效的审批。Android 近期列表与树形优先展示中断、提示，支持筛选和一键定位；保留同名电脑隔离及无数据回退。</p>
 <p>修改 host 的摘要适配与授权面板、插件白名单、Android 会话模型与浏览页、测试。验收旧版字段缺失、未知状态、取消授权、更新重排、搜索、无结果与设备断线，检查真实插件到 JVM 的状态变化。风险为状态过时、越权及动态列表误触。禁止启动真实终端。</p>
@@ -873,7 +880,7 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A13 通知</td>
-<td data-field="当前证据">桌宠服务通知已实装，0.35 补应用通知权限与桌宠通道诊断</td>
+<td data-field="当前证据">桌宠服务通知已实装，0.35 补应用通知权限与桌宠通道诊断，0.37 仅验证提醒隐私与去重模型</td>
 <td data-field="剩余与下一步验收">实机复查权限弹窗和设置跳转，分类、隐私预览、去重、跳转原会话、业务提醒与审批操作待做，外部推送可选</td>
 </tr>
 <tr>
@@ -948,4 +955,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.36</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.37</footer></main></div></body></html>
