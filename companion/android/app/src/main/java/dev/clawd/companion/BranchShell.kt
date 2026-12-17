@@ -138,7 +138,13 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
                         pages.SaveableStateProvider(tab.name) {
                             if (tab == Tab.Devices) {
                                 DevicesPage(lan) { Glyph(Tab.Devices, MaterialTheme.colorScheme.primary, Modifier.size(38.dp)) }
-                            } else PreferencesPage(prefs)
+                            } else {
+                                PreferencesPage(
+                                    prefs,
+                                    diagnosticsSnapshot = { lan.pairingLoad to lan.devices },
+                                    onDevices = { if (tab == Tab.Me) tab = Tab.Devices },
+                                )
+                            }
                         }
                     }
                 }

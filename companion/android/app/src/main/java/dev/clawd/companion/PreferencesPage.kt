@@ -27,7 +27,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable
-internal fun PreferencesPage(prefs: Preferences) {
+internal fun PreferencesPage(
+    prefs: Preferences,
+    diagnosticsSnapshot: (() -> Pair<PairingLoad, List<LanDevice>>)? = null,
+    onDevices: () -> Unit = {},
+) {
     val context = LocalContext.current
     val version = remember(context) { installedVersion(context) }
     Column(
@@ -45,8 +49,50 @@ internal fun PreferencesPage(prefs: Preferences) {
             }
         }
         GroupOrderPicker(prefs)
+        if (diagnosticsSnapshot != null) ConnectionDiagnosticsPreferences(diagnosticsSnapshot, onDevices)
         InstalledVersionCard(version)
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun ConnectionDiagnosticsPreferences(
+    snapshot: () -> Pair<PairingLoad, List<LanDevice>>,
+    onDevices: () -> Unit,
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val openDevices by rememberUpdatedState(onDevices)
+    var request by remember { mutableStateOf<Any?>(null) }
+    var mounted by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycle) {
+        mounted = true
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) request = null
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            mounted = false
+            request = null
+        }
+    }
+    fun interactive() = mounted && lifecycle.currentState == Lifecycle.State.RESUMED
+    ConnectionDiagnosticsEntry {
+        if (interactive() && request == null) request = Any()
+    }
+    request?.let { opened ->
+        val (load, devices) = snapshot()
+        val report = remember(load, devices) { connectionDiagnostics(load, devices) }
+        ConnectionDiagnosticsDialog(
+            report,
+            onDismiss = { if (request === opened) request = null },
+            onDevices = {
+                if (interactive() && request === opened) {
+                    request = null
+                    openDevices()
+                }
+            },
+        )
     }
 }
 

@@ -1,0 +1,27 @@
+<resources>
+    <string name="diagnostics_loaded">已读取保存的配对</string>
+    <string name="diagnostics_empty">尚未配对电脑</string>
+    <string name="diagnostics_next_title">优先建议</string>
+    <string name="diagnostics_title">连接诊断</string>
+    <string name="diagnostics_devices">查看设备</string>
+    <string name="diagnostics_close">关闭</string>
+    <string name="diagnostics_loading">正在读取已保存的配对…</string>
+    <string name="diagnostics_failed">无法读取已保存的配对。</string>
+    <string name="diagnostics_identity">身份异常 · %1$d</string>
+    <string name="diagnostics_revoked">配对已撤销 · %1$d</string>
+    <string name="diagnostics_unauthorized">摘要未获授权 · %1$d</string>
+    <string name="diagnostics_sync">同步异常 · %1$d</string>
+    <string name="diagnostics_offline">已断线 · %1$d</string>
+    <string name="diagnostics_connecting">正在连接 · %1$d</string>
+    <string name="diagnostics_ready">在线已授权 · %1$d</string>
+    <string name="diagnostics_next_identity">重新连接前，请先核对电脑身份。</string>
+    <string name="diagnostics_next_revoked">请在电脑上检查已撤销的配对。</string>
+    <string name="diagnostics_next_unauthorized">请在电脑上检查是否已授权共享会话摘要。</string>
+    <string name="diagnostics_next_sync">请前往设备页检查同步状态。</string>
+    <string name="diagnostics_next_offline">请检查网络和电脑的局域网设置。</string>
+    <string name="diagnostics_next_connecting">请等待连接完成。</string>
+    <string name="diagnostics_next_ready">所有已配对电脑均可共享会话摘要。</string>
+    <string name="diagnostics_next_empty">请前往设备页配对电脑。</string>
+    <string name="diagnostics_next_loading">请等待已保存的配对读取完成。</string>
+    <string name="diagnostics_next_failed">请前往设备页重试读取已保存的配对。</string>
+</resources>

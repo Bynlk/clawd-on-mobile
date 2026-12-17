@@ -1,0 +1,27 @@
+<resources>
+    <string name="diagnostics_loaded">Saved pairings loaded</string>
+    <string name="diagnostics_empty">No computers paired</string>
+    <string name="diagnostics_next_title">Recommended next step</string>
+    <string name="diagnostics_title">Connection diagnostics</string>
+    <string name="diagnostics_devices">View devices</string>
+    <string name="diagnostics_close">Close</string>
+    <string name="diagnostics_loading">Loading saved pairings…</string>
+    <string name="diagnostics_failed">Couldn’t load saved pairings.</string>
+    <string name="diagnostics_identity">Identity issue · %1$d</string>
+    <string name="diagnostics_revoked">Pairing revoked · %1$d</string>
+    <string name="diagnostics_unauthorized">Summary access not granted · %1$d</string>
+    <string name="diagnostics_sync">Sync issue · %1$d</string>
+    <string name="diagnostics_offline">Disconnected · %1$d</string>
+    <string name="diagnostics_connecting">Connecting · %1$d</string>
+    <string name="diagnostics_ready">Online with access · %1$d</string>
+    <string name="diagnostics_next_identity">Check the computer identity before reconnecting.</string>
+    <string name="diagnostics_next_revoked">Check the revoked pairing on the computer.</string>
+    <string name="diagnostics_next_unauthorized">On the computer, check whether session summary access is allowed.</string>
+    <string name="diagnostics_next_sync">Open Devices to check the sync status.</string>
+    <string name="diagnostics_next_offline">Check the network and LAN settings on the computer.</string>
+    <string name="diagnostics_next_connecting">Wait for the connection to finish.</string>
+    <string name="diagnostics_next_ready">All paired computers can share session summaries.</string>
+    <string name="diagnostics_next_empty">Open Devices to pair a computer.</string>
+    <string name="diagnostics_next_loading">Wait for saved pairings to load.</string>
+    <string name="diagnostics_next_failed">Open Devices to retry loading saved pairings.</string>
+</resources>
