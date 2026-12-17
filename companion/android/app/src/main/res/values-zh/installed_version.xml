@@ -1,0 +1,9 @@
+<resources>
+    <string name="installed_version_title">关于与版本</string>
+    <string name="installed_version_unavailable">无法读取当前安装的应用版本信息。</string>
+    <string name="installed_version_name">版本</string>
+    <string name="installed_version_code">构建号</string>
+    <string name="installed_version_debug">调试</string>
+    <string name="installed_version_debug_on">已开启</string>
+    <string name="installed_version_debug_off">已关闭</string>
+</resources>

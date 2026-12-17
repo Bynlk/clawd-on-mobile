@@ -1,0 +1,9 @@
+<resources>
+    <string name="installed_version_title">About this app</string>
+    <string name="installed_version_unavailable">Installed version information is unavailable.</string>
+    <string name="installed_version_name">Version</string>
+    <string name="installed_version_code">Build number</string>
+    <string name="installed_version_debug">Debugging</string>
+    <string name="installed_version_debug_on">Enabled</string>
+    <string name="installed_version_debug_off">Disabled</string>
+</resources>

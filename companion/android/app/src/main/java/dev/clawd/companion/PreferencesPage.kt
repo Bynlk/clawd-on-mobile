@@ -28,6 +28,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable
 internal fun PreferencesPage(prefs: Preferences) {
+    val context = LocalContext.current
+    val version = remember(context) { installedVersion(context) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -43,6 +45,7 @@ internal fun PreferencesPage(prefs: Preferences) {
             }
         }
         GroupOrderPicker(prefs)
+        InstalledVersionCard(version)
         Spacer(Modifier.height(8.dp))
     }
 }
