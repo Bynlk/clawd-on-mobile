@@ -1,0 +1,5 @@
+<resources>
+    <string name="navigation_attention_state">全部会话中有 %1$d 个需关注</string>
+    <string name="navigation_attention_overflow">99+</string>
+    <string name="navigation_attention_badge_label">需关注</string>
+</resources>

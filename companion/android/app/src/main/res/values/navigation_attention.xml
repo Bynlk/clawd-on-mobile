@@ -1,0 +1,5 @@
+<resources>
+    <string name="navigation_attention_state">Sessions needing attention across all devices: %1$d</string>
+    <string name="navigation_attention_overflow">99+</string>
+    <string name="navigation_attention_badge_label">Attention</string>
+</resources>

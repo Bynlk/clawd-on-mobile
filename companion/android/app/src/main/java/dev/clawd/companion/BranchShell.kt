@@ -25,12 +25,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -104,6 +109,8 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
     val filters = remember { BrowserFilter() }
     val pages = rememberSaveableStateHolder()
     val pairingLoad = lan.pairingLoad
+    val devices = lan.devices
+    val attentionCount = remember(devices) { navigationAttentionCount(devices) }
     BackHandler(tab != Tab.Sessions) { tab = Tab.Sessions }
     Surface(color = MaterialTheme.colorScheme.background) {
         Column(
@@ -136,7 +143,7 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
                     }
                 }
             }
-            BranchBar(tab) { tab = it }
+            BranchBar(tab, attentionCount) { tab = it }
         }
     }
 }
@@ -255,7 +262,7 @@ private fun SessionOfflinePlaceholder(sync: ChatSync, close: () -> Unit) {
 }
 
 @Composable
-private fun BranchBar(tab: Tab, select: (Tab) -> Unit) {
+private fun BranchBar(tab: Tab, attentionCount: Int, select: (Tab) -> Unit) {
     Row(
         Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
             .widthIn(max = 322.dp).fillMaxWidth().clip(RoundedCornerShape(36.dp))
@@ -263,19 +270,47 @@ private fun BranchBar(tab: Tab, select: (Tab) -> Unit) {
     ) {
         Tab.entries.forEach { item ->
             val selected = tab == item
+            val count = if (item == Tab.Sessions) attentionCount else 0
+            val attentionSemantics = if (count > 0) {
+                val description = stringResource(R.string.navigation_attention_state, count)
+                Modifier.semantics { stateDescription = description }
+            } else Modifier
             val ink = if (selected) Color.White else Color(0xFFC5C5D7)
             Column(
                 Modifier.weight(1f).heightIn(min = 54.dp).clip(RoundedCornerShape(28.dp))
                     .background(if (selected) Color(0xFF41415E) else Color.Transparent)
                     .testTag("tab-${item.name}")
+                    .then(attentionSemantics)
                     .selectable(selected = selected, role = Role.Tab) { select(item) }.padding(vertical = 5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
             ) {
-                Glyph(item, ink)
-                Text(stringResource(item.label), fontSize = 12.sp, lineHeight = 18.sp, color = ink,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                if (item == Tab.Sessions) NavigationAttentionBadge(count) { Glyph(item, ink) }
+                else Glyph(item, ink)
+                NavigationLabel(stringResource(item.label), selected, ink)
             }
         }
+    }
+}
+
+@Composable
+private fun NavigationLabel(label: String, selected: Boolean, color: Color) {
+    val weight = if (selected) FontWeight.Bold else FontWeight.Medium
+    val style = LocalTextStyle.current.copy(fontWeight = weight, lineHeight = 18.sp)
+    val measurer = rememberTextMeasurer()
+    val roundingMargin = with(LocalDensity.current) { 2.dp.roundToPx() }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
+        // Leave room for pixel rounding between the probe and the final text layout.
+        val probeWidth = (constraints.maxWidth - roundingMargin).coerceAtLeast(0)
+        val fontSize = (48 downTo 24).firstOrNull { quarterSp ->
+            !measurer.measure(
+                AnnotatedString(label),
+                style = style.copy(fontSize = (quarterSp / 4f).sp),
+                softWrap = false,
+                maxLines = 1,
+                constraints = Constraints(maxWidth = probeWidth),
+            ).hasVisualOverflow
+        }?.let { (it / 4f).sp } ?: 6.sp
+        Text(label, style = style.copy(fontSize = fontSize), color = color, softWrap = false, maxLines = 1)
     }
 }
 
