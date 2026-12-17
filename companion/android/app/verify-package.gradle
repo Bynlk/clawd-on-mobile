@@ -1,16 +1,135 @@
 import java.util.zip.ZipFile
 
+// aapt2 xmltree emits the resolved value first, followed by an optional raw string.
+// Keep the owning element and framework resource ID in the comparison.
+class DebugManifestCheck {
+    private static final String NS = 'http://schemas.android.com/apk/res/android:'
+    private static final String MAJOR = 'A: ' + NS + 'versionCodeMajor(0x01010576)='
+
+    static Map<String, Map> fields(def config) {
+        def expected = [:]
+        def field = { owner, name, id, value ->
+            def attr = id ? NS + name + '(0x' + id + ')' : name
+            expected[name] = [owner: owner, attr: attr, value: value.toString()]
+        }
+        field('manifest', 'package', null, '"' + config.applicationId + '"')
+        field('manifest', 'versionCode', '0101021b', config.versionCode)
+        field('manifest', 'versionName', '0101021c', '"' + config.versionName + '"')
+        field('uses-sdk', 'minSdkVersion', '0101020c', config.minSdk)
+        field('uses-sdk', 'targetSdkVersion', '01010270', config.targetSdk)
+        field('application', 'allowBackup', '01010280', false)
+        field('application', 'usesCleartextTraffic', '010104ec', false)
+        return expected
+    }
+
+    static Map<String, Integer> verify(List<String> lines, Map expected) {
+        def stack = []
+        def elements = [] as Set
+        def found = [:]
+        boolean majorSeen = false
+        lines.eachWithIndex { String line, int index ->
+            def token = line.trim()
+            int indent = line.indexOf(token)
+            if (token.startsWith('E: ')) {
+                while (stack && stack.last().indent >= indent) stack.removeLast()
+                def tag = token.substring(3).tokenize().first()
+                if (tag in ['manifest', 'application', 'uses-sdk']) {
+                    boolean validParent = tag == 'manifest' ? stack.empty :
+                        (stack.size() == 1 && stack.first().tag == 'manifest')
+                    if (!validParent || !elements.add(tag)) throw new GradleException("Unexpected element: $tag")
+                }
+                stack.add([tag: tag, indent: indent])
+            } else if (token.startsWith('A: ') && stack) {
+                // defaultConfig supplies only the low 32 bits of PackageInfo.longVersionCode.
+                if (stack.last().tag == 'manifest' && token.startsWith('A: ' + NS + 'versionCodeMajor(')) {
+                    if (majorSeen || indent <= stack.last().indent || token != MAJOR + '0') {
+                        throw new GradleException('Invalid manifest field: versionCodeMajor')
+                    }
+                    majorSeen = true
+                }
+                expected.each { name, spec ->
+                    if (stack.last().tag == spec.owner && token.startsWith('A: ' + spec.attr + '=')) {
+                        def value = token.substring(token.indexOf('=') + 1)
+                        if (indent <= stack.last().indent || found.containsKey(name) ||
+                                !(value == spec.value || value == spec.value + ' (Raw: ' + spec.value + ')')) {
+                            throw new GradleException("Invalid manifest field: $name")
+                        }
+                        found[name] = index
+                    }
+                }
+            }
+        }
+        expected.keySet().each { name ->
+            if (!found.containsKey(name)) throw new GradleException("Missing manifest field: $name")
+        }
+        return found
+    }
+
+    // Mutate copies of the exact dump, never the APK. Require the intended failure.
+    static void check(String dump, Map expected) {
+        def lines = dump.readLines()
+        def found = verify(lines, expected)
+        def low = lines[found.versionCode]
+        def high = low.substring(0, low.indexOf('A:')) + MAJOR
+        def copyWithoutMajor = lines.findAll { !it.trim().startsWith(MAJOR) }
+        int position = copyWithoutMajor.indexOf(low) + 1
+        copyWithoutMajor.add(position, high + '0')
+        verify(copyWithoutMajor, expected)
+        copyWithoutMajor[position] = high + '1'
+        try {
+            verify(copyWithoutMajor, expected)
+            throw new GradleException('Accepted nonzero versionCodeMajor')
+        } catch (GradleException failure) {
+            if (failure.message != 'Invalid manifest field: versionCodeMajor') throw failure
+        }
+        println 'APK build number: versionCodeMajor absent or zero'
+        println 'Dump high bits: low unchanged, versionCodeMajor=0 accepted, versionCodeMajor=1 rejected'
+        found.each { name, index ->
+            println "APK field: ${expected[name].owner}.$name=${expected[name].value}"
+        }
+        found.each { name, index ->
+            def original = lines[index]
+            def value = expected[name].value
+            def replacementValue = value == 'false' ? 'true' :
+                (value.startsWith('"') ? value.dropRight(1) + '.other"' : value + '0')
+            def bad = original.substring(0, original.indexOf('=') + 1) + replacementValue
+            def cases = [changed: [bad], missing: [], duplicate: [original, original], misplaced: []]
+            cases.each { kind, replacement ->
+                def copy = new ArrayList(lines)
+                copy.remove((int) index)
+                copy.addAll(index, replacement)
+                if (kind == 'misplaced') {
+                    copy.add('      E: other (line=1)')
+                    copy.add('        ' + original.trim())
+                }
+                try {
+                    verify(copy, expected)
+                } catch (GradleException failure) {
+                    def reason = kind in ['changed', 'duplicate'] ? 'Invalid' : 'Missing'
+                    if (failure.message == reason + ' manifest field: ' + name) return
+                    throw failure
+                }
+                throw new GradleException("Accepted $kind manifest field: $name")
+            }
+            println "Dump copy: $name changed=$replacementValue, missing, duplicate, misplaced: all rejected"
+        }
+    }
+}
+
 // Inspect the actual unsigned contents, including every DEX and both Android string pool encodings.
 def verifyPackage = tasks.register('verifyBranchPackage') {
     dependsOn 'packageDebug'
     def aapt = new File(android.sdkDirectory, "build-tools/${android.buildToolsVersion}/" +
         (System.getProperty('os.name').startsWith('Windows') ? 'aapt2.exe' : 'aapt2'))
     def apk = layout.buildDirectory.file('outputs/apk/debug/app-debug.apk')
+    def expected = DebugManifestCheck.fields(android.defaultConfig)
+    inputs.property('expectedManifest', expected)
     inputs.file(apk)
     doLast {
         def manifest = providers.exec {
             commandLine aapt, 'dump', 'xmltree', '--file', 'AndroidManifest.xml', apk.get().asFile
         }.standardOutput.asText.get()
+        DebugManifestCheck.check(manifest, expected)
         // Match complete attributes in their own element, never a prefix in the string pool.
         def nodes = manifest.split(/(?m)^\s*E: /)
         ['SYSTEM_ALERT_WINDOW', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_SPECIAL_USE'].each { permission ->
