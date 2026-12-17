@@ -58,6 +58,27 @@ test("latest event is a coarse attention flag, gated separately from summary acc
   assert.throws(() => control({ op: "activity", id: "a".repeat(32), allowed: "false" }));
 });
 
+test("a notice and a live question have the same anonymous projection and cannot authorize decisions", () => {
+  const session = { id: "opaque", agentId: "codex", badge: "running", updatedAt: 42 };
+  const read = (extra, entries = [], enabled = true) =>
+    summaries({ sessions: [{ ...session, ...extra }] }, enabled, entries);
+  const notice = read({ lastEvent: { rawEvent: "Notification", body: "private" } });
+  assert.equal(notice[0].activity, "attention");
+  const pending = { sessionId: session.id, question: "private", tool: "private", res: {} };
+  for (const rawEvent of ["PermissionRequest", "CodexUserInputRequest", "Elicitation"]) {
+    assert.deepEqual(read({ lastEvent: { rawEvent } }), notice);
+  }
+  assert.deepEqual(read({ pendingAttention: true }), notice);
+  assert.deepEqual(read({}, [pending]), notice);
+  assert.deepEqual(read({}, [pending], false), read({}, [], false));
+  assert.equal(read({}, [{ ...pending, res: { writableEnded: true } }])[0].activity, "running");
+  assert.equal(read({ badge: "interrupted" })[0].activity, "interrupted");
+  assert.deepEqual(Object.keys(notice[0]).sort(), ["activity", "agent", "id", "project", "title", "updatedAtMillis"]);
+  for (const op of ["approve", "deny", "answer"]) {
+    assert.throws(() => control({ op, id: "a".repeat(32), sessionId: notice[0].id }));
+  }
+});
+
 test("live requests override done, isolate scoped threads and never disclose the request", () => {
   const base = { agentId: "codex", rawSessionId: "codex:thread", cwd: "C:\\private\\app", badge: "done" };
   const snapshot = { sessions: [

@@ -24,10 +24,10 @@
     <string name="browser_jump">全局需关注 · 打开 %1$s</string>
     <string name="browser_no_attention">暂无需关注的会话。</string>
     <string name="browser_clear">清除筛选</string>
-    <string name="browser_event_attention">最近有提示</string>
+    <string name="browser_event_attention">电脑有提示</string>
     <string name="browser_event_interrupted">已中断</string>
     <string name="browser_event_running">工作中</string>
     <string name="browser_event_done">已完成</string>
     <string name="browser_event_idle">空闲</string>
-    <string name="browser_event_note">仅显示电脑最近上报的事件。是否仍需处理，请在电脑上确认。</string>
+    <string name="browser_event_note">这里显示电脑最近上报的状态。请到对应电脑核对详情。</string>
 </resources>

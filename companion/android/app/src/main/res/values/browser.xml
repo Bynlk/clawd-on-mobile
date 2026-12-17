@@ -24,10 +24,10 @@
     <string name="browser_jump">Needs attention across devices · Open %1$s</string>
     <string name="browser_no_attention">No sessions need attention.</string>
     <string name="browser_clear">Clear filters</string>
-    <string name="browser_event_attention">Recent alert</string>
+    <string name="browser_event_attention">Computer alert</string>
     <string name="browser_event_interrupted">Interrupted</string>
     <string name="browser_event_running">Running</string>
     <string name="browser_event_done">Completed</string>
     <string name="browser_event_idle">Idle</string>
-    <string name="browser_event_note">This is the last event reported by the computer. Check the desktop for any outstanding requests.</string>
+    <string name="browser_event_note">This is the latest status reported by the computer. Check that computer for details.</string>
 </resources>

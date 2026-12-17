@@ -56,7 +56,8 @@ class SessionTreeSmoke {
         compose.onNodeWithText(compose.activity.getString(R.string.browser_jump, "second")).performClick()
         assertEquals(second, opened)
         compose.onNodeWithText("需关注 · 1").performClick()
-        compose.onNodeWithText("最近有提示").assertExists()
+        compose.onNode(hasTestTag("recent-session-row") and
+            hasText(compose.activity.getString(R.string.browser_event_attention))).assertExists()
         compose.onNodeWithText("first").assertDoesNotExist()
         compose.onNodeWithText("项目").performClick()
         val stopped = first.copy(activity = "interrupted")
@@ -65,7 +66,8 @@ class SessionTreeSmoke {
         compose.onNodeWithText("最近").performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.browser_jump, "first")).performClick()
         assertEquals(stopped, opened)
-        compose.onNodeWithText("已中断").assertExists()
+        compose.onNode(hasTestTag("recent-session-row") and
+            hasText(compose.activity.getString(R.string.browser_event_interrupted))).assertExists()
         compose.runOnIdle { rows.value = listOf(first) }
         compose.onNodeWithText("暂无需关注的会话。").assertExists()
         compose.onNodeWithText("清除筛选").performClick()

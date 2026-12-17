@@ -58,7 +58,8 @@ internal fun ChatDialog(
         var cleanupFailed by remember { mutableStateOf(false) }
         var sending by remember { mutableStateOf(false) }
         val draft = chat.drafts[row]
-        val writable = row.chat == "write" && row.activity != "attention"
+        val hasWriteAccess = row.chat == "write"
+        val writable = hasWriteAccess && row.activity != "attention"
         val atEnd by remember { derivedStateOf { !list.canScrollBackward && !list.isScrollInProgress } }
 
         fun clear(error: Throwable? = null) {
@@ -92,6 +93,7 @@ internal fun ChatDialog(
                     outcome = when {
                         reason == "storage" -> "storage"
                         chat.pending(row) != null -> "unknown"
+                        reason == "busy" && !checkOnly -> "busySend"
                         reason == "busy" -> "busy"
                         else -> "failed"
                     }
@@ -155,6 +157,13 @@ internal fun ChatDialog(
                     Text(listOf(row.device, row.agent, row.project).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     ActivityLabel(row)
+                    when {
+                        row.activity == "interrupted" -> Text(
+                            stringResource(R.string.live_chat_interrupted),
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                        )
+                        row.activity == "attention" && !hasWriteAccess -> AttentionNote()
+                    }
                     if (!sync.offline && sync.lastSuccess != null) ChatSyncLabel(sync)
                 }
             }
@@ -208,6 +217,7 @@ internal fun ChatDialog(
                             receipt == "storage" -> R.string.live_chat_storage
                             receipt == "queued" -> R.string.live_chat_queued
                             receipt == "unknown" -> R.string.live_chat_unknown
+                            receipt == "busySend" -> R.string.live_chat_send_busy
                             receipt == "busy" -> R.string.live_chat_busy
                             else -> R.string.live_chat_failed
                         }), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
@@ -219,8 +229,11 @@ internal fun ChatDialog(
                 if (!sending && receipt == "unknown" && writable && reading.history != null) {
                     TextButton(onClick = { deliver(true, abandon = true) }) { Text(stringResource(R.string.live_chat_ack)) }
                 }
-                if (!writable) {
-                    Text(stringResource(if (row.activity == "attention") R.string.live_chat_busy else R.string.live_chat_read),
+                if (!hasWriteAccess) {
+                    Text(stringResource(R.string.live_chat_read),
+                        color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                } else if (!writable) {
+                    Text(stringResource(R.string.live_chat_attention),
                         color = colors.primary, style = MaterialTheme.typography.labelLarge)
                 } else if (reading.history != null && receipt != "unknown") {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

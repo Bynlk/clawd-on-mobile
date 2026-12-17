@@ -231,6 +231,7 @@ internal fun SessionBrowser(
                             Text(stringResource(R.string.browser_attention_count, flagged.size))
                         }
                     })
+                if (attentionOnly) AttentionNote()
                 shortcut?.let { target ->
                     key(target.stableKey, target.chatEpoch, target.chat, target.hasSharedReply) {
                         TextButton(
@@ -245,6 +246,7 @@ internal fun SessionBrowser(
                                 Text(stringResource(R.string.browser_jump, target.title),
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 SessionSource(target)
+                                ActivityLabel(target)
                             }
                         }
                     }
@@ -543,4 +545,11 @@ internal fun ActivityLabel(row: SessionRow) {
     Text(stringResource(label), style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold, color = if (row.needsAttention) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.primary)
+}
+
+
+@Composable
+internal fun AttentionNote() {
+    Text(stringResource(R.string.browser_event_note), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

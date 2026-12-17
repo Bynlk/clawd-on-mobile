@@ -74,8 +74,7 @@ internal fun SessionInfo(row: SessionRow, reply: LanReply? = null, embedded: Boo
             Text(row.device + " · " + row.agent)
             Text(row.project)
             ActivityLabel(row)
-            if (row.needsAttention) Text(stringResource(R.string.browser_event_note),
-                style = MaterialTheme.typography.bodySmall)
+            if (row.needsAttention) AttentionNote()
             Text(stringResource(R.string.link_time, DateFormat.getDateTimeInstance().format(Date(row.updatedAtMillis))))
             if (reply != null && reply.sessionId == row.id && !expired && reply.expires > System.currentTimeMillis()) {
                 SharedReply(row.agent, reply)

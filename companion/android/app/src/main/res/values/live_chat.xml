@@ -1,6 +1,6 @@
 <resources>
     <string name="live_chat_write">Messaging enabled</string>
-    <string name="live_chat_read">Read-only chat</string>
+    <string name="live_chat_read">The computer has granted view-only access to this chat.</string>
     <string name="live_chat_back">Back to sessions</string>
     <string name="live_chat_unavailable">Reconnecting. Check that the computer is still sharing this session.</string>
     <string name="live_chat_empty">No messages yet</string>
@@ -10,7 +10,10 @@
     <string name="live_chat_pending">Waiting for the computer…</string>
     <string name="live_chat_queued">Queued · Execution unconfirmed</string>
     <string name="live_chat_unknown">Delivery unconfirmed. Do not resend. Ending the lookup will not cancel the original message.</string>
-    <string name="live_chat_busy">Busy or awaiting approval. Check the computer first.</string>
+    <string name="live_chat_busy">This action can’t be completed right now. Check the computer.</string>
+    <string name="live_chat_send_busy">Message not sent. Check the computer before trying again.</string>
+    <string name="live_chat_attention">The computer reported an alert. Sending is paused. Check the computer.</string>
+    <string name="live_chat_interrupted">This session was interrupted. Check the corresponding computer.</string>
     <string name="live_chat_failed">Delivery failed. Check the session and permissions on the computer.</string>
     <string name="live_chat_check">Check delivery</string>
     <string name="live_chat_message">Message %1$s</string>
