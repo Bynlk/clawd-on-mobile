@@ -3,6 +3,12 @@ package dev.clawd.companion
 import androidx.compose.runtime.*
 import com.google.gson.JsonObject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.UUID
@@ -48,32 +54,83 @@ internal fun LanHistory.merge(page: LanHistory, older: Boolean): LanHistory {
 }
 
 internal class ChatDrafts {
-    private val values = mutableStateMapOf<String, String>()
-    operator fun get(row: SessionRow) = values[row.stableKey].orEmpty()
-    operator fun set(row: SessionRow, text: String) {
-        if (text.isEmpty()) values.remove(row.stableKey)
-        else if (row.chat == "write" && text.length <= 4000) values[row.stableKey] = text
+    private class Draft(val epoch: String?, val text: String)
+    private val values = mutableStateMapOf<Pair<String, String>, Draft>()
+    private var hidden by mutableStateOf(emptySet<String>())
+
+    operator fun get(row: SessionRow): String {
+        if (row.chat != "write" || row.deviceId in hidden) return ""
+        return values[row.deviceId to row.id]?.takeIf { it.epoch == row.chatEpoch }?.text.orEmpty()
     }
-    fun retain(rows: List<SessionRow>) {
-        val live = rows.filter { it.chat == "write" }.map { it.stableKey }.toSet()
-        values.keys.toList().filterNot { it in live }.forEach { values.remove(it) }
+
+    operator fun set(row: SessionRow, text: String) {
+        val key = row.deviceId to row.id
+        if (row.deviceId in hidden || row.chat != "write" || text.length > 4000) return
+        if (values[key]?.let { it.epoch != row.chatEpoch } == true) return
+        if (text.isEmpty()) values.remove(key) else values[key] = Draft(row.chatEpoch, text)
+    }
+
+    fun retain(rows: List<SessionRow>, suspended: Set<String> = emptySet()) {
+        hidden = suspended
+        val live = rows.filter { it.chat == "write" }.associateBy { it.deviceId to it.id }
+        for ((key, draft) in values.toMap()) {
+            if (key.first in suspended && draft.epoch != null) continue
+            val current = live[key]
+            if (current == null || draft.epoch != current.chatEpoch) values.remove(key)
+        }
     }
 }
 
 internal interface ChatTransport {
-    fun history(peer: LanCredentials, sessionId: String, before: String? = null): LanHistory
-    fun send(peer: LanCredentials, sessionId: String, operationId: String, text: String): String
-    fun result(peer: LanCredentials, sessionId: String, operationId: String): String
+    fun history(peer: LanCredentials, sessionId: String, chatEpoch: String?, before: String? = null): LanHistory
+    fun send(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String, text: String): String
+    fun result(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String): String
+}
+
+// All controllers in one application must serialize the entire read/modify/write cycle.
+internal class ReceiptLedger(private val store: ReceiptStore) {
+    private val lock = Mutex()
+    private var pending by mutableStateOf<Map<Pair<String, String>, String>>(emptyMap())
+    private var ready = false
+
+    // Never leave a committed disk snapshot out of sync with memory on dialog cancellation.
+    suspend fun update(change: (Map<Pair<String, String>, String>) -> Map<Pair<String, String>, String>) {
+        lock.withLock {
+            if (!ready) throw LanFailure("storage")
+            val next = change(pending)
+            if (next == pending) return
+            withContext(NonCancellable) {
+                withContext(Dispatchers.IO) {
+                    try { store.save(next) } catch (_: Exception) { throw LanFailure("storage") }
+                }
+                pending = next
+            }
+        }
+    }
+
+    suspend fun restore(pins: Set<String>) = lock.withLock {
+        if (ready) return@withLock
+        pending = withContext(Dispatchers.IO) {
+            val saved = store.load()
+            val kept = saved.filterKeys { it.first in pins }
+            if (kept != saved) store.save(kept)
+            kept
+        }
+        ready = true
+    }
+
+    fun pending(row: SessionRow) = pending[row.deviceId to row.id]
 }
 
 internal class LanChat(
     private val client: ChatTransport,
+    private val ledger: ReceiptLedger,
     private val authorize: (SessionRow, Boolean) -> LanCredentials?
 ) {
     val drafts = ChatDrafts()
-    // Only opaque lookup IDs survive a disconnect. Never retain a retry payload.
-    private val pending = mutableMapOf<Pair<String, String>, String>()
-    fun forget(deviceId: String) { pending.keys.removeAll { it.first == deviceId } }
+    suspend fun restore(pins: Set<String>) = ledger.restore(pins)
+
+    suspend fun forget(deviceId: String) = ledger.update { entries -> entries.filterKeys { it.first != deviceId } }
 
     private suspend fun <T> call(row: SessionRow, write: Boolean, block: (LanCredentials) -> T): T {
         val peer = authorize(row, write) ?: throw LanFailure("denied")
@@ -83,41 +140,64 @@ internal class LanChat(
     }
 
     suspend fun history(row: SessionRow, before: String?) =
-        call(row, false) { client.history(it, row.id, before) }
+        call(row, false) { client.history(it, row.id, row.chatEpoch, before) }
 
-    fun pending(row: SessionRow) = pending[row.deviceId to row.id]
+    fun pending(row: SessionRow) = ledger.pending(row)
 
-    fun acknowledge(row: SessionRow) {
-        pending.remove(row.deviceId to row.id)
+    suspend fun acknowledge(row: SessionRow, op: String) {
+        ledger.update { entries ->
+            require(row.chat == "write" && pending(row) == op && authorize(row, true) != null)
+            entries - (row.deviceId to row.id)
+        }
     }
 
     suspend fun submit(row: SessionRow): String {
         val text = drafts[row]
-        require(canSendText(text) && pending(row) == null && authorize(row, true) != null)
+        val peer = requireNotNull(authorize(row, true))
+        require(canSendText(text) && row.activity != "attention")
         val op = UUID.randomUUID().toString().replace("-", "")
-        pending[row.deviceId to row.id] = op
+        ledger.update { entries ->
+            require(pending(row) == null && authorize(row, true) === peer && drafts[row] == text)
+            entries + ((row.deviceId to row.id) to op)
+        }
+        val context = currentCoroutineContext()
+        if (!context.isActive || authorize(row, true) !== peer || drafts[row] != text || pending(row) != op) {
+            // No transport call has started. A cancelled preflight must not orphan a lookup.
+            withContext(NonCancellable) { discard(row, op) }
+            context.ensureActive()
+            throw LanFailure("denied")
+        }
         drafts[row] = ""
         val status = try {
-            call(row, true) { client.send(it, row.id, op, text) }
+            call(row, true) { client.send(it, row.id, row.chatEpoch, op, text) }
         } catch (failure: IOException) {
-            // Authorization can change after the desktop writes to the queue. A lost
-            // connection or rejected response cannot prove that delivery failed.
             if ((failure as? LanFailure)?.reason != "busy") return "unknown"
-            finish(row, op, "failed")
-            if (authorize(row, true) != null) drafts[row] = text
+            finish(row, peer, op, "failed", text)
             throw failure
         }
-        if (status == "failed" && authorize(row, true) != null) drafts[row] = text
-        return finish(row, op, status)
+        return finish(row, peer, op, status, text)
     }
 
     suspend fun check(row: SessionRow): String {
         val op = pending(row) ?: return "unknown"
-        return finish(row, op, call(row, false) { client.result(it, row.id, op) })
+        val peer = requireNotNull(authorize(row, true))
+        require(row.chat == "write")
+        return finish(row, peer, op, call(row, true) { client.result(it, row.id, row.chatEpoch, op) })
     }
 
-    private fun finish(row: SessionRow, op: String, status: String): String {
-        if (pending(row) == op && status != "unknown") pending.remove(row.deviceId to row.id)
+    private suspend fun discard(row: SessionRow, op: String) {
+        ledger.update { if (pending(row) == op) it - (row.deviceId to row.id) else it }
+    }
+
+    private suspend fun finish(row: SessionRow, peer: LanCredentials, op: String, status: String,
+                               text: String? = null): String {
+        if (status == "unknown" || pending(row) != op) return "unknown"
+        ledger.update {
+            if (pending(row) != op || authorize(row, true) !== peer) throw LanFailure("denied")
+            it - (row.deviceId to row.id)
+        }
+        if (authorize(row, true) !== peer) return "unknown"
+        if (status == "failed" && text != null && drafts[row].isEmpty()) drafts[row] = text
         return status
     }
 }

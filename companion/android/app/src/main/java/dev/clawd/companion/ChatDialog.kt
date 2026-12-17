@@ -40,7 +40,11 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, close: () -> Unit) {
         var history by remember { mutableStateOf<LanHistory?>(null) }
         var unavailable by remember { mutableStateOf(false) }
         var older by remember { mutableStateOf(false) }
-        var receipt by remember { mutableStateOf(if (chat.pending(row) == null) "" else "unknown") }
+        val operation = chat.pending(row)
+        var outcome by remember { mutableStateOf("") }
+        val receipt = if (operation != null) "unknown" else outcome.takeUnless { it == "unknown" }.orEmpty()
+        var checking by remember { mutableStateOf(false) }
+        var cleanupFailed by remember { mutableStateOf(false) }
         var sending by remember { mutableStateOf(false) }
         val draft = chat.drafts[row]
         val writable = row.chat == "write" && row.activity != "attention"
@@ -49,22 +53,29 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, close: () -> Unit) {
         fun clear() {
             history = null
             unavailable = true
-            chat.drafts[row] = ""
         }
 
-        fun deliver(checkOnly: Boolean) {
+        fun deliver(checkOnly: Boolean, abandon: Boolean = false) {
             if (sending) return
             sending = true
+            checking = checkOnly
+            cleanupFailed = false
             scope.launch {
                 try {
-                    receipt = if (checkOnly) chat.check(row) else chat.submit(row)
-                    if (receipt == "unknown" && !checkOnly) clear()
+                    outcome = when {
+                        abandon -> { chat.acknowledge(row, requireNotNull(operation)); "" }
+                        checkOnly -> chat.check(row)
+                        else -> chat.submit(row)
+                    }
+                    if (outcome == "unknown" && !checkOnly) clear()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     val reason = (e as? LanFailure)?.reason
-                    if (reason != "busy") clear()
-                    receipt = when {
+                    if (reason != "busy" && reason != "storage") clear()
+                    cleanupFailed = reason == "storage" && chat.pending(row) != null
+                    outcome = when {
+                        reason == "storage" -> "storage"
                         chat.pending(row) != null -> "unknown"
                         reason == "busy" -> "busy"
                         else -> "failed"
@@ -93,6 +104,8 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, close: () -> Unit) {
                     throw e
                 } catch (_: Exception) {
                     clear()
+                    // Legacy hosts cannot prove grant continuity after an interrupted refresh.
+                    if (row.chatEpoch == null) chat.drafts[row] = ""
                 }
                 if (before != null || history?.before == null) older = false
                 if (!older) delay(1500)
@@ -149,22 +162,22 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, close: () -> Unit) {
                 if (sending || receipt.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(when {
+                            sending && checking -> R.string.live_chat_checking
                             sending -> R.string.live_chat_pending
+                            cleanupFailed && operation != null -> R.string.live_chat_cleanup
+                            receipt == "storage" -> R.string.live_chat_storage
                             receipt == "queued" -> R.string.live_chat_queued
                             receipt == "unknown" -> R.string.live_chat_unknown
                             receipt == "busy" -> R.string.live_chat_busy
                             else -> R.string.live_chat_failed
                         }), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                        if (!sending && receipt == "unknown" && row.chat == "write") {
+                        if (!sending && receipt == "unknown" && writable) {
                             TextButton(onClick = { deliver(true) }) { Text(stringResource(R.string.live_chat_check)) }
                         }
                     }
                 }
                 if (!sending && receipt == "unknown" && writable && history != null) {
-                    TextButton(onClick = {
-                        chat.acknowledge(row)
-                        receipt = ""
-                    }) { Text(stringResource(R.string.live_chat_ack)) }
+                    TextButton(onClick = { deliver(true, abandon = true) }) { Text(stringResource(R.string.live_chat_ack)) }
                 }
                 if (!writable) {
                     Text(stringResource(if (row.activity == "attention") R.string.live_chat_busy else R.string.live_chat_read),

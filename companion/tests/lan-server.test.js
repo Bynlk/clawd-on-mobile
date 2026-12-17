@@ -347,6 +347,12 @@ test("largest UTF-8 summaries plus a 2048-unit reply stay within the line budget
   assert.deepEqual(result.sessions, rows);
   assert.equal(result.reply.text.length, 2048);
   assert.ok(Buffer.byteLength(JSON.stringify(result)) + 1 <= 65536);
+  lan.clearReply(id);
+  for (const row of rows) lan.chat(id, row.id, "write");
+  const full = await request(peer, sync(a));
+  assert.equal(full.sessions.length, rows.length);
+  assert.equal(new Set(full.sessions.map(r => r.chatEpoch)).size, rows.length);
+  assert.ok(Buffer.byteLength(JSON.stringify(full)) + 1 <= 65536);
 });
 
 test("chat grants bind the phone and session, strip credentials and restrict writes", async t => {
@@ -395,6 +401,87 @@ test("chat grants bind the phone and session, strip credentials and restrict wri
   assert.doesNotMatch(JSON.stringify(lan.snapshot()), /private|继续/);
   lan.chat(id, row.id, null);
   assert.equal((await request(peer, history)).error, "denied");
+});
+
+test("chatEpoch is stable per live grant, scoped to each phone and session, and never a credential", async t => {
+  const { lan, peer, a, b, id, second, row, dir } = await replyFixture(t);
+  const rows = [{ ...row, chat: "write", chatEpoch: "0".repeat(32) }, { ...row, id: "b" }];
+  const read = async phone => (await request(peer, sync(phone))).sessions;
+  lan.grant(id, true);
+  lan.grant(second.id, true);
+  lan.setSessions(rows);
+  lan.chat(id, row.id, "write");
+  const [first, hidden] = await read(a);
+  assert.match(first.chatEpoch, /^[a-f0-9]{32}$/);
+  assert.notEqual(first.chatEpoch, rows[0].chatEpoch);
+  for (const item of [hidden, ...await read(b)]) {
+    assert.equal(Object.hasOwn(item, "chat"), false);
+    assert.equal(Object.hasOwn(item, "chatEpoch"), false);
+  }
+  assert.equal((await request(peer, { ...sync(b), op: "history", sessionId: row.id,
+    chatEpoch: first.chatEpoch })).error, "denied");
+  lan.setSessions(rows.map(item => ({ ...item, updatedAtMillis: 200 })));
+  lan.chat(id, "b", "read");
+  lan.chat(second.id, row.id, "write");
+  const [same, other] = await read(a);
+  const [phoneB] = await read(b);
+  assert.equal(same.chatEpoch, first.chatEpoch);
+  assert.match(other.chatEpoch, /^[a-f0-9]{32}$/);
+  assert.match(phoneB.chatEpoch, /^[a-f0-9]{32}$/);
+  assert.equal(new Set([first.chatEpoch, other.chatEpoch, phoneB.chatEpoch]).size, 3);
+  lan.chat(id, row.id, null);
+  lan.chat(id, row.id, "write"); // No intervening sync sees the withdrawal.
+  const [fresh, unchanged] = await read(a);
+  assert.match(fresh.chatEpoch, /^[a-f0-9]{32}$/);
+  assert.notEqual(fresh.chatEpoch, first.chatEpoch);
+  assert.equal(unchanged.chatEpoch, other.chatEpoch);
+  assert.equal((await read(b))[0].chatEpoch, phoneB.chatEpoch);
+  lan.chat(id, row.id, "write");
+  const repeated = (await read(a))[0].chatEpoch;
+  assert.notEqual(repeated, fresh.chatEpoch);
+  lan.chat(id, row.id, "read");
+  assert.notEqual((await read(a))[0].chatEpoch, repeated);
+  lan.chat(id, row.id, null);
+  assert.equal(Object.hasOwn((await read(a))[0], "chatEpoch"), false);
+  lan.activity(id, true);
+  assert.doesNotMatch(JSON.stringify(lan.snapshot()), /chatEpoch/);
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, "lan.json"), "utf8"), /chatEpoch/);
+});
+
+test("delayed history, send and result require the current epoch when supplied; legacy requests still work", async t => {
+  const calls = [];
+  const { lan, peer, a, id, row } = await replyFixture(t, async command => {
+    calls.push(command);
+    return command.op === "history" ? { ok: true, messages: [], before: null } : { ok: true, status: "queued" };
+  });
+  lan.grant(id, true);
+  lan.chat(id, row.id, "write");
+  const old = (await request(peer, sync(a))).sessions[0].chatEpoch;
+  const history = { ...sync(a), op: "history", sessionId: row.id };
+  const result = { ...history, op: "result", operationId: key().slice(0, 32) };
+  const requests = [history, { ...result, op: "send", text: "test" }, result];
+  lan.chat(id, row.id, null);
+  lan.chat(id, row.id, "write");
+  const current = (await request(peer, sync(a))).sessions[0].chatEpoch;
+  assert.notEqual(old, current);
+  for (const req of requests) {
+    assert.equal((await request(peer, { ...req, chatEpoch: old })).error, "denied");
+    for (const chatEpoch of [null, false, 1, [current], {}, "", "A".repeat(32), "f".repeat(31), "f".repeat(33)]) {
+      assert.equal((await request(peer, { ...req, chatEpoch })).error, "invalid");
+    }
+    assert.equal((await request(peer, { ...req, chatEpoch: current, extra: true })).error, "invalid");
+  }
+  assert.deepEqual(calls, []);
+  for (const req of requests) {
+    assert.equal((await request(peer, { ...req, chatEpoch: current })).ok, true);
+    assert.equal((await request(peer, req)).ok, true);
+  }
+  const before = key().slice(0, 48);
+  assert.equal((await request(peer, { ...history, before, chatEpoch: current })).ok, true);
+  assert.equal((await request(peer, { ...history, before: null, chatEpoch: current })).ok, true);
+  assert.deepEqual(calls.map(c => c.op), ["history", "history", "send", "send", "result", "result", "history", "history"]);
+  assert.equal(calls[6].before, before);
+  assert.ok(calls.every(c => !Object.hasOwn(c, "chatEpoch")));
 });
 
 test("summary removal, target loss, stale sync, restart and unpair invalidate chat", async t => {

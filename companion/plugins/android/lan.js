@@ -9,6 +9,8 @@ const net = require("node:net");
 const { forge, qr } = require("./lan-deps");
 
 const LIMIT = 65536;
+const CHAT_EPOCH_BYTES = 16;
+const CHAT_ROW_OVERHEAD = ',"chat":"write","chatEpoch":""'.length + CHAT_EPOCH_BYTES * 2;
 const ACTIVITIES = new Set(["attention", "interrupted", "running", "done", "idle"]);
 const random = size => crypto.randomBytes(size).toString("hex");
 const digest = data => crypto.createHash("sha256").update(data).digest("hex");
@@ -24,7 +26,9 @@ const errors = new Set(["denied", "busy", "offline", "invalid", "unavailable", "
 function chatRequest(req, deviceId) {
   const { op, sessionId, before, operationId, text } = req;
   if (typeof sessionId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(sessionId)) return;
-  const size = Object.keys(req).length;
+  const hasEpoch = Object.hasOwn(req, "chatEpoch");
+  if (hasEpoch && (typeof req.chatEpoch !== "string" || !/^[a-f0-9]{32}$/.test(req.chatEpoch))) return;
+  const size = Object.keys(req).length - (hasEpoch ? 1 : 0);
   const base = { op, sessionId, deviceId };
   if (op === "history") {
     if (size === 4 || (size === 5 && before === null)) return base;
@@ -101,7 +105,7 @@ function summaries(rows, withActivity = false) {
     const item = { id, agent, project, title, updatedAtMillis };
     const activity = withActivity && row.activity;
     if (ACTIVITIES.has(activity)) item.activity = activity;
-    remaining -= Buffer.byteLength(JSON.stringify(item)) + 1 + ',"chat":"write"'.length;
+    remaining -= Buffer.byteLength(JSON.stringify(item)) + 1 + CHAT_ROW_OVERHEAD;
     if (remaining < 0 || result.length >= 64) break;
     seen.add(id);
     result.push(item);
@@ -181,7 +185,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     const grants = chats.get(device.id);
     const rows = rowsFor(device).map(row => {
       const grant = grants?.get(row.id);
-      return grant ? { ...row, chat: grant.mode } : row;
+      return grant ? { ...row, chat: grant.mode, chatEpoch: grant.epoch } : row;
     });
     return { v: 1, ok: true, name, sessions: rows, allowed: device.allowed, reply };
   }
@@ -198,7 +202,8 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
         || !rowsFor(device).some(row => row.id === sessionId)) throw Error("Chat unavailable");
       if (!chats.has(id)) chats.set(id, new Map());
       // Object identity distinguishes a fresh grant after revoke/regrant.
-      chats.get(id).set(sessionId, { mode });
+      // The epoch detects stale requests. It never grants access on its own.
+      chats.get(id).set(sessionId, { mode, epoch: random(CHAT_EPOCH_BYTES) });
       pruneReplies();
     }
     return publish();
@@ -225,6 +230,8 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     if (!online(device)) return failure("offline");
     const grant = chats.get(id)?.get(command.sessionId);
     if (!grant || (command.op !== "history" && grant.mode !== "write")) return failure("denied");
+    // Legacy clients omit the field. Reject stale requests before host dispatch.
+    if (Object.hasOwn(req, "chatEpoch") && req.chatEpoch !== grant.epoch) return failure("denied");
     if (!requestChat) return failure("unavailable");
     const rate = rates.get(id) ?? { start: now(), count: 0, pending: 0 };
     rates.set(id, rate);

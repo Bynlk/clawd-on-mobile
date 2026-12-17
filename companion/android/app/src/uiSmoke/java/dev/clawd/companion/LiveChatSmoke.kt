@@ -22,16 +22,17 @@ class LiveChatSmoke {
         val peer = LanCredentials("localhost", 1234, "one", "PC", "key")
         var sends = 0
         val wire = object : ChatTransport {
-            override fun history(peer: LanCredentials, sessionId: String, before: String?) =
+            override fun history(peer: LanCredentials, sessionId: String, chatEpoch: String?, before: String?) =
                 LanHistory(listOf(LanMessage("message", "assistant", "hello", 1, false)), null)
-            override fun send(peer: LanCredentials, sessionId: String, operationId: String, text: String): String {
+            override fun send(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String, text: String): String {
                 check(text == "ping")
                 sends++
                 return "unknown"
             }
-            override fun result(peer: LanCredentials, sessionId: String, operationId: String) = "queued"
+            override fun result(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String) = "queued"
         }
-        val chat = LanChat(wire) { _, _ -> peer }
+        val chat = LanChat(wire, ReceiptLedger(TestReceipts())) { _, _ -> peer }
+        kotlinx.coroutines.runBlocking { chat.restore(setOf(peer.pin)) }
         val pets = PetLibrary(compose.activity.application, compose.activity.lifecycleScope)
         compose.setContent {
             CompositionLocalProvider(LocalPetLibrary provides pets) {
@@ -48,8 +49,8 @@ class LiveChatSmoke {
         compose.runOnIdle { row.value = row.value.copy(activity = "idle") }
         compose.onNode(hasSetTextAction()).performTextInput("ping")
         compose.onNodeWithContentDescription("发送").performClick()
-        awaitText("查询回执")
-        compose.onNodeWithText("查询回执").performClick()
+        awaitText("查询发送结果")
+        compose.onNodeWithText("查询发送结果").performClick()
         awaitText("已排队，尚未确认执行")
         compose.runOnIdle { check(sends == 1) }
     }

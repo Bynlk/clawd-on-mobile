@@ -9,14 +9,17 @@
     <string name="live_chat_latest">Jump to latest</string>
     <string name="live_chat_pending">Waiting for the computer…</string>
     <string name="live_chat_queued">Queued · Execution unconfirmed</string>
-    <string name="live_chat_unknown">Delivery unknown. Check the computer. Checking the receipt will not resend.</string>
+    <string name="live_chat_unknown">Delivery unconfirmed. Do not resend. Ending the lookup will not cancel the original message.</string>
     <string name="live_chat_busy">Busy or awaiting approval. Check the computer first.</string>
     <string name="live_chat_failed">Delivery failed. Check the session and permissions on the computer.</string>
-    <string name="live_chat_check">Check receipt</string>
+    <string name="live_chat_check">Check delivery</string>
     <string name="live_chat_message">Message %1$s</string>
     <string name="live_chat_send">Send</string>
     <string name="live_chat_limit">%1$d / 4000 · Avoid control characters</string>
     <string name="live_chat_user">User</string>
     <string name="live_chat_truncated">Message truncated</string>
-    <string name="live_chat_ack">I checked the computer · Start a new message</string>
+    <string name="live_chat_ack">I checked on the computer. Stop tracking</string>
+    <string name="live_chat_checking">Checking the delivery record…</string>
+    <string name="live_chat_storage">Could not save the delivery record. Message not sent.</string>
+    <string name="live_chat_cleanup">Could not clear the delivery record. Do not resend.</string>
 </resources>

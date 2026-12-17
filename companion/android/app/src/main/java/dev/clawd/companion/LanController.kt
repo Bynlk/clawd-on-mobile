@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.google.gson.Gson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -66,16 +67,25 @@ private class LanVault(app: Application) {
 }
 
 internal class LanController(application: Application, private val scope: CoroutineScope) {
+    private companion object {
+        private val ledgers = java.util.WeakHashMap<Application, ReceiptLedger>()
+
+        fun ledgerFor(app: Application) = synchronized(ledgers) {
+            ledgers.getOrPut(app) { ReceiptLedger(ReceiptVault(app)) }
+        }
+    }
+
     private val vault = LanVault(application)
+    private var receiptLoadFailed = false
     private val client = LanClient()
     private var peers = emptyList<LanCredentials>()
     private var ready = false
     private var foreground = false
     private var polling: Job? = null
     private var expiry: Job? = null
-    val chat = LanChat(client) { row, write ->
+    val chat = LanChat(client, ledgerFor(application)) { row, write ->
         val current = visibleSessions(devices).find { it.stableKey == row.stableKey }
-        if (!foreground || busy || current?.chat == null ||
+        if (!foreground || busy || current?.chat == null || current.chatEpoch != row.chatEpoch || current.chat != row.chat ||
             (write && (current.chat != "write" || current.activity == "attention"))) null
         else peers.singleOrNull { it.pin == row.deviceId }
     }
@@ -84,7 +94,9 @@ internal class LanController(application: Application, private val scope: Corout
         get() = snapshot
         private set(value) {
             snapshot = value
-            chat.drafts.retain(visibleSessions(value))
+            val suspended = value.filter { it.status == LanStatus.Offline || it.status == LanStatus.Connecting }
+                .map { it.id }.toSet()
+            chat.drafts.retain(visibleSessions(value), suspended)
         }
     var pending by mutableStateOf<LanInvite?>(null)
         private set
@@ -112,7 +124,10 @@ internal class LanController(application: Application, private val scope: Corout
         foreground = false
         polling?.cancel()
         expiry?.cancel()
-        devices = devices.map { it.copy(allowed = false, sessions = emptyList()) }
+        devices = devices.map {
+            if (it.status == LanStatus.Online) it.copy(status = LanStatus.Connecting, allowed = false, sessions = emptyList())
+            else it
+        }
     }
 
     // A stalled socket, retry, or concurrent pairing must never extend a share's lifetime.
@@ -135,6 +150,19 @@ internal class LanController(application: Application, private val scope: Corout
         if (!foreground || busy || !ready) return
         polling?.cancel()
         polling = scope.launch {
+            // Retry a failed load on foreground entry or manual refresh. A healthy ledger
+            // is shared and already initialized, so it never reloads stale disk snapshots.
+            try {
+                val revoked = devices.filter { it.status == LanStatus.Revoked }.map { it.id }.toSet()
+                chat.restore(peers.map { it.pin }.toSet() - revoked)
+                if (receiptLoadFailed && error == "storage") error = null
+                receiptLoadFailed = false
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                receiptLoadFailed = true
+                error = "storage"
+            }
             // A slow or unreachable computer must not delay updates on any other computer.
             peers.forEach { peer ->
                 if (devices.any { it.id == peer.pin && it.status == LanStatus.Revoked }) return@forEach
@@ -150,12 +178,23 @@ internal class LanController(application: Application, private val scope: Corout
                         }
                         devices = devices.map { if (it.id == peer.pin) next else it }
                         scheduleExpiry()
-                        if (next.status == LanStatus.Revoked) break
+                        if (next.status == LanStatus.Revoked) {
+                            clearReceipts(peer.pin)
+                            break
+                        }
                         delay(5000)
                     }
                 }
             }
         }
+    }
+
+    private suspend fun clearReceipts(pin: String): Boolean = try {
+        chat.forget(pin)
+        true
+    } catch (_: LanFailure) {
+        error = "storage"
+        false
     }
 
     fun clearError() { error = null }
@@ -203,6 +242,7 @@ internal class LanController(application: Application, private val scope: Corout
                         devices = devices.map { row ->
                             if (row.id == existing.pin) existing.device(LanStatus.Revoked) else row
                         }
+                        clearReceipts(existing.pin)
                     }
                     return@change
                 }
@@ -215,6 +255,8 @@ internal class LanController(application: Application, private val scope: Corout
                 devices = devices.map { if (it.id == restored.pin) restored.device() else it }
                 return@change
             }
+            // A new phone secret must never inherit a previous pairing on the same certificate.
+            if (!clearReceipts(invite.pin)) return@change
             val peer = invite.credentials()
             val name = Build.MODEL.orEmpty().replace(Regex("""[\\/\p{Cc}\p{Cf}]"""), "").take(64).ifBlank { "Android" }
             val result = withContext(Dispatchers.IO) {
@@ -241,8 +283,8 @@ internal class LanController(application: Application, private val scope: Corout
             val saved = withContext(Dispatchers.IO) { runCatching { vault.save(next) }.isSuccess }
             if (!saved) { error = "storage"; return@change }
             peers = next
-            chat.forget(id)
             devices = devices.filterNot { it.id == id }
+            clearReceipts(id)
             val failure = withContext(Dispatchers.IO) { runCatching { client.forget(peer) }.exceptionOrNull() }
             if (failure != null && (failure as? LanFailure)?.reason != "revoked") error = "forgetOffline"
         }

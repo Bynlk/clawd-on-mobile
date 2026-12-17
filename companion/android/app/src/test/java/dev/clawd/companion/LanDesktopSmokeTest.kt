@@ -32,6 +32,7 @@ class DesktopLanJourney {
                 false // Utility process is deliberately restarted after pairing.
             }
         }
+        check(client.sync(peer).sessions.single().chatEpoch == null)
         check(File(directory, "synced").createNewFile())
         for ((expected, marker) in listOf("running" to "running", "done" to "finished")) {
             awaitCondition(15) {
@@ -47,7 +48,7 @@ class DesktopLanJourney {
                 row.id == sessionId && row.chat == "write" && row.activity == activity && row.reply == null
             }
             // Bypass the UI guard to verify desktop enforcement even with a stale client.
-            check(client.send(peer, sessionId, operation.repeat(32), "isolated") == status)
+            check(client.send(peer, sessionId, requireNotNull(client.sync(peer).sessions.single().chatEpoch), operation.repeat(32), "isolated") == status)
             check(File(directory, marker).createNewFile())
         }
         checkSend("attention", "c", "failed", "blocked")
@@ -57,23 +58,41 @@ class DesktopLanJourney {
         check(File(directory, "shown").createNewFile())
         awaitCondition(15) { client.sync(peer).sessions.single().reply == null }
         check(File(directory, "cleared").createNewFile())
-        fun mode() = client.sync(peer).sessions.single().chat
+        fun session() = client.sync(peer).sessions.single()
+        fun mode() = session().chat
+        fun stableEpoch(): String {
+            val epoch = requireNotNull(session().chatEpoch)
+            check(messageId.matches(epoch) && session().chatEpoch == epoch)
+            return epoch
+        }
         val op = "a".repeat(32)
         awaitCondition(15) { mode() == "read" }
+        val readEpoch = stableEpoch()
         Thread.sleep(1000)
-        val latest = client.history(peer, sessionId)
+        val latest = client.history(peer, sessionId, readEpoch)
         check(latest.messages.last().text == "Reply 54")
-        check(client.history(peer, sessionId, requireNotNull(latest.before)).messages.isNotEmpty())
-        check(runCatching { client.send(peer, sessionId, op, "isolated") }.exceptionOrNull() is LanFailure)
+        check(client.history(peer, sessionId, readEpoch, requireNotNull(latest.before)).messages.isNotEmpty())
+        check(runCatching { client.send(peer, sessionId, readEpoch, op, "isolated") }.exceptionOrNull() is LanFailure)
         check(File(directory, "history").createNewFile())
-        awaitCondition(15) { client.history(peer, sessionId).messages.last().text == "New reply" }
+        awaitCondition(15) { client.history(peer, sessionId, readEpoch).messages.last().text == "New reply" }
         check(File(directory, "updated").createNewFile())
         awaitCondition(15) { mode() == "write" }
+        val writeEpoch = stableEpoch()
+        check(writeEpoch != readEpoch)
         Thread.sleep(1000)
-        repeat(2) { check(client.send(peer, sessionId, op, "isolated") == "queued") }
-        check(client.result(peer, sessionId, op) == "queued")
+        // A delayed request from the previous grant must not inherit the new write capability.
+        fun expectDenied(request: () -> Unit) {
+            val error = runCatching { request() }.exceptionOrNull()
+            check(error is LanFailure && error.reason == "denied")
+        }
+        expectDenied { client.history(peer, sessionId, readEpoch) }
+        expectDenied { client.send(peer, sessionId, readEpoch, "f".repeat(32), "isolated") }
+        repeat(2) { check(client.send(peer, sessionId, writeEpoch, op, "isolated") == "queued") }
+        expectDenied { client.result(peer, sessionId, readEpoch, op) }
+        check(client.result(peer, sessionId, writeEpoch, op) == "queued")
         check(File(directory, "sent").createNewFile())
         awaitCondition(15) { mode() == null }
+        check(session().chatEpoch == null)
         check(File(directory, "ended").createNewFile())
         val claude = File(directory, "claude").exists()
         if (claude || File(directory, "codex").exists()) {
@@ -81,16 +100,18 @@ class DesktopLanJourney {
             awaitCondition(20) {
                 client.sync(peer).sessions.singleOrNull()?.let { it.agent == agent && it.chat == "write" } == true
             }
-            val liveId = client.sync(peer).sessions.single().id
+            val live = session()
+            val liveId = live.id
+            val liveEpoch = requireNotNull(live.chatEpoch)
             check(liveId != sessionId)
-            val original = client.history(peer, liveId).messages
+            val original = client.history(peer, liveId, liveEpoch).messages
             check(original.any { it.text.startsWith(if (claude) "isolated smoke " else "isolated first turn") })
             check(original.last().text.startsWith(if (claude) "local reply " else "first reply"))
             val prompt = "isolated mobile followup"
             val operation = "b".repeat(32)
-            check(client.send(peer, liveId, operation, prompt) == "queued")
+            check(client.send(peer, liveId, liveEpoch, operation, prompt) == "queued")
             awaitCondition(15) {
-                val messages = client.history(peer, liveId).messages
+                val messages = client.history(peer, liveId, liveEpoch).messages
                 messages.size > original.size && messages.any { it.text == prompt } &&
                     messages.last().role == "assistant" && messages.last().text.startsWith("local reply ")
             }

@@ -52,7 +52,7 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
             onDispose { lifecycle.removeObserver(observer) }
         }
         if (selected.chat != null) {
-            key(selected.stableKey) { ChatDialog(selected, lan.chat) { selection = null } }
+            key(selected.stableKey, selected.chatEpoch, selected.chat) { ChatDialog(selected, lan.chat) { selection = null } }
         } else SessionInfo(selected, sharedReplyFor(selected, lan.devices)) { selection = null }
     } else if (selection != null) {
         SideEffect { selection = null }

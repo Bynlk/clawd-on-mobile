@@ -34,7 +34,7 @@ internal fun visibleSessions(devices: List<LanDevice>, now: Long = System.curren
             val label = if (names[device.name] == 1) device.name else device.name + " · " + device.host
             device.sessions.map {
                 SessionRow(it.id, device.id, label, it.agent, it.project, it.title, it.updatedAtMillis, it.activity,
-                    hasSharedReply = it.activeReply(now) != null, chat = it.chat)
+                    hasSharedReply = it.activeReply(now) != null, chat = it.chat, chatEpoch = it.chatEpoch)
             }
         }
 }

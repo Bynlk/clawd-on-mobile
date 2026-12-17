@@ -27,9 +27,15 @@ internal class LanReply(
     val updatedAtMillis: Long, val expires: Long
 )
 
+internal fun JsonObject.addChatEpoch(epoch: String?) {
+    if (epoch == null) return
+    require(messageId.matches(epoch))
+    addProperty("chatEpoch", epoch)
+}
+
 internal data class LanSession(
     val id: String, val agent: String, val project: String, val title: String, val updatedAtMillis: Long,
-    val activity: String? = null, val reply: LanReply? = null, val chat: String? = null
+    val activity: String? = null, val reply: LanReply? = null, val chat: String? = null, val chatEpoch: String? = null
 )
 
 internal data class LanDevice(
@@ -257,19 +263,20 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
         return obj
     }
 
-    private fun chat(peer: LanCredentials, op: String, id: String, fields: JsonObject.() -> Unit): JsonObject {
+    private fun chat(peer: LanCredentials, op: String, id: String, chatEpoch: String?, fields: JsonObject.() -> Unit): JsonObject {
         require(sessionId.matches(id))
         return transmit(peer, JsonObject().apply {
             addProperty("v", 1)
             addProperty("key", peer.key)
             addProperty("op", op)
             addProperty("sessionId", id)
+            addChatEpoch(chatEpoch)
             fields()
         })
     }
 
-    override fun history(peer: LanCredentials, sessionId: String, before: String?): LanHistory {
-        val obj = chat(peer, "history", sessionId) {
+    override fun history(peer: LanCredentials, sessionId: String, chatEpoch: String?, before: String?): LanHistory {
+        val obj = chat(peer, "history", sessionId, chatEpoch) {
             if (before != null) {
                 require(cursor.matches(before))
                 addProperty("before", before)
@@ -278,17 +285,17 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
         return parseHistory(obj)
     }
 
-    override fun send(peer: LanCredentials, sessionId: String, operationId: String, text: String): String {
+    override fun send(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String, text: String): String {
         require(canSendText(text) && messageId.matches(operationId))
-        return chat(peer, "send", sessionId) {
+        return chat(peer, "send", sessionId, chatEpoch) {
             addProperty("operationId", operationId)
             addProperty("text", text)
         }.receipt()
     }
 
-    override fun result(peer: LanCredentials, sessionId: String, operationId: String): String {
+    override fun result(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String): String {
         require(messageId.matches(operationId))
-        return chat(peer, "result", sessionId) { addProperty("operationId", operationId) }.receipt()
+        return chat(peer, "result", sessionId, chatEpoch) { addProperty("operationId", operationId) }.receipt()
     }
 
     private fun JsonObject.receipt() = string("status", 10).also {
@@ -314,7 +321,10 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
             LanSession(id, row.string("agent", 64), row.string("project", 64), row.string("title", 120),
                 updated, activity, chat = row.get("chat")?.takeIf { value ->
                     value.isJsonPrimitive && value.asJsonPrimitive.isString
-                }?.asString?.takeIf { it == "read" || it == "write" })
+                }?.asString?.takeIf { it == "read" || it == "write" },
+                chatEpoch = if (row.has("chatEpoch")) row.string("chatEpoch", 32).also {
+                    require(messageId.matches(it))
+                } else null)
         }
         require(sessions.map { it.id }.distinct().size == sessions.size)
         val reply = authorizedReply(obj, sessions, System.currentTimeMillis())

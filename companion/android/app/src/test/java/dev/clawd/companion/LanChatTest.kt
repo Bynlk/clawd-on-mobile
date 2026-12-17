@@ -1,10 +1,23 @@
 package dev.clawd.companion
 
 import com.google.gson.JsonParser
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
+
+internal class TestReceipts : ReceiptStore {
+    var saved = emptyMap<Pair<String, String>, String>()
+    var fail = false
+    var onSaved: () -> Unit = {}
+    override fun load() = saved.also { check(!fail) }
+    override fun save(entries: Map<Pair<String, String>, String>) {
+        check(!fail)
+        saved = entries.toMap()
+        onSaved()
+    }
+}
 
 class LanChatTest {
     private val a = SessionRow("id", "one", "PC", "Codex", "p", "title", 0, chat = "write")
@@ -24,6 +37,228 @@ class LanChatTest {
         drafts.retain(emptyList())
         assertEquals("", drafts[c])
         assertEquals("", drafts[b])
+    }
+
+    @Test fun offlineAndBackgroundHideDraftUntilSameGrantReturns() {
+        val drafts = ChatDrafts()
+        val first = a.copy(chatEpoch = "a".repeat(32))
+        val second = b.copy(chatEpoch = first.chatEpoch)
+        drafts[first] = "one"
+        drafts[second] = "two"
+        drafts[c] = "legacy"
+        drafts.retain(listOf(second), setOf(a.deviceId))
+        assertEquals("", drafts[first])
+        assertEquals("two", drafts[second])
+        drafts.retain(emptyList(), setOf(a.deviceId, b.deviceId))
+        assertEquals("", drafts[second])
+        drafts.retain(listOf(first.copy(activity = "attention"), second, c))
+        assertEquals("one", drafts[first])
+        assertEquals("", drafts[c])
+        val replacement = first.copy(chatEpoch = "b".repeat(32))
+        drafts.retain(listOf(replacement, second))
+        assertEquals("", drafts[first])
+        assertEquals("", drafts[replacement])
+        drafts[replacement] = "new"
+        drafts[first] = ""
+        assertEquals("new", drafts[replacement])
+        drafts.retain(listOf(first.copy(chat = "read")))
+        assertEquals("", drafts[replacement])
+        assertEquals("", drafts[second])
+    }
+
+    private val peer = LanCredentials("localhost", 1234, a.deviceId, a.device, "key")
+    private val store = TestReceipts()
+    private var sends = 0
+    private var checks = 0
+    private var allowed = true
+    private var onSend: () -> String = { "unknown" }
+    private val transport = object : ChatTransport {
+        override fun history(peer: LanCredentials, sessionId: String, chatEpoch: String?, before: String?) = error("unexpected")
+        override fun send(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String, text: String): String {
+            assertEquals(operationId, store.saved[peer.pin to sessionId])
+            sends++
+            return onSend()
+        }
+        override fun result(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String): String {
+            assertEquals(operationId, store.saved[peer.pin to sessionId])
+            checks++
+            return "queued"
+        }
+    }
+
+    private fun newChat() = LanChat(transport, ReceiptLedger(store)) { row, write ->
+        peer.takeIf { allowed && (!write || row.chat == "write") }
+    }
+
+    @Test fun epochIsOmittedForLegacyAndValidatedForNewHosts() {
+        val legacy = com.google.gson.JsonObject().apply { addChatEpoch(null) }
+        assertFalse(legacy.has("chatEpoch"))
+        val epoch = "a1".repeat(16)
+        val current = com.google.gson.JsonObject().apply { addChatEpoch(epoch) }
+        assertEquals(epoch, current.get("chatEpoch").asString)
+        for (bad in listOf("", epoch.uppercase(), epoch.dropLast(1), epoch + "0")) {
+            assertThrows(IllegalArgumentException::class.java) { legacy.addChatEpoch(bad) }
+        }
+        assertFalse(legacy.has("chatEpoch"))
+    }
+
+    @Test fun transportAlwaysUsesCurrentRowGrantIncludingRestoredLookups() = runBlocking {
+        val seen = mutableListOf<String?>()
+        val wire = object : ChatTransport {
+            override fun history(peer: LanCredentials, sessionId: String, chatEpoch: String?, before: String?): LanHistory {
+                seen.add(chatEpoch)
+                return LanHistory(emptyList(), null)
+            }
+            override fun send(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String, text: String): String {
+                seen.add(chatEpoch)
+                return "unknown"
+            }
+            override fun result(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String): String {
+                seen.add(chatEpoch)
+                return "queued"
+            }
+        }
+        val first = a.copy(chatEpoch = "a".repeat(32))
+        val next = a.copy(chatEpoch = "b".repeat(32))
+        val chat = LanChat(wire, ReceiptLedger(store)) { _, _ -> peer }
+        chat.restore(setOf(a.deviceId))
+        chat.history(first, null)
+        chat.drafts[first] = "hello"
+        assertEquals("unknown", chat.submit(first))
+        val restarted = LanChat(wire, ReceiptLedger(store)) { _, _ -> peer }
+        restarted.restore(setOf(a.deviceId))
+        assertEquals("queued", restarted.check(next))
+        restarted.history(a, null)
+        assertEquals(listOf(first.chatEpoch, first.chatEpoch, next.chatEpoch, null), seen)
+    }
+
+    @Test fun restartRequiresExplicitAuthorizedLookupAndDurableCleanup() = runBlocking {
+        val chat = newChat()
+        chat.restore(setOf(a.deviceId))
+        chat.drafts[a] = "private"
+        assertEquals("unknown", chat.submit(a))
+        val op = requireNotNull(chat.pending(a))
+        val restored = newChat()
+        restored.restore(setOf(a.deviceId))
+        assertEquals("", restored.drafts[a])
+        assertEquals(op, restored.pending(a))
+        assertNull(restored.pending(b))
+        assertEquals(0, checks)
+        restored.drafts[a] = "duplicate"
+        assertTrue(runCatching { restored.submit(a) }.isFailure)
+        assertTrue(runCatching { restored.check(a.copy(chat = "read")) }.isFailure)
+        allowed = false
+        assertTrue(runCatching { restored.check(a) }.isFailure)
+        allowed = true
+        assertEquals(0, checks)
+        store.fail = true
+        assertTrue(runCatching { restored.check(a) }.isFailure)
+        assertEquals(op, restored.pending(a))
+        store.fail = false
+        assertEquals("queued", restored.check(a))
+        assertTrue(store.saved.isEmpty())
+        assertEquals(1, sends)
+    }
+
+    @Test fun controllersShareOutstandingWritesAndNeverReloadStaleSnapshots() = runBlocking {
+        val ledger = ReceiptLedger(store)
+        val peers = listOf(a, b).associate { it.deviceId to LanCredentials("localhost", 1234, it.deviceId, it.device, "key") }
+        fun controller() = LanChat(transport, ledger) { row, _ -> peers[row.deviceId] }
+        val first = controller()
+        val second = controller()
+        first.restore(peers.keys)
+        first.drafts[a] = "one"
+        second.drafts[b] = "two"
+        val firstWrite = async { first.submit(a) }
+        val secondWrite = async {
+            second.restore(setOf(b.deviceId))
+            second.submit(b)
+        }
+        assertEquals("unknown", firstWrite.await())
+        assertEquals("unknown", secondWrite.await())
+        assertEquals(2, store.saved.size)
+        assertEquals(first.pending(a), second.pending(a))
+        assertEquals(second.pending(b), first.pending(b))
+        second.restore(emptySet())
+        first.drafts[b] = "duplicate"
+        assertTrue(runCatching { first.submit(b) }.isFailure)
+        first.acknowledge(a, requireNotNull(second.pending(a)))
+        assertNull(second.pending(a))
+        assertEquals(mapOf((b.deviceId to b.id) to requireNotNull(first.pending(b))), store.saved)
+        val restarted = newChat()
+        restarted.restore(peers.keys)
+        assertEquals(second.pending(b), restarted.pending(b))
+    }
+
+    @Test fun restoreFailureCanBeRetriedByAnotherControllerWithoutLosingRecords() = runBlocking {
+        val ledger = ReceiptLedger(store)
+        val first = LanChat(transport, ledger) { _, _ -> peer }
+        val second = LanChat(transport, ledger) { _, _ -> peer }
+        val op = "f".repeat(32)
+        store.saved = mapOf((a.deviceId to a.id) to op)
+        store.fail = true
+        assertTrue(runCatching { first.restore(setOf(a.deviceId)) }.isFailure)
+        store.fail = false
+        second.restore(setOf(a.deviceId))
+        assertEquals(op, first.pending(a))
+        first.drafts[a] = "duplicate"
+        assertTrue(runCatching { first.submit(a) }.isFailure)
+        assertEquals(0, sends)
+    }
+
+    @Test fun failedPersistenceBlocksDispatchAndPreservesDraft() = runBlocking {
+        val chat = newChat()
+        store.fail = true
+        assertTrue(runCatching { chat.restore(setOf(a.deviceId)) }.isFailure)
+        chat.drafts[a] = "draft"
+        assertTrue(runCatching { chat.submit(a) }.isFailure)
+        store.fail = false
+        chat.restore(setOf(a.deviceId))
+        store.fail = true
+        assertTrue(runCatching { chat.submit(a) }.isFailure)
+        assertEquals("draft", chat.drafts[a])
+        assertNull(chat.pending(a))
+        assertEquals(0, sends)
+    }
+
+    @Test fun revokedPairAndOrphanedReceiptsAreRemovedIndependently() = runBlocking {
+        store.saved = listOf(a, b, c).associate { (it.deviceId to it.id) to "a".repeat(32) }
+        val chat = newChat()
+        chat.restore(setOf(a.deviceId))
+        assertNull(chat.pending(b))
+        chat.forget(a.deviceId)
+        assertTrue(store.saved.isEmpty())
+        val repaired = newChat()
+        repaired.restore(setOf(a.deviceId))
+        assertNull(repaired.pending(a))
+    }
+
+    @Test fun revokeDuringPreflightPreventsDispatch() = runBlocking {
+        val chat = newChat()
+        chat.restore(setOf(a.deviceId))
+        chat.drafts[a] = "pending"
+        store.onSaved = { allowed = false }
+        assertTrue(runCatching { chat.submit(a) }.isFailure)
+        assertEquals(0, sends)
+        assertTrue(store.saved.isEmpty())
+        assertNull(chat.pending(a))
+    }
+
+    @Test fun lateFailureDoesNotRestoreTextIntoNewGrant() = runBlocking {
+        val chat = newChat()
+        val old = a.copy(chatEpoch = "1".repeat(32))
+        val next = old.copy(chatEpoch = "2".repeat(32))
+        chat.restore(setOf(a.deviceId))
+        chat.drafts[old] = "old"
+        onSend = { allowed = false; "failed" }
+        assertEquals("unknown", chat.submit(old))
+        allowed = true
+        assertEquals("", chat.drafts[next])
+        assertEquals("", chat.drafts[old])
+        val op = requireNotNull(chat.pending(next))
+        assertTrue(runCatching { chat.acknowledge(next, "wrong") }.isFailure)
+        chat.acknowledge(next, op)
+        assertTrue(store.saved.isEmpty())
     }
 
     @Test fun utf16AndMessageContract() {
@@ -69,8 +304,8 @@ class LanChatTest {
         var sends = 0
         var id = ""
         val wire = object : ChatTransport {
-            override fun history(peer: LanCredentials, sessionId: String, before: String?) = error("unexpected")
-            override fun send(peer: LanCredentials, sessionId: String, operationId: String, text: String): String {
+            override fun history(peer: LanCredentials, sessionId: String, chatEpoch: String?, before: String?) = error("unexpected")
+            override fun send(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String, text: String): String {
                 assertEquals(a.id, sessionId)
                 assertEquals("hello", text)
                 sends++
@@ -83,14 +318,15 @@ class LanChatTest {
                 }
                 return "queued"
             }
-            override fun result(peer: LanCredentials, sessionId: String, operationId: String): String {
+            override fun result(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String): String {
                 assertEquals(id, operationId)
                 return "queued"
             }
         }
-        val chat = LanChat(wire) { row, sending ->
+        val chat = LanChat(wire, ReceiptLedger(TestReceipts())) { row, sending ->
             if (allowed && (!sending || write) && row == a) peer else null
         }
+        chat.restore(setOf(a.deviceId))
         chat.drafts[a] = "hello"
         assertEquals(reason, "unknown", chat.submit(a))
         allowed = true
