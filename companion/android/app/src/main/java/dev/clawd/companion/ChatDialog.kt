@@ -28,8 +28,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.text.DateFormat
-import java.util.Date
 
 @Composable
 internal fun ChatDialog(
@@ -288,7 +286,7 @@ private fun MessageBubble(message: LanMessage, agent: String) {
     val mine = message.role == "user"
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(message.at))
+        val time = localTimestamp(message.at).text
         Text((if (mine) stringResource(R.string.live_chat_user) else agent) + " · " + time,
             style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
         Spacer(Modifier.height(5.dp))

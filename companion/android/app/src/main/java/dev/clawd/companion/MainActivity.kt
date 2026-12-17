@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
                 LocalContext provides localized,
                 LocalPetLibrary provides model.pets,
                 LocalConfiguration provides localized.resources.configuration,
+                LocalTimestampLocale provides localized.resources.configuration.timestampLocale(),
             ) {
                 MaterialTheme(colorScheme = colors) {
                     BranchApp(prefs, model.lan)

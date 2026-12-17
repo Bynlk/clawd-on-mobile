@@ -35,8 +35,6 @@ import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.DateFormat
-import java.util.Date
 
 private fun BrowserGroup.descendants(): List<BrowserGroup> =
     listOf(this) + children.flatMap { it.descendants() }
@@ -566,9 +564,7 @@ private fun SessionEntryContent(row: SessionRow, recent: Boolean, onOpen: (Sessi
                     fontWeight = FontWeight.SemiBold)
             }
             ActivityLabel(row)
-            val time = remember(row.updatedAtMillis) {
-                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(row.updatedAtMillis))
-            }
+            val time = localTimestamp(row.updatedAtMillis).text
             Text(time,
                 style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         }

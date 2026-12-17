@@ -18,8 +18,6 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import java.text.DateFormat
-import java.util.Date
 
 private fun LanSession.activeReply(now: Long) =
     reply?.takeIf { it.sessionId == id && it.expires > now && it.text.isNotBlank() }
@@ -77,7 +75,7 @@ internal fun SessionInfo(row: SessionRow, reply: LanReply? = null, embedded: Boo
             Text(row.project)
             ActivityLabel(row)
             if (row.needsAttention) AttentionNote()
-            Text(stringResource(R.string.link_time, DateFormat.getDateTimeInstance().format(Date(row.updatedAtMillis))))
+            Text(stringResource(R.string.link_time, localTimestamp(row.updatedAtMillis, seconds = true).text))
             if (reply != null && reply.sessionId == row.id && !expired && reply.expires > System.currentTimeMillis()) {
                 SharedReply(row.agent, reply)
             } else {
@@ -106,8 +104,8 @@ internal fun SessionInfo(row: SessionRow, reply: LanReply? = null, embedded: Boo
 @Composable
 private fun SharedReply(agent: String, reply: LanReply) {
     val colors = MaterialTheme.colorScheme
-    val sentAt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(reply.updatedAtMillis))
-    val expiresAt = DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(reply.expires))
+    val sentAt = localTimestamp(reply.updatedAtMillis).text
+    val expiresAt = localTimestamp(reply.expires, seconds = true).time
     HorizontalDivider()
     Text(stringResource(R.string.reply_shared), style = MaterialTheme.typography.titleMedium,
         color = colors.primary, fontWeight = FontWeight.SemiBold)
