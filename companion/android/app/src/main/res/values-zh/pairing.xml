@@ -2,7 +2,10 @@
     <string name="link_add">添加电脑</string>
     <string name="link_read">只读会话</string>
     <string name="link_time">更新于 %1$s</string>
-    <string name="link_privacy">消息正文、命令和路径留在电脑上。</string>
+    <string name="link_privacy">电脑可单独分享一条回复，有效期五分钟。</string>
+    <string name="reply_shared">已分享 1 条回复</string>
+    <string name="reply_expires">仅此一条，%1$s 到期。</string>
+    <string name="reply_truncated">内容已截断，仅显示部分回复。</string>
     <string name="link_invalid">未识别到有效配对码，请在电脑上重新生成后再试。</string>
     <string name="link_expired">配对码已过期或已使用，请重新生成。</string>
     <string name="link_revoked">授权已撤销。若要恢复连接，请移除电脑并重新配对。</string>
@@ -30,4 +33,5 @@
     <string name="link_code">配对编号  %1$s</string>
     <string name="link_restore">这台电脑已配对。确认后将验证原有身份并更新连接地址，沿用电脑上的授权。若已撤销，请先移除再重新配对。</string>
     <string name="link_reconnect">一致，重新连接</string>
+    <string name="reply_available">有分享</string>
 </resources>

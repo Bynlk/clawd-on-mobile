@@ -36,10 +36,14 @@ class DesktopLanJourney {
         for ((expected, marker) in listOf("running" to "running", "done" to "finished", null to "hidden")) {
             awaitCondition(15) {
                 val row = client.sync(peer).sessions.singleOrNull()
-                row != null && row.activity == expected
+                row != null && row.activity == expected && row.reply == null
             }
             check(File(directory, marker).createNewFile())
         }
+        awaitCondition(15) { client.sync(peer).sessions.single().reply?.text == "Isolated reply" }
+        check(File(directory, "shown").createNewFile())
+        awaitCondition(15) { client.sync(peer).sessions.single().reply == null }
+        check(File(directory, "cleared").createNewFile())
         awaitCondition(20) {
             try {
                 client.sync(peer)

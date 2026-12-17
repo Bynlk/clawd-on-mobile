@@ -30,10 +30,19 @@ import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import kotlinx.coroutines.*
 
-internal fun readQr(source: LuminanceSource): String? = try {
-    QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source)), mapOf(DecodeHintType.TRY_HARDER to true)).text
-} catch (_: Exception) {
-    null
+internal fun readQr(source: LuminanceSource): String? {
+    val image = BinaryBitmap(HybridBinarizer(source))
+    // A clean exported QR can have false finder candidates. In that case use its quiet border.
+    for (hint in listOf(DecodeHintType.TRY_HARDER, DecodeHintType.PURE_BARCODE)) {
+        try {
+            return QRCodeReader().decode(image, mapOf(hint to true, DecodeHintType.CHARACTER_SET to "UTF-8")).text
+        } catch (_: ReaderException) {
+            // Keep the normal perspective detector first for camera frames.
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+    }
+    return null
 }
 
 private suspend fun readImage(resolver: ContentResolver, uri: Uri): String? {

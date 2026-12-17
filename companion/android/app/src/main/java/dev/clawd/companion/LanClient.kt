@@ -21,9 +21,15 @@ import kotlin.concurrent.schedule
 
 internal enum class LanStatus { Online, Connecting, Offline, Revoked, Untrusted }
 
+// Keep the body out of generated toString() output, including nested UI state.
+internal class LanReply(
+    val sessionId: String, val text: String, val truncated: Boolean,
+    val updatedAtMillis: Long, val expires: Long
+)
+
 internal data class LanSession(
     val id: String, val agent: String, val project: String, val title: String, val updatedAtMillis: Long,
-    val activity: String? = null
+    val activity: String? = null, val reply: LanReply? = null
 )
 
 internal data class LanDevice(
@@ -56,6 +62,7 @@ private fun ByteArray.hex() = joinToString("") { (it.toInt() and 255).toString(1
 private val activityCodes = setOf("running", "interrupted", "idle", "attention", "done")
 private val hex64 = Regex("[0-9a-f]{64}")
 private val unsafe = Regex("""[\\/\p{Cc}\p{Cf}]""")
+private val replyControl = Regex("""(?![\n\t])[\p{Cc}\p{Cf}]""")
 private val sessionId = Regex("[A-Za-z0-9_-]{1,64}")
 private const val LIMIT = 65536
 private val deadline = Timer("lan-deadline", true)
@@ -70,6 +77,34 @@ private fun JsonObject.number(field: String): Long {
     val value = getAsJsonPrimitive(field)
     require(value.isNumber)
     return value.asString.toLong()
+}
+
+// A malformed optional share does not invalidate independent, authorized summaries.
+internal fun authorizedReply(obj: JsonObject, sessions: List<LanSession>, now: Long): LanReply? {
+    if (!obj.has("reply")) return null
+    return try {
+        val allowed = obj.getAsJsonPrimitive("allowed")
+        if (!allowed.isBoolean || !allowed.asBoolean) return null
+        val value = obj.getAsJsonObject("reply")
+        val id = value.string("sessionId", 64)
+        if (sessions.none { it.id == id }) return null
+        val expires = value.number("expires")
+        if (expires <= now || expires > now + 300_000L) return null
+        val updated = value.number("updatedAtMillis")
+        if (updated !in 0..9007199254740991L) return null
+        val truncated = value.getAsJsonPrimitive("truncated")
+        val body = value.getAsJsonPrimitive("text")
+        if (!truncated.isBoolean || !body.isString) return null
+        val text = body.asString
+        if (text.isBlank() || text.length > 2048 || replyControl.containsMatchIn(text))
+            return null
+        text.encodeToByteArray(throwOnInvalidSequence = true)
+        LanReply(id, text, truncated.asBoolean, updated, expires)
+    } catch (_: RuntimeException) {
+        null
+    } catch (_: java.nio.charset.CharacterCodingException) {
+        null
+    }
 }
 
 internal class LanClient(private val allowLoopback: Boolean = false) {
@@ -232,6 +267,9 @@ internal class LanClient(private val allowLoopback: Boolean = false) {
                 updated, activity)
         }
         require(sessions.map { it.id }.distinct().size == sessions.size)
-        return online.copy(allowed = true, sessions = sessions)
+        val reply = authorizedReply(obj, sessions, System.currentTimeMillis())
+        return online.copy(allowed = true, sessions = sessions.map {
+            if (reply != null && reply.sessionId == it.id) it.copy(reply = reply) else it
+        })
     }
 }

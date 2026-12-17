@@ -260,7 +260,8 @@ private fun TreeBranch(
     toggle: (List<String>) -> Unit, onOpen: (SessionRow) -> Unit,
 ) {
     val open = group.path in expanded
-    GroupHeader(group.label, group.rows.size, if (steps) null else open) { toggle(group.path) }
+    GroupHeader(group.label, group.rows.size, if (steps) null else open,
+        shared = (steps || !open) && group.rows.any { it.hasSharedReply }) { toggle(group.path) }
     if (open && !steps) {
         if (group.children.isEmpty()) {
             group.rows.forEachIndexed { index, row ->
@@ -295,13 +296,15 @@ private fun Connector(last: Boolean, leaf: Boolean, content: @Composable () -> U
 }
 
 @Composable
-private fun GroupHeader(label: String, count: Int, open: Boolean?, onClick: () -> Unit) {
+private fun GroupHeader(label: String, count: Int, open: Boolean?, shared: Boolean = false, onClick: () -> Unit) {
     val state = stringResource(if (open == true) R.string.browser_opened else R.string.browser_closed)
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
         .clickable(onClick = onClick).semantics { if (open != null) stateDescription = state }
         .padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), fontWeight = FontWeight.SemiBold,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (shared) Text(stringResource(R.string.reply_available), color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
         Text(count.toString(), Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelMedium)
         Spacer(Modifier.width(8.dp))
@@ -322,6 +325,13 @@ private fun SessionEntry(row: SessionRow, recent: Boolean, onOpen: (SessionRow) 
             maxLines = 2, overflow = TextOverflow.Ellipsis)
 
         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            if (row.hasSharedReply) {
+                Text(stringResource(R.string.reply_shared),
+                    Modifier.background(colors.secondaryContainer, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    color = colors.onSecondaryContainer, style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold)
+            }
             ActivityLabel(row)
             val time = remember(row.updatedAtMillis) {
                 DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(row.updatedAtMillis))

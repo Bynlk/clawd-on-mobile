@@ -2,7 +2,10 @@
     <string name="link_add">Add a computer</string>
     <string name="link_read">Read-only session</string>
     <string name="link_time">Updated %1$s</string>
-    <string name="link_privacy">Messages, commands and paths stay on the computer.</string>
+    <string name="link_privacy">A computer can share one reply at a time for five minutes.</string>
+    <string name="reply_shared">1 shared reply</string>
+    <string name="reply_expires">Only this reply is shared. Expires at %1$s.</string>
+    <string name="reply_truncated">Truncated · Only part of the reply is shown.</string>
     <string name="link_invalid">No valid pairing code found. Try a fresh code from the desktop.</string>
     <string name="link_expired">Code expired or already used. Generate a new code.</string>
     <string name="link_revoked">Access revoked. Remove this computer and pair again to reconnect.</string>
@@ -30,4 +33,5 @@
     <string name="link_code">Pairing ID  %1$s</string>
     <string name="link_restore">Already paired. Verify the existing identity and update the address while keeping desktop permissions. If revoked, remove the computer and pair again.</string>
     <string name="link_reconnect">Matches · Reconnect</string>
+    <string name="reply_available">Shared</string>
 </resources>

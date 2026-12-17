@@ -11,8 +11,9 @@
   "permissions": [
     "network.lan",
     "storage.devices",
-    "sessions.summary"
+    "sessions.summary",
+    "sessions.reply.once"
   ],
   "source": "builtin",
-  "integrity": "sha256-lf:3474825970b58d172fe8b59231932fca27d44c7dda78be424a70ac50b25d9403"
+  "integrity": "sha256-lf:cad274e8e8c4de5b4652f3e96fd16bbe27af80a1ef79895a09a3073bc45adfdc"
 }

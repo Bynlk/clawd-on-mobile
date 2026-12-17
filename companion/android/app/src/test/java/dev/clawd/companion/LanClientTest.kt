@@ -1,9 +1,6 @@
 package dev.clawd.companion
 
-import com.google.zxing.BinaryBitmap
 import com.google.zxing.RGBLuminanceSource
-import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeReader
 import java.io.File
 import java.io.IOException
 import java.util.Base64
@@ -22,7 +19,7 @@ internal fun decodeLanGif(bytes: ByteArray): String {
     val pixels = type.getMethod("getRGB", int, int, int, int, IntArray::class.java, int, int)
         .invoke(image, 0, 0, w, h, null, 0, w) as IntArray
     val source = RGBLuminanceSource(w, h, pixels)
-    return QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text
+    return checkNotNull(readQr(source)) { "Unreadable desktop QR" }
 }
 
 private class LanPeer : AutoCloseable {
@@ -52,6 +49,42 @@ private class LanPeer : AutoCloseable {
 
 class LanClientTest {
     private val client = LanClient(allowLoopback = true)
+
+    @Test(timeout = 60000) fun generatedQrImagesRoundTripWithProductionDecoder() {
+        LanPeer().use { peer ->
+            val tokens = mutableSetOf<String>()
+            repeat(64) {
+                val invitation = client.parse(peer.decode())
+                assertTrue(tokens.add(invitation.token))
+            }
+        }
+    }
+
+    @Test fun temporaryReplyRequiresGrantMatchingSessionValidBodyAndLiveExpiry() {
+        val sessions = listOf(LanSession("one", "codex", "demo", "test", 42))
+        val reply = com.google.gson.JsonObject().apply {
+            addProperty("sessionId", "one")
+            addProperty("updatedAtMillis", 42L)
+            addProperty("truncated", false)
+            addProperty("text", "x".repeat(2048))
+            addProperty("expires", 301000L)
+        }
+        val obj = com.google.gson.JsonObject().apply {
+            addProperty("allowed", true)
+            add("reply", reply)
+        }
+        assertNotNull(authorizedReply(obj, sessions, 1000L))
+        assertNull(authorizedReply(obj, sessions, 301000L))
+        assertNull(authorizedReply(obj, sessions, 999L))
+        assertNull(authorizedReply(obj, emptyList(), 1000L))
+        obj.addProperty("allowed", false)
+        assertNull(authorizedReply(obj, sessions, 1000L))
+        obj.addProperty("allowed", true)
+        for (bad in listOf("x".repeat(2049), "x\r", "x\u0000", "x\u007f", "x\u202e", "\ud800", " ")) {
+            reply.addProperty("text", bad)
+            assertNull(authorizedReply(obj, sessions, 1000L))
+        }
+    }
 
     @Test fun phoneCodeHashesTheUtf8KeyText() {
         val peer = LanCredentials("192.168.1.1", 5000, "a".repeat(64), "PC", "0".repeat(64))
@@ -99,8 +132,20 @@ class LanClientTest {
                 assertEquals(alice.device().code, restored.device().code)
                 assertTrue(client.sync(restored).allowed)
                 assertFalse(client.sync(bob).allowed)
+                b.command("grant")
+                a.command("share")
+                val shared = client.sync(alice).sessions.single()
+                val reply = requireNotNull(shared.reply)
+                assertTrue(reply.text == "Reply\n\t测试" && reply.truncated && reply.updatedAtMillis == 42L)
+                assertFalse(shared.toString().contains(reply.text))
+                assertNull(client.sync(bob).sessions.single().reply)
+                a.command("clear")
+                assertNull(client.sync(alice).sessions.single().reply)
+                a.command("share")
                 a.command("deny")
                 assertTrue(client.sync(alice).sessions.isEmpty())
+                a.command("grant")
+                assertNull(client.sync(alice).sessions.single().reply)
                 a.command("stop")
                 assertThrows(IOException::class.java) { client.sync(alice) }
                 assertEquals(LanStatus.Online, client.sync(bob).status)

@@ -57,9 +57,13 @@ if (!process.versions.electron) {
     let badge = "running";
     host.start({ ipcMain, getSettingsWindow: () => win,
       profile: preview ? path.resolve(__dirname, "../.work/preview-android") : undefined,
+      confirmReply: journey ? async (_window, item) => {
+        assert.equal(item.reply.text, "Isolated reply");
+        return true;
+      } : undefined,
       readSessions: journey ? () => require(path.join(src, "state-session-snapshot")).buildSessionSnapshot(
         new Map([["isolated", { agentId: "codex", state: badge === "running" ? "working" : "idle",
-          requiresCompletionAck: badge === "done", cwd: "/test/Workspace", sessionTitle: "must not leak",
+          requiresCompletionAck: badge === "done", cwd: "/test/Workspace", sessionTitle: "must not leak", assistantLastOutput: "Isolated reply",
           updatedAt: 42 }]])) : undefined });
     win = new BrowserWindow({
       show: false, width: 980, height: 740,
@@ -182,13 +186,19 @@ if (!process.versions.electron) {
         await waitFor(() => fs.existsSync(path.join(journey, "finished")));
         await click("activity-");
         await waitFor(() => fs.existsSync(path.join(journey, "hidden")));
+        await click("choose-");
+        await click("review-");
+        await waitFor(() => fs.existsSync(path.join(journey, "shown")));
+        assert.doesNotMatch(JSON.stringify(await read()), /Isolated reply/);
+        await click("clear-");
+        await waitFor(() => fs.existsSync(path.join(journey, "cleared")));
         await click("revoke-");
         await click("revoke-");
         await waitFor(() => fs.existsSync(path.join(journey, "done")));
         assert.equal((await read()).lan.devices.length, 0);
         await click("stop");
         await waitFor(async () => !(await read()).lan.running);
-        console.log("LAN: rendered QR, paired, read authorized summary, revoked and stopped");
+        console.log("LAN: rendered QR, paired, read authorized summary and activity, shared and cleared one reply, revoked and stopped");
       }
       await run(toggle + ".click()");
       await until("!" + android + " && document.activeElement === " + manager);

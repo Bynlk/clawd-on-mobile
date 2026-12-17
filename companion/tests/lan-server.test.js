@@ -26,7 +26,7 @@ function fixture(t) {
     t.after(() => server.stop());
     return server;
   }
-  return { create, dir, advance: () => { time += 120001; } };
+  return { create, dir, advance: (ms = 120001) => { time += ms; } };
 }
 
 async function request({ host, port, pin }, message) {
@@ -255,4 +255,96 @@ test("legacy summary grants never imply activity, explicit consent survives rest
   next.setSessions([active]);
   assert.equal(nextPeer.devices[0].activity, true);
   assert.deepEqual((await request(nextPeer, sync(phone))).sessions, [active]);
+});
+
+async function replyFixture(t) {
+  const { create, dir, advance } = fixture(t);
+  const lan = create();
+  const peer = await lan.start(host);
+  const a = key(), b = key();
+  for (const phone of [a, b]) {
+    const { token } = JSON.parse((await lan.invite()).invite.text);
+    assert.ok((await request(peer, pair(phone, token))).ok);
+  }
+  const [{ id }, second] = lan.snapshot().devices;
+  const row = { id: "a", agent: "Codex", project: "demo", title: "Session", updatedAtMillis: 100 };
+  const reply = { sessionId: row.id, text: "仅此一条\n\tprivate", truncated: false, updatedAtMillis: 100 };
+  lan.setSessions([row]);
+  return { lan, peer, a, b, id, second, row, reply, dir, advance };
+}
+
+test("single reply is scoped to one phone, immutable, body-free in storage and snapshots", async t => {
+  const { lan, peer, a, b, id, second, row, reply, dir } = await replyFixture(t);
+  assert.throws(() => lan.shareReply(id, reply));
+  lan.grant(id, true);
+  lan.grant(second.id, true);
+  for (const text of ["", " ", "\u0000bad", "\rbad", "bad\u202e", "\ud800", "😀".repeat(1025)]) {
+    assert.throws(() => lan.shareReply(id, { ...reply, text }));
+  }
+  for (const bad of [{ sessionId: "missing" }, { truncated: 1 }, { updatedAtMillis: -1 }]) {
+    assert.throws(() => lan.shareReply(id, { ...reply, ...bad }));
+  }
+  const candidate = { ...reply, command: "private" };
+  const snapshot = lan.shareReply(id, candidate);
+  candidate.text = "changed";
+  assert.equal(snapshot.devices[0].replySessionId, row.id);
+  assert.equal(snapshot.devices[1].replySessionId, null);
+  assert.ok(!JSON.stringify(snapshot).includes("private"));
+  lan.activity(id, true);
+  assert.ok(!fs.readFileSync(path.join(dir, "lan.json"), "utf8").includes("private"));
+  assert.deepEqual((await request(peer, sync(a))).reply, { ...reply, expires: snapshot.devices[0].pairedAt + 300000 });
+  assert.ok(!JSON.stringify(await request(peer, sync(b))).includes("private"));
+  const other = { ...row, id: "b" };
+  lan.setSessions([row, other]);
+  lan.shareReply(id, { ...reply, sessionId: other.id, text: "new" });
+  assert.equal((await request(peer, sync(a))).reply.text, "new");
+  lan.setSessions([row]);
+  lan.setSessions([row, other]);
+  assert.equal((await request(peer, sync(a))).reply, undefined);
+  lan.shareReply(id, reply);
+  lan.clearReply(id);
+  assert.equal((await request(peer, sync(a))).reply, undefined);
+  lan.shareReply(id, reply);
+  lan.grant(id, false);
+  lan.grant(id, true);
+  assert.equal((await request(peer, sync(a))).reply, undefined);
+});
+
+test("reply expires after five minutes of sync and cannot survive offline or restart", async t => {
+  const { lan, peer, a, id, row, reply, advance } = await replyFixture(t);
+  lan.grant(id, true);
+  lan.shareReply(id, reply);
+  for (let i = 1; i <= 20; i++) {
+    advance(15000);
+    assert.equal(!!(await request(peer, sync(a))).reply, i < 20);
+  }
+  lan.shareReply(id, reply);
+  advance(16000);
+  assert.throws(() => lan.shareReply(id, reply));
+  assert.equal((await request(peer, sync(a))).reply, undefined);
+  lan.shareReply(id, reply);
+  await lan.stop();
+  assert.equal(lan.snapshot().devices[0].replySessionId, null);
+  await lan.start(host, peer.port);
+  lan.setSessions([row]);
+  assert.equal((await request(peer, sync(a))).reply, undefined);
+  lan.shareReply(id, reply);
+  lan.revoke(id);
+  assert.equal((await request(peer, sync(a))).error, "revoked");
+});
+
+test("largest UTF-8 summaries plus a 2048-unit reply stay within the line budget", async t => {
+  const { lan, peer, a, id, reply } = await replyFixture(t);
+  lan.grant(id, true);
+  lan.activity(id, true);
+  const rows = Array.from({ length: 64 }, (_, i) => ({
+    id: String(i).padStart(64, "a"), title: "中".repeat(120), agent: "中".repeat(64),
+    project: "中".repeat(64), updatedAtMillis: Number.MAX_SAFE_INTEGER, activity: "interrupted"
+  }));
+  lan.setSessions(rows);
+  lan.shareReply(id, { ...reply, sessionId: rows[0].id, text: "中".repeat(2048), truncated: true });
+  const result = await request(peer, sync(a));
+  assert.deepEqual(result.sessions, rows);
+  assert.equal(result.reply.text.length, 2048);
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) + 1 <= 65536);
 });

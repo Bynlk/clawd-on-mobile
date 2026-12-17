@@ -82,4 +82,37 @@ class SessionTreeSmoke {
         compose.onNodeWithText("工作中").assertDoesNotExist()
         prefs.chooseMode(BrowseMode.Projects)
     }
+
+    @Test fun temporaryBodyOnlyAppearsInDetailsAndClearsOnWithdrawal() {
+        val prefs = Preferences(compose.activity)
+        prefs.chooseMode(BrowseMode.Projects)
+        val now = System.currentTimeMillis()
+        val reply = LanReply("one", "temporary reply body", true, now, now + 240000)
+        val session = LanSession("one", "Agent", "project", "title", now, reply = reply)
+        val pc = LanDevice("a", "Desk", "192.168.1.2", LanStatus.Online, true, listOf(session))
+        val devices = androidx.compose.runtime.mutableStateOf(listOf(pc))
+        val opened = androidx.compose.runtime.mutableStateOf(false)
+        val pets = PetLibrary(compose.activity.application, compose.activity.lifecycleScope)
+        compose.setContent {
+            CompositionLocalProvider(LocalPetLibrary provides pets) {
+                MaterialTheme {
+                    val rows = visibleSessions(devices.value)
+                    SessionBrowser(SessionFeed(rows) { opened.value = true }, prefs) {}
+                    if (opened.value) {
+                        val row = rows.single()
+                        SessionInfo(row, sharedReplyFor(row, devices.value)) { opened.value = false }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText(reply.text).assertDoesNotExist()
+        compose.onNodeWithText("已分享 1 条回复").performClick()
+        compose.onNodeWithText(reply.text).assertExists()
+        compose.onNodeWithText("内容已截断", substring = true).assertExists()
+        compose.onNodeWithText("仅此一条", substring = true).assertExists()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.runOnIdle { devices.value = listOf(pc.copy(sessions = listOf(session.copy(reply = null)))) }
+        compose.onNodeWithText(reply.text).assertDoesNotExist()
+        compose.onNodeWithText("已分享 1 条回复").assertDoesNotExist()
+    }
 }

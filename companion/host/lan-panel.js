@@ -21,6 +21,14 @@
     ko: ["작업 상태", "상태 공유", "상태 공유 중지", "진행, 완료, 중단 및 최근 알림만 공유합니다."],
     es: ["Actividad", "Compartir actividad", "Dejar de compartir actividad", "Solo progreso, finalización, interrupciones y avisos recientes."],
   };
+  const replyLabels = {
+    zh: ["选择最近回复", "收起会话", "预览并确认", "停止分享回复", "仅分享确认的这条内容，最多五分钟。"],
+    en: ["Choose reply", "Hide sessions", "Review reply", "Remove reply", "Only the confirmed reply, for up to five minutes."],
+    ja: ["返信を選択", "閉じる", "内容を確認", "共有を終了", "確認した返信のみ最大 5 分間。"],
+    ko: ["답변 선택", "닫기", "내용 확인", "공유 중지", "확인한 답변만 최대 5분간 공유됩니다."],
+    es: ["Elegir respuesta", "Cerrar", "Revisar", "Retirar", "Solo la respuesta confirmada durante cinco minutos."],
+  };
+  let choosing;
   let confirmId;
   globalThis.renderCompanionLan = (panel, core, state, act) => {
     const [network, help, start, stop, invite, renew, instructions, absent, error, online,
@@ -71,6 +79,24 @@
         const [title, enable, disable, description] = activityLabels[core.state.snapshot?.lang] || activityLabels.en;
         button(row(title + " · " + device.code, description), device.activity ? disable : enable,
           "activity-" + id, () => act({ op: "activity", id, allowed: !device.activity }));
+      }
+      if (lan.running && device.online && device.allowed && (state.choices?.length || device.replySessionId)) {
+        const [choose, hide, review, clear, note] = replyLabels[core.state.snapshot?.lang] || replyLabels.en;
+        const reply = row(choose + " · " + device.code, note);
+        if (device.replySessionId) {
+          button(reply, clear, "clear-" + id, () => act({ op: "clearReply", id }));
+        } else {
+          button(reply, choosing === id ? hide : choose, "choose-" + id, () => {
+            choosing = choosing === id ? null : id;
+            core.ops.requestRender({ content: true, preserveScroll: true });
+          });
+          if (choosing === id) for (const choice of state.choices) {
+            button(row(choice.project, choice.title), review, "review-" + id + "-" + choice.id, () => {
+              choosing = null;
+              act({ op: "reviewReply", id, sessionId: choice.id });
+            });
+          }
+        }
       }
       const armed = confirmId === id;
       button(item, armed ? confirm : forget, "revoke-" + id, () => {

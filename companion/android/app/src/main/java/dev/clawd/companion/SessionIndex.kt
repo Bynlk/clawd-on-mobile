@@ -9,6 +9,8 @@ internal data class SessionRow(
     val title: String,
     val updatedAtMillis: Long,
     val activity: String? = null,
+    // Keep reply text out of search, groups, click callbacks and row diagnostics.
+    val hasSharedReply: Boolean = false,
 ) {
     val needsAttention get() = activity == "interrupted" || activity == "attention"
     val stableKey get() = "${deviceId.length}:$deviceId$id"

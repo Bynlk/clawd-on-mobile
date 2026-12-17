@@ -18,7 +18,8 @@ function validPlugin() {
   return manifest.id === "android" && manifest.version === version && manifest.api === 1
     && manifest.source === "builtin" && manifest.entry === "index.js"
     && Array.isArray(manifest.platforms) && manifest.platforms.includes(process.platform)
-    && Array.isArray(manifest.permissions) && manifest.permissions.length === 3 && manifest.permissions.join(",") === "network.lan,storage.devices,sessions.summary"
+    && Array.isArray(manifest.permissions) && manifest.permissions.length === 4
+    && manifest.permissions.join(",") === "network.lan,storage.devices,sessions.summary,sessions.reply.once"
     && manifest.integrity === "sha256-lf:" + digest;
 }
 

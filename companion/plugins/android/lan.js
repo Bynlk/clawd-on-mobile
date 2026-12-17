@@ -71,6 +71,8 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   const name = label(os.hostname()) ? os.hostname() : "Clawd";
   const sockets = new Set();
   const presence = new Map();
+  // The persistent device record and all desktop snapshots must remain body-free.
+  const replies = new Map();
   let state, server, invitation, timer;
   let pin = "";
   let sessions = [];
@@ -109,12 +111,60 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     pin = digest(new crypto.X509Certificate(state.cert).raw);
   }
 
+  function dropReply(id) {
+    clearTimeout(replies.get(id)?.timer);
+    replies.delete(id);
+  }
+
+  function currentReply(device) {
+    const reply = replies.get(device.id)?.value;
+    if (reply && (now() >= reply.expires || now() - device.lastSeen >= 16000)) {
+      dropReply(device.id);
+      return undefined;
+    }
+    return reply;
+  }
+
+  function syncResponse(device, reply) {
+    const rows = device.activity ? sessionsWithActivity : sessions;
+    return { v: 1, ok: true, name, sessions: device.allowed ? rows : [], allowed: device.allowed, reply };
+  }
+
+  function canShare(device, reply) {
+    if (!device?.allowed || !presence.has(device.id) || now() - device.lastSeen >= 16000) return false;
+    const response = syncResponse(device, reply);
+    return response.sessions.some(row => row.id === reply.sessionId)
+      && Buffer.byteLength(JSON.stringify(response)) + 1 <= LIMIT;
+  }
+
+  function pruneReplies() {
+    const count = replies.size;
+    for (const [id, { value }] of replies) {
+      const device = state.devices.find(d => d.id === id);
+      if (now() >= value.expires || !canShare(device, value)) dropReply(id);
+    }
+    return count !== replies.size;
+  }
+
+  function shareReply(id, { sessionId, text, truncated, updatedAtMillis }) {
+    if (typeof text !== "string" || text.length > 2048 || !text.trim() || !text.isWellFormed()
+      || /[\p{Cc}\p{Cf}]/u.test(text.replace(/[\n\t]/g, "")) || typeof truncated !== "boolean"
+      || !Number.isSafeInteger(updatedAtMillis) || updatedAtMillis < 0) throw Error("Invalid reply");
+    const value = { sessionId, text, truncated, updatedAtMillis, expires: now() + 300000 };
+    if (!canShare(state?.devices.find(d => d.id === id), value)) throw Error("Reply unavailable");
+    dropReply(id);
+    const timer = setTimeout(() => { dropReply(id); publish(); }, 300000);
+    replies.set(id, { value, timer: timer.unref() });
+    return publish();
+  }
+
   function snapshot() {
     const address = server?.address();
     return {
       running: !!address, host: address?.address || "", port: address?.port || 0, pin, name,
       devices: (state?.devices || []).map(({ id, name, allowed, activity, pairedAt, hash, lastSeen }) => ({
         id, name, allowed, activity, pairedAt, code: hash.slice(0, 12),
+        replySessionId: currentReply({ id, lastSeen })?.sessionId ?? null,
         online: presence.has(id), lastSeen: presence.has(id) ? lastSeen : 0
       })),
       invite: invitation && now() < invitation.expires ? { ...invitation.display } : null
@@ -133,17 +183,18 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   }
 
   function offline(id) {
+    dropReply(id);
     clearTimeout(presence.get(id));
     presence.delete(id);
   }
 
   function seen(device) {
-    offline(device.id);
+    clearTimeout(presence.get(device.id));
     device.lastSeen = now();
     const deadline = setTimeout(() => {
-      presence.delete(device.id);
+      offline(device.id);
       publish();
-    }, 16001);
+    }, 16000);
     presence.set(device.id, deadline.unref());
   }
 
@@ -173,6 +224,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       : state.devices.filter(d => d.id !== id);
     save({ ...state, devices });
     if (!change) offline(id);
+    else pruneReplies();
     return publish();
   }
 
@@ -199,10 +251,11 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       if (!device) return failure("revoked");
       if (req.op === "forget") update(device.id);
       else {
+        // Check stale presence before a reconnect can extend it.
+        const reply = currentReply(device);
         seen(device);
-        response.allowed = device.allowed;
-        if (device.allowed) response.sessions = device.activity ? sessionsWithActivity : sessions;
         publish();
+        return syncResponse(device, reply);
       }
     }
     return response;
@@ -281,7 +334,11 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   return {
     start: (host, port = 0) => enqueue(() => listen(host, port)),
     stop: () => enqueue(close),
-    invite, snapshot,
+    invite, snapshot, shareReply,
+    clearReply(id) {
+      dropReply(id);
+      return publish();
+    },
     revoke: id => update(id),
     grant(id, allowed) {
       if (typeof allowed !== "boolean") throw TypeError("Expected boolean");
@@ -295,6 +352,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       // Budget each permission scope separately so status changes cannot truncate basic summaries.
       sessions = summaries(rows);
       sessionsWithActivity = summaries(rows, true);
+      if (pruneReplies()) publish();
     }
   };
 }

@@ -1,6 +1,10 @@
 package dev.clawd.companion
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -39,7 +43,15 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
     var selection by remember { mutableStateOf<Pair<String, String>?>(null) }
     val selected = sessions.firstOrNull { selection == (it.deviceId to it.id) }
     if (selected != null) {
-        SessionInfo(selected) { selection = null }
+        val lifecycle = (LocalActivityResultRegistryOwner.current as LifecycleOwner).lifecycle
+        DisposableEffect(lifecycle) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE) selection = null
+            }
+            lifecycle.addObserver(observer)
+            onDispose { lifecycle.removeObserver(observer) }
+        }
+        SessionInfo(selected, sharedReplyFor(selected, lan.devices)) { selection = null }
     } else if (selection != null) {
         SideEffect { selection = null }
     }

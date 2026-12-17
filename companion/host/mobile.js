@@ -15,7 +15,10 @@ function control(input) {
   if (op === "start" && interfaces().includes(host)) return { op, host };
   if (op === "stop" || op === "invite") return { op };
   if (typeof id === "string" && /^[a-f0-9]{32}$/.test(id)) {
-    if (op === "revoke") return { op, id };
+    if (op === "revoke" || op === "clearReply") return { op, id };
+    if (op === "reviewReply" && typeof input.sessionId === "string" && /^[a-f0-9]{64}$/.test(input.sessionId)) {
+      return { op, id, sessionId: input.sessionId };
+    }
     if ((op === "grant" || op === "activity") && typeof allowed === "boolean") return { op, id, allowed };
   }
   throw new Error("Invalid Android action");
@@ -35,7 +38,7 @@ function summaries(snapshot, includeActivity = false) {
     if (!s || typeof s.id !== "string" || !s.id || s.hiddenFromHud || s.headless || s.state === "sleeping") continue;
     const agent = typeof s.agentId === "string" && /^[\w.-]{1,64}$/.test(s.agentId) ? s.agentId : "Agent";
     const project = typeof s.cwd === "string" ? s.cwd.split(/[\\/]/).filter(Boolean).pop() : null;
-    const id = createHash("sha256").update(JSON.stringify([s.host, agent, s.id, s.cwd])).digest("hex");
+    const id = createHash("sha256").update(JSON.stringify([s.host, agent, s.id, s.cwd, s.platform, s.provider, s.sourcePid])).digest("hex");
     // Upstream titles may contain the first user prompt. Use a stable pseudonym instead.
     const activity = includeActivity && activityOf(s);
     rows.push({ id, agent, ...(activity ? { activity } : {}), project: project?.slice(0, 64) || "—",

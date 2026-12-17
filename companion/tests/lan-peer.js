@@ -20,6 +20,12 @@ async function main() {
           peer.grant(peer.snapshot().devices[0].id, true);
           break;
         case "deny": peer.grant(peer.snapshot().devices[0].id, false); break;
+        case "share":
+          peer.shareReply(peer.snapshot().devices[0].id, {
+            sessionId: "one", text: "Reply\n\t测试", truncated: true, updatedAtMillis: 42
+          });
+          break;
+        case "clear": peer.clearReply(peer.snapshot().devices[0].id); break;
         case "revoke": peer.revoke(peer.snapshot().devices[0].id); break;
         case "stop": await peer.stop(); break;
         case "restart": await peer.start("127.0.0.1", port); break;

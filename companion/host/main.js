@@ -6,13 +6,14 @@ const { createRuntime } = require("./host/runtime");
 
 const { interfaces, control, summaries } = require("./host/mobile");
 const { profileKey } = require("./host/profile");
+const replies = require("./host/replies");
 const READ = "companion-plugins:snapshot";
 const WRITE = "companion-plugins:set-enabled";
 const CHANGE = "companion-plugins:changed";
 const settingsURL = pathToFileURL(path.join(__dirname, "..", "settings.html")).href;
 let dispose;
 
-function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessions }, factory = createRuntime) {
+function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessions, confirmReply = replies.ask }, factory = createRuntime) {
   let revision = 0;
   let closed = false;
   const installed = [];
@@ -22,23 +23,34 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
     const wc = win.webContents;
     return wc && !wc.isDestroyed() && wc.mainFrame?.url === settingsURL ? wc : null;
   }
+  let reviewing = false;
+  let choices = [];
+  let transferEpoch = 0;
+  let recipients = "";
   function view({ enabled, status, error, version, lan, failed }) {
-    return { enabled, status, error, version, revision, lan, failed,
+    return { enabled, status, error, version, revision, lan, failed, choices,
       hosts: status === "running" ? interfaces() : [] };
   }
   let polling;
   let sharingActivity = false;
   function updateSessions() {
     let rows = [];
+    choices = [];
     try {
       const allowActivity = runtime.snapshot().lan?.devices.some(d => d.allowed && d.activity);
-      rows = summaries(readSessions?.(), allowActivity);
+      const snapshot = readSessions?.();
+      rows = summaries(snapshot, allowActivity);
+      choices = replies.choices(snapshot);
     } catch { /* clear stale summaries */ }
     try { runtime.android({ op: "sessions", rows }); } catch { /* child shutting down */ }
   }
   const runtime = factory({ profile, onChange(snapshot) {
     if (closed) return;
     const allowed = snapshot.lan?.running && snapshot.lan.devices.some(d => d.allowed);
+    const ids = allowed ? snapshot.lan.devices.filter(d => d.allowed && d.online).map(d => d.id).join(",") : "";
+    if (ids !== recipients) transferEpoch++;
+    recipients = ids;
+    if (!allowed) choices = [];
     const activity = !!allowed && snapshot.lan.devices.some(d => d.allowed && d.activity);
     if (allowed && (!polling || activity !== sharingActivity)) updateSessions();
     sharingActivity = activity;
@@ -66,7 +78,8 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       if (closed || !wc || wc !== event.sender || event.senderFrame !== wc.mainFrame) {
         throw new Error("Invalid settings sender");
       }
-      return view(action(args));
+      const result = action(args);
+      return result instanceof Promise ? result.then(view) : view(result);
     });
     installed.push(channel);
   }
@@ -78,6 +91,22 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
     handle("companion-plugins:android", args => {
       if (args.length !== 1) throw Error("Expected one Android action");
       const command = control(args[0]);
+      if (command.op === "reviewReply") {
+        if (reviewing) throw Error("Confirmation pending");
+        const owner = target();
+        const epoch = transferEpoch;
+        reviewing = true;
+        return replies.review({
+          select() {
+            const lan = runtime.snapshot().lan;
+            if (closed || epoch !== transferEpoch || target() !== owner || !lan?.running) return null;
+            const device = lan.devices.find(d => d.id === command.id);
+            return replies.proposal(device, readSessions?.(), command.sessionId);
+          },
+          confirm: item => confirmReply(getSettingsWindow(), item),
+          send: action => runtime.android(action),
+        }).then(() => runtime.snapshot()).finally(() => { reviewing = false; });
+      }
       if (command.op === "start") {
         if (runtime.snapshot().status !== "running") throw Error("Plugin not running");
         command.profileKey = profileKey(profile, secureStorage);

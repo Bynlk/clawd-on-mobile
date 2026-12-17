@@ -72,6 +72,7 @@ internal class LanController(application: Application, private val scope: Corout
     private var ready = false
     private var foreground = false
     private var polling: Job? = null
+    private var expiry: Job? = null
     var devices by mutableStateOf(emptyList<LanDevice>())
         private set
     var pending by mutableStateOf<LanInvite?>(null)
@@ -99,7 +100,24 @@ internal class LanController(application: Application, private val scope: Corout
     fun stop() {
         foreground = false
         polling?.cancel()
+        expiry?.cancel()
         devices = devices.map { it.copy(allowed = false, sessions = emptyList()) }
+    }
+
+    // A stalled socket, retry, or concurrent pairing must never extend a share's lifetime.
+    private fun scheduleExpiry() {
+        expiry?.cancel()
+        val first = devices.flatMap { it.sessions }.mapNotNull { it.reply?.expires }.minOrNull() ?: return
+        expiry = scope.launch {
+            delay((first - System.currentTimeMillis()).coerceAtLeast(1L))
+            val now = System.currentTimeMillis()
+            devices = devices.map { device ->
+                device.copy(sessions = device.sessions.map { session ->
+                    if (session.reply != null && session.reply.expires <= now) session.copy(reply = null) else session
+                })
+            }
+            scheduleExpiry()
+        }
     }
 
     fun refresh() {
@@ -120,6 +138,7 @@ internal class LanController(application: Application, private val scope: Corout
                             })
                         }
                         devices = devices.map { if (it.id == peer.pin) next else it }
+                        scheduleExpiry()
                         if (next.status == LanStatus.Revoked) break
                         delay(5000)
                     }

@@ -11,24 +11,46 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
 
-internal fun visibleSessions(devices: List<LanDevice>): List<SessionRow> {
+private fun LanSession.activeReply(now: Long) =
+    reply?.takeIf { it.sessionId == id && it.expires > now && it.text.isNotBlank() }
+
+internal fun sharedReplyFor(row: SessionRow, devices: List<LanDevice>, now: Long = System.currentTimeMillis()): LanReply? =
+    devices.singleOrNull { it.id == row.deviceId && it.status == LanStatus.Online && it.allowed }
+        ?.sessions?.singleOrNull { it.id == row.id }?.activeReply(now)
+
+internal fun visibleSessions(devices: List<LanDevice>, now: Long = System.currentTimeMillis()): List<SessionRow> {
     val names = devices.groupingBy { it.name }.eachCount()
     return devices
         .filter { it.status == LanStatus.Online && it.allowed }
         .flatMap { device ->
             val label = if (names[device.name] == 1) device.name else device.name + " · " + device.host
             device.sessions.map {
-                SessionRow(it.id, device.id, label, it.agent, it.project, it.title, it.updatedAtMillis, it.activity)
+                SessionRow(it.id, device.id, label, it.agent, it.project, it.title, it.updatedAtMillis, it.activity,
+                    hasSharedReply = it.activeReply(now) != null)
             }
         }
 }
 
 @Composable
-internal fun SessionInfo(row: SessionRow, close: () -> Unit) {
+internal fun SessionInfo(row: SessionRow, reply: LanReply? = null, close: () -> Unit) {
+    val deadline = reply?.expires
+    var expired by remember(deadline) { mutableStateOf(false) }
+    LaunchedEffect(deadline) {
+        if (deadline != null) {
+            delay((deadline - System.currentTimeMillis()).coerceAtLeast(0))
+            expired = true
+        }
+    }
     AlertDialog(onDismissRequest = close, title = { Text(stringResource(R.string.link_read)) },
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(row.title, style = MaterialTheme.typography.titleLarge)
@@ -38,9 +60,32 @@ internal fun SessionInfo(row: SessionRow, close: () -> Unit) {
                 if (row.needsAttention) Text(stringResource(R.string.browser_event_note),
                     style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.link_time, DateFormat.getDateTimeInstance().format(Date(row.updatedAtMillis))))
-                Text(stringResource(R.string.link_privacy), style = MaterialTheme.typography.bodySmall)
+                if (reply != null && reply.sessionId == row.id && !expired && reply.expires > System.currentTimeMillis()) {
+                    SharedReply(row.agent, reply)
+                } else {
+                    Text(stringResource(R.string.link_privacy), style = MaterialTheme.typography.bodySmall)
+                }
             }
         }, confirmButton = { TextButton(onClick = close) { Text(stringResource(android.R.string.ok)) } })
+}
+
+@Composable
+private fun SharedReply(agent: String, reply: LanReply) {
+    val colors = MaterialTheme.colorScheme
+    val sentAt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(reply.updatedAtMillis))
+    val expiresAt = DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(reply.expires))
+    HorizontalDivider()
+    Text(stringResource(R.string.reply_shared), style = MaterialTheme.typography.titleMedium,
+        color = colors.primary, fontWeight = FontWeight.SemiBold)
+    Text("$agent · $sentAt", style = MaterialTheme.typography.labelMedium)
+    Text(stringResource(R.string.reply_expires, expiresAt), style = MaterialTheme.typography.bodySmall)
+    Surface(shape = RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp), color = colors.secondaryContainer) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (reply.truncated) Text(stringResource(R.string.reply_truncated),
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            Text(reply.text, style = MaterialTheme.typography.bodyMedium, lineHeight = 23.sp)
+        }
+    }
 }
 
 private fun errorMessage(code: String) = when (code) {

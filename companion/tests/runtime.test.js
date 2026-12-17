@@ -114,7 +114,7 @@ test("reject incompatible or corrupted bundled inputs before fork", t => {
     return JSON.stringify({ ...JSON.parse(data), ...patch });
   });
   for (patch of [{ entry: "../other.js" }, { api: 2 }, { integrity: "" },
-    { permissions: ["sessions"] }, { platforms: [] }, { source: "third-party" }]) {
+    { permissions: ["network.lan", "storage.devices", "sessions.summary"] }, { permissions: ["sessions"] }, { platforms: [] }, { source: "third-party" }]) {
     assert.equal(runtime.setEnabled(true).error, "INVALID_PLUGIN");
     runtime.setEnabled(false);
   }
