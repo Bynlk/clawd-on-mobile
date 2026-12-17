@@ -38,13 +38,16 @@ private val dark = darkColorScheme(
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<BranchModel>()
+    private val networkMonitor by lazy { LanNetworkMonitor(this) { model.lan.networkAvailable() } }
 
     override fun onStart() {
         super.onStart()
+        networkMonitor.start()
         model.lan.start()
     }
 
     override fun onStop() {
+        networkMonitor.stop()
         model.lan.stop()
         super.onStop()
     }

@@ -14,7 +14,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -88,6 +87,7 @@ internal class LanController(application: Application, private val scope: Corout
     private var ready = false
     private var foreground = false
     private var polling: Job? = null
+    private val recovery = LanRecovery()
     private var expiry: Job? = null
     val chat = LanChat(client, ledgerFor(application)) { row, write ->
         val current = visibleSessions(devices).find { it.stableKey == row.stableKey }
@@ -156,6 +156,10 @@ internal class LanController(application: Application, private val scope: Corout
         }
     }
 
+    fun networkAvailable() {
+        if (foreground && !busy && ready && polling?.isActive == true) recovery.available()
+    }
+
     fun refresh() {
         if (!foreground || busy || !ready) return
         polling?.cancel()
@@ -177,18 +181,13 @@ internal class LanController(application: Application, private val scope: Corout
             peers.forEach { peer ->
                 if (devices.any { it.id == peer.pin && it.status == LanStatus.Revoked }) return@forEach
                 launch {
-                    while (isActive) {
-                        val result = withContext(Dispatchers.IO) { runCatching { client.sync(peer) } }
-                        val next = result.getOrElse {
-                            peer.failedSync(it)
-                        }
+                    recovery.poll(peer.pin, sync = {
+                        withContext(Dispatchers.IO) { runCatching { client.sync(peer) } }
+                            .getOrElse { peer.failedSync(it) }
+                    }) { next ->
                         devices = devices.map { if (it.id == peer.pin) next else it }
                         scheduleExpiry()
-                        if (next.status == LanStatus.Revoked) {
-                            clearReceipts(peer.pin)
-                            break
-                        }
-                        delay(5000)
+                        if (next.status == LanStatus.Revoked) clearReceipts(peer.pin)
                     }
                 }
             }
