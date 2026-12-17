@@ -1,0 +1,8 @@
+<resources>
+    <string name="pet_source_failed">Couldn’t save the pet activity source. Try again.</string>
+    <string name="pet_source_title">Pet activity source</string>
+    <string name="pet_source_all">All paired computers</string>
+    <string name="pet_source_unavailable">Selected computer unavailable</string>
+    <string name="pet_source_hint">When activity from the selected computer is unavailable, your pet stays idle.</string>
+    <string name="pet_source_dialog">Choose a pet activity source</string>
+</resources>

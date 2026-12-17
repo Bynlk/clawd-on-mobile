@@ -6,6 +6,8 @@ import android.os.PowerManager
 import com.google.gson.JsonObject
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.onEach
 
 // bb0f7767 src/state-priority.js. Ties retain the first paired computer.
@@ -40,10 +42,20 @@ internal class PetPoll {
     }
 }
 
-internal class PetStateFeed(context: Context) {
-    private val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-    private val vault = LanVault(context.applicationContext as Application)
-    private val client = LanClient()
+internal class PetStateFeed(
+    private val revisions: StateFlow<Long>,
+    private val selections: StateFlow<PetSelection>,
+    private val load: () -> List<LanCredentials>,
+    private val read: (LanCredentials) -> String,
+    private val interactive: () -> Boolean,
+) {
+    constructor(context: Context) : this(
+        LanVault.revisions,
+        PetSourceStore.shared(context.applicationContext as Application).selections,
+        LanVault(context.applicationContext as Application)::load,
+        LanClient()::petState,
+        (context.getSystemService(Context.POWER_SERVICE) as PowerManager)::isInteractive,
+    )
 
     // Main dispatcher owns the aggregate. Never keep chat history or start LanController here.
     suspend fun collect(onState: (String) -> Unit) {
@@ -54,26 +66,34 @@ internal class PetStateFeed(context: Context) {
                 onState(state)
             }
         }
-        LanVault.revisions.onEach { publish("idle") }.collectLatest { generation ->
-            val peers = whileLoading { vault.load() }
+        revisions.combine(selections) { revision, source -> revision to source }
+            .onEach { publish("idle") }.collectLatest { (generation, selection) ->
+            fun current() = generation == revisions.value && selections.value === selection
+            if (selection.busy || !current()) return@collectLatest
+            val peers = selection.resolve(whileLoading(load))
             val states = MutableList(peers.size) { "idle" }
             coroutineScope {
                 peers.forEachIndexed { index, peer ->
                     launch {
                         val poll = PetPoll()
-                        while (isActive && generation == LanVault.revisions.value) {
-                            if (!power.isInteractive) {
+                        while (isActive && current()) {
+                            if (!interactive()) {
                                 states[index] = "idle"
                                 publish("idle")
                                 delay(500L)
                                 continue
                             }
-                            val result = withContext(Dispatchers.IO) { runCatching { client.petState(peer) } }
+                            val result = withContext(Dispatchers.IO) {
+                                if (!current()) null else runCatching { read(peer) }
+                            } ?: break
                             ensureActive()
-                            if (generation != LanVault.revisions.value) break
+                            if (!current()) break
                             val (state, interval) = poll.next(result)
                             states[index] = state
-                            publish(if (power.isInteractive) dominantPetState(states) else "idle")
+                            val next = if (interactive()) dominantPetState(states) else "idle"
+                            LanVault.withStableRevision {
+                                if (current()) publish(next)
+                            }
                             delay(interval)
                         }
                     }

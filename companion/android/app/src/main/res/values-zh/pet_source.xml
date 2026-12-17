@@ -1,0 +1,8 @@
+<resources>
+    <string name="pet_source_failed">无法保存桌宠状态来源，请重试。</string>
+    <string name="pet_source_title">桌宠状态来源</string>
+    <string name="pet_source_all">全部已配对电脑</string>
+    <string name="pet_source_unavailable">所选电脑不可用</string>
+    <string name="pet_source_hint">无法读取所选电脑的工作状态时，桌宠保持闲置。</string>
+    <string name="pet_source_dialog">选择桌宠状态来源</string>
+</resources>

@@ -5,12 +5,16 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.47</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 47 次更新 · 调试包清单校验　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.48</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 48 次更新 · 指定桌宠电脑来源　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l48">2026-12-18 · 48 · 指定桌宠电脑来源</h3>
+<ul>
+<li>系统桌宠可跟随全部已配对电脑或指定一台。同名电脑可按配对编号区分。指定来源不可用时桌宠闲置，可手动切回全部。</li>
+</ul>
 <h3 id="l47">2026-12-18 · 47 · 调试包清单校验</h3>
 <ul>
 <li>调试 APK 打包后自动检查禁止备份、禁止明文流量的清单声明，并核对包名、版本、构建号及最低与目标 SDK。内存转储副本 29 项错误均按对应字段拒绝。</li>
@@ -293,7 +297,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.47 · 2026-12-18 · 调试包清单校验 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.48 · 2026-12-18 · 指定桌宠电脑来源 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -626,6 +630,10 @@
 <p>0.47 · A16 最终调试 APK 隐私与元数据核对。延续 verifyBranchPackage，在实际打包后的 APK 上通过现有 Android 构建工具 aapt2 读取二进制清单，要求 application 显式关闭备份和明文流量。根包名、版本名、构建号、最低及目标 SDK 与本项目当前无渠道、无后缀的 defaultConfig 一致。当前未配置构建号高位，versionCodeMajor 只能缺省或显式为零。只检查目标元素自身的准确属性，缺失、重复、位置不对、异常或不一致均失败。保留现有桌宠服务、权限、入口和演示隔离检查。</p>
 <p>后端负责 companion/android/app/verify-package.gradle 及隔离变异校验。复用同一检查逻辑，在内存副本中分别替换、移除或错放属性，核实因预期字段失败且不触碰原 APK，另留一份无敏感信息的结果摘要。验证 assembleDebug 按原路径触发，复核 APK 哈希与签名。仅限调试产物的声明和配置一致性，不等价于验证备份、全部网络栈、外部系统或发布行为；不改运行时、签名、构建版本策略及发布流程。</p>
 <p>0.47 自动化验收 100%。实际调试 APK 七项声明通过，高位未声明。转储副本中七项分别改值、删除、重复、错放均命中对应字段，另保持低位 1，将高位设 0 通过、设 1 拒绝，合计 29 项拒绝。首次错放样本破坏层级，已调整到独立节点避免误判。固定安全复核与修订材料独立复核通过。Android 单元 165 项通过，含界面 290 项通过、2 项截图测试跳过。签名核验通过，调试 APK 与 0.46 的 SHA-256 相同。复核所见 v1 与 v2 验签通过，工具提示部分 META-INF 条目不在 v1 JAR 签名范围内。未执行变异 APK 或验证备份和实际联网行为。</p>
+<p>0.48 · A14 指定系统桌宠的电脑来源。默认沿用全部已配对电脑的现有状态优先级。我的页面在桌宠设置提供明确的全部或单台选择，同名沿用设备页来源标签并显示配对编号。仅用户主动选择后更改，允许手动恢复全部。指定项缺失、撤权、离线或未获工作状态时只呈现闲置，不自动回退。说明状态不可用时的行为，配对失效保留不可用提示，不推断权限，不把静态导入当成可播放角色。</p>
+<p>仅持久化本机选择，不保存或展示原始凭据、会话、项目及工作状态。指定项以证书身份和该次配对密钥共同生成不可逆的完整摘要，地址更改保留，同证书重新配对不继承。界面和同进程服务共用选择世代，持久化失败明确提示。切换立即重置为闲置，只有最新选择和有效配对轮次可发布新状态，旧回包、快速切换、移除再配对不得串机。仅对指定来源发起新的 pet 请求，不改变全部模式、LAN 协议、聊天授权、系统悬浮窗、通知、动画或点透。</p>
+<p>后端新增 PetSource.kt 及单元测试，调整 LanController.kt、PetStateFeed.kt。前端负责 BranchShell.kt、PreferencesPage.kt、PetStudio.kt 及选择器生命周期，设计新增 PetSourcePicker.kt 和双语 pet_source.xml。交互负责独立界面测试与 MuMu 双隔离端实录。验证默认全部、同名切换、旧回调、拒绝或断线、重授、配对更换、停止重启、应用退后台仍以指定来源为准。模拟和实际实录分别记录，不操作真实用户会话。</p>
+<p>0.48 自动化与隔离验收 100%。Android 单元 169 项通过，含界面 295 项通过、2 项截图测试跳过。修复配对世代在响应检查与发布间变化的竞态，补保存失败重选、旧弹窗、迟到、同证书重配及来源缺失回归。中间编译遇新旧接口不一致，统一重跑通过。MuMu 1 Android 15 覆盖安装后保留 B。r4 双同名 Studio 使用实际 LAN 插件与合成工作状态。切 A 时只见 A 接受计数增加，切 B 后只见 B 增加；撤 B 后保持闲置，手动选全部后 A 恢复，重授 B 后按优先级显示错误。独立盲审辨认了两台选择、跨应用动作及底层点击数从 0 到 1。查询归因与撤权由单独 TLS 计数和操作时间线核对。128 dp 桌宠偶尔遮住选项文字，本片未验证拖动。仅验证此模拟器与隔离来源，不代表真实用户会话、完整 Electron 或物理设备。测试端已停止。</p>
 <h3>P2 · 实时会话工作台</h3>
 <p>按第 07 章继续。复用已授权的会话摘要渠道，限定为工作状态、需关注提示和更新时间，拒绝正文与命令。新增状态必须按设备显式授权，不自动扩展旧授权。上游状态只能证明最近事件，不能当作仍有效的审批。Android 近期列表与树形优先展示中断、提示，支持筛选和一键定位；保留同名电脑隔离及无数据回退。</p>
 <p>修改 host 的摘要适配与授权面板、插件白名单、Android 会话模型与浏览页、测试。验收旧版字段缺失、未知状态、取消授权、更新重排、搜索、无结果与设备断线，检查真实插件到 JVM 的状态变化。风险为状态过时、越权及动态列表误触。禁止启动真实终端。</p>
@@ -960,8 +968,8 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A14 系统桌宠</td>
-<td data-field="当前证据">MuMu，0.23，原生系统窗、三套角色九种动作、透明点透与拖动。0.20 记录换宠、大小和静态导入，0.25 统一动作变换并离线复核 27 组素材</td>
-<td data-field="剩余与下一步验收">真机及旧系统分块、复杂透明边缘、长时耗电、多机状态切换。旧系统分块和极限尺寸需在实体设备上核实。补多宠、指定设备或 Agent 或项目、气泡定位和快速回复、手势与休眠、主题资源缓存校验及回退，不能以模拟器替代</td>
+<td data-field="当前证据">MuMu，0.23，原生系统窗、三套角色九种动作、透明点透与拖动。0.20 记录换宠、大小和静态导入，0.25 统一动作变换并离线复核 27 组素材，0.48 支持按配对指定一台电脑或恢复全部</td>
+<td data-field="剩余与下一步验收">真机及旧系统分块、复杂透明边缘、长时耗电、多机状态切换。旧系统分块和极限尺寸需在实体设备上核实。补多宠、指定 Agent 或项目、气泡定位和快速回复、手势与休眠、主题资源缓存校验及回退，不能以模拟器替代</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A15 偏好与视觉</td>
@@ -1030,4 +1038,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.47</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.48</footer></main></div></body></html>

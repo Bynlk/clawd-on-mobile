@@ -143,6 +143,8 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
                                     prefs,
                                     diagnosticsSnapshot = { lan.pairingLoad to lan.devices },
                                     onDevices = { if (tab == Tab.Me) tab = Tab.Devices },
+                                    petSources = lan::petSources,
+                                    choosePetSource = { token -> if (tab == Tab.Me) lan.choosePetSource(token) },
                                 )
                             }
                         }

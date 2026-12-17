@@ -63,7 +63,7 @@ private fun PetButton(icon: ImageVector, label: Int, enabled: Boolean = true, ac
 }
 
 @Composable
-internal fun PetStudio() {
+internal fun PetStudio(sourcePicker: @Composable () -> Unit = {}) {
     val pets = LocalPetLibrary.current
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
@@ -155,6 +155,7 @@ internal fun PetStudio() {
                 Slider(pets.size.toFloat(), { pets.resize(it.roundToInt()) },
                     valueRange = 32f..128f, colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent))
             }
+            sourcePicker()
             if (!running && !granted) Text(stringResource(R.string.pet_permission_hint),
                 Modifier.padding(horizontal = 4.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
             Button(onClick = { toggle() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),

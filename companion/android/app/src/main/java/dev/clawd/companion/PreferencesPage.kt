@@ -31,6 +31,8 @@ internal fun PreferencesPage(
     prefs: Preferences,
     diagnosticsSnapshot: (() -> Pair<PairingLoad, List<LanDevice>>)? = null,
     onDevices: () -> Unit = {},
+    petSources: (() -> PetSources)? = null,
+    choosePetSource: (String?) -> Unit = {},
 ) {
     val context = LocalContext.current
     val version = remember(context) { installedVersion(context) }
@@ -38,7 +40,9 @@ internal fun PreferencesPage(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        PetStudio()
+        PetStudio {
+            if (petSources != null) PetSourcePreferences(petSources, choosePetSource)
+        }
         NotificationPreferences()
         Text(stringResource(R.string.branch_appearance), style = MaterialTheme.typography.titleMedium)
         Surface(shape = RoundedCornerShape(22.dp)) {
@@ -52,6 +56,27 @@ internal fun PreferencesPage(
         if (diagnosticsSnapshot != null) ConnectionDiagnosticsPreferences(diagnosticsSnapshot, onDevices)
         InstalledVersionCard(version)
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun PetSourcePreferences(
+    readSources: () -> PetSources,
+    chooseSource: (String?) -> Unit,
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var mounted by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycle) {
+        mounted = true
+        onDispose { mounted = false }
+    }
+    PetSourcePicker(sources = readSources()) { token ->
+        if (mounted && lifecycle.currentState == Lifecycle.State.RESUMED) {
+            val latest = readSources()
+            if (!latest.busy && (token == null || latest.options.count { it.token == token } == 1)) {
+                chooseSource(token)
+            }
+        }
     }
 }
 

@@ -29,6 +29,9 @@ internal class LanVault(app: Application) {
         private val files = Any()
         private val version = kotlinx.coroutines.flow.MutableStateFlow(0L)
         val revisions: kotlinx.coroutines.flow.StateFlow<Long> = version
+        // Separate from files: a main-thread publication never waits for keystore or disk IO.
+        private val revisionLock = Any()
+        fun withStableRevision(action: () -> Unit) = synchronized(revisionLock) { action() }
     }
     private val base = File(app.noBackupFilesDir, "lan-v1")
     private val file = AtomicFile(base)
@@ -68,7 +71,7 @@ internal class LanVault(app: Application) {
             throw e
         }
         check(file.readFully().contentEquals(bytes))
-        version.value = version.value + 1
+        withStableRevision { version.value = version.value + 1 }
     }
 }
 
@@ -150,8 +153,29 @@ internal class LanController(
     private val syncPeer: ((LanCredentials) -> LanDevice)? = null,
     onStatusNotices: ((List<StatusNotices.Kind>) -> Unit)? = null,
     private val removal: DeviceRemoval? = null,
-    private val summaryClock: () -> Long = System::currentTimeMillis
+    private val summaryClock: () -> Long = System::currentTimeMillis,
+    sourceStore: PetSourceStore? = null,
 ) {
+    private val petStore by lazy { sourceStore ?: PetSourceStore.shared(application) }
+
+    fun petSources(): PetSources {
+        val selection = petStore.current
+        val rows = devices
+        val labels = deviceLabels(rows)
+        val options = if (!ready) emptyList() else peers.mapNotNull { peer ->
+            val row = rows.singleOrNull { it.id == peer.pin } ?: return@mapNotNull null
+            if (row.status == LanStatus.Revoked || row.status == LanStatus.Untrusted) return@mapNotNull null
+            PetSourceOption(peer.petToken(), labels.getValue(peer.pin), peer.device().code)
+        }
+        return PetSources(options, selection.token, selection.busy || busy, selection.failed)
+    }
+
+    fun choosePetSource(token: String?) {
+        val sources = petSources()
+        if (sources.busy || (token != null && sources.options.singleOrNull { it.token == token } == null)) return
+        petStore.choose(token)
+    }
+
     private companion object {
         private val ledgers = java.util.WeakHashMap<Application, ReceiptLedger>()
 
