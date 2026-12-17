@@ -21,7 +21,7 @@
     <string name="link_retry">重新连接</string>
     <string name="link_refresh">刷新</string>
     <string name="link_remove">移除电脑</string>
-    <string name="link_forget">移除后需要重新扫码配对。如果电脑离线，请同时在电脑上撤销本手机的授权。</string>
+    <string name="link_forget">这会删除所选电脑在本手机上的配对。若要重新连接，请扫描新的配对码。\n\n如果电脑离线，请到该电脑的 Clawd 中撤销这台手机的授权。</string>
     <string name="link_verify">核对电脑身份</string>
     <string name="link_pin">请与电脑上显示的证书指纹逐位核对。</string>
     <string name="link_scope">配对仅建立连接。请在电脑上核对配对编号后再共享摘要。查看历史和发送消息需按会话分别授权，审批仍由电脑处理。</string>

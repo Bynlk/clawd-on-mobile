@@ -21,7 +21,7 @@
     <string name="link_retry">Reconnect</string>
     <string name="link_refresh">Refresh</string>
     <string name="link_remove">Remove computer</string>
-    <string name="link_forget">Pairing again requires a new code. If offline, also revoke this phone on the computer.</string>
+    <string name="link_forget">This removes the selected computer’s pairing from this phone. To reconnect, scan a new pairing code.\n\nIf the computer is offline, remove this phone’s access in Clawd on that computer too.</string>
     <string name="link_verify">Verify computer</string>
     <string name="link_pin">Compare this certificate fingerprint with the one on your computer.</string>
     <string name="link_scope">Pairing only connects devices. Match the pairing ID before sharing summaries. History and sending need separate session permissions. Approvals stay on the computer.</string>

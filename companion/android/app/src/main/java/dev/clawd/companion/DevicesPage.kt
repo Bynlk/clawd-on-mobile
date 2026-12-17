@@ -6,7 +6,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -133,11 +135,13 @@ private fun errorMessage(code: String) = when (code) {
 }
 
 @Composable
-private fun DeviceCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
+private fun DeviceCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 }
+
+private class DeviceRemovalRequest(val deviceId: String)
 
 @Composable
 internal fun DevicesPage(lan: LanController, icon: @Composable () -> Unit) {
@@ -148,24 +152,27 @@ internal fun DevicesPage(lan: LanController, icon: @Composable () -> Unit) {
         }
         return
     }
-    var forgetting by remember { mutableStateOf<String?>(null) }
+    var forgetting by remember(lan) { mutableStateOf<DeviceRemovalRequest?>(null) }
+    DisposableEffect(lan) {
+        onDispose { forgetting = null }
+    }
     val labels = deviceLabels(lan.devices)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         lan.devices.forEach { device ->
             key(device.id) {
-                DeviceCard {
+                DeviceCard(Modifier.testTag("device-card")) {
                     DeviceStatus(device, labels.getValue(device.id))
-                    Row {
-                        if (device.status == LanStatus.Offline || device.status == LanStatus.Online) {
-                            TextButton(enabled = !lan.busy, onClick = { lan.refresh() }) {
-                                Text(stringResource(if (device.status == LanStatus.Offline) R.string.link_retry else R.string.link_refresh))
+                    DeviceActions(
+                        status = device.status,
+                        enabled = !lan.busy,
+                        refresh = { if (!lan.busy) lan.refresh() },
+                        remove = {
+                            if (!lan.busy && lan.pairingLoad == PairingLoad.Ready) {
+                                forgetting = DeviceRemovalRequest(device.id)
                             }
-                        }
-                        TextButton(enabled = !lan.busy, onClick = { forgetting = device.id }) {
-                            Text(stringResource(R.string.link_remove), color = MaterialTheme.colorScheme.error)
-                        }
-                    }
+                        },
+                    )
                 }
             }
         }
@@ -178,21 +185,27 @@ internal fun DevicesPage(lan: LanController, icon: @Composable () -> Unit) {
             PairingInput(!lan.busy && lan.pending == null, lan::scan)
         }
     }
-    lan.devices.firstOrNull { it.id == forgetting }?.let { device ->
-        AlertDialog(onDismissRequest = { forgetting = null },
-            title = { Text(stringResource(R.string.link_remove)) },
-            text = {
-                val label = labels.getValue(device.id)
-                val target = if (label == device.name) "$label · ${device.host}" else label
-                Text(target + "\n\n" + stringResource(R.string.link_forget))
-            },
-            confirmButton = {
-                TextButton(onClick = { forgetting = null; lan.forget(device.id) }) {
-                    Text(stringResource(R.string.link_remove), color = MaterialTheme.colorScheme.error)
-                }
-            }, dismissButton = {
-                TextButton(onClick = { forgetting = null }) { Text(stringResource(android.R.string.cancel)) }
-            })
+    forgetting?.let { request ->
+        val device = lan.devices.singleOrNull { it.id == request.deviceId }
+        if (device == null) {
+            SideEffect { if (forgetting === request) forgetting = null }
+        } else {
+            val label = labels.getValue(device.id)
+            val target = if (label == device.name) "$label · ${device.host}" else label
+            ForgetDeviceDialog(
+                target = target,
+                enabled = !lan.busy,
+                cancel = { if (forgetting === request) forgetting = null },
+                confirm = {
+                    if (forgetting === request && !lan.busy && lan.pairingLoad == PairingLoad.Ready &&
+                        lan.devices.count { it.id == request.deviceId } == 1
+                    ) {
+                        forgetting = null
+                        lan.forget(request.deviceId)
+                    }
+                },
+            )
+        }
     }
     lan.pending?.let { invite ->
         val existing = lan.devices.any { it.id == invite.pin }
@@ -219,6 +232,60 @@ internal fun DevicesPage(lan: LanController, icon: @Composable () -> Unit) {
     lan.error?.let { code ->
         AlertDialog(onDismissRequest = { lan.clearError() }, text = { Text(stringResource(errorMessage(code))) },
             confirmButton = { TextButton(onClick = { lan.clearError() }) { Text(stringResource(android.R.string.ok)) } })
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DeviceActions(status: LanStatus, enabled: Boolean, refresh: () -> Unit, remove: () -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (status == LanStatus.Offline || status == LanStatus.Online) {
+            val retry = status == LanStatus.Offline
+            TextButton(
+                onClick = refresh, enabled = enabled,
+                modifier = Modifier.testTag(if (retry) "device-retry" else "device-refresh").heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(if (retry) R.string.link_retry else R.string.link_refresh))
+            }
+        }
+        TextButton(
+            onClick = remove, enabled = enabled,
+            modifier = Modifier.testTag("device-remove").heightIn(min = 48.dp),
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        ) {
+            Text(stringResource(R.string.link_remove))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ForgetDeviceDialog(target: String, enabled: Boolean, cancel: () -> Unit, confirm: () -> Unit) {
+    Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        DeviceCard(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 12.dp)
+            .testTag("device-remove-dialog")) {
+            Column(
+                Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .testTag("device-remove-details"),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(stringResource(R.string.link_remove), style = MaterialTheme.typography.titleLarge)
+                Text(target, Modifier.testTag("device-remove-target"), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.link_forget))
+            }
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                TextButton(onClick = cancel, modifier = Modifier.testTag("device-remove-cancel").heightIn(min = 48.dp)) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+                TextButton(
+                    onClick = confirm, enabled = enabled,
+                    modifier = Modifier.testTag("device-remove-confirm").heightIn(min = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text(stringResource(R.string.link_remove))
+                }
+            }
+        }
     }
 }
 

@@ -80,6 +80,12 @@ internal fun hasPairingFile(base: File): Boolean {
 
 internal enum class PairingLoad { Loading, Failed, Ready }
 
+/** Isolated fixtures replace both removal side effects without receiving pairing secrets. */
+internal interface DeviceRemoval {
+    fun saveWithout(id: String)
+    fun forget(id: String)
+}
+
 /** Only peers polled since the last pause or pairing change can establish continuity. */
 internal class ForegroundNotices(private val observe: (List<StatusNotices.Kind>) -> Unit) {
     private val model = StatusNotices()
@@ -104,7 +110,8 @@ internal class LanController(
     private val pairingRevision: () -> Long = { LanVault.revisions.value },
     receiptLedger: ReceiptLedger = ledgerFor(application),
     private val syncPeer: ((LanCredentials) -> LanDevice)? = null,
-    onStatusNotices: ((List<StatusNotices.Kind>) -> Unit)? = null
+    onStatusNotices: ((List<StatusNotices.Kind>) -> Unit)? = null,
+    private val removal: DeviceRemoval? = null
 ) {
     private companion object {
         private val ledgers = java.util.WeakHashMap<Application, ReceiptLedger>()
@@ -359,13 +366,21 @@ internal class LanController(
         val peer = peers.find { it.pin == id } ?: return
         change {
             val next = peers - peer
-            val saved = withContext(Dispatchers.IO) { runCatching { vault.save(next) }.isSuccess }
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (removal == null) vault.save(next) else removal.saveWithout(id)
+                }.isSuccess
+            }
             if (!saved) { error = "storage"; return@change }
             peers = next
             devices = devices.filterNot { it.id == id }
             marks.clearDevice(id)
             clearReceipts(id)
-            val failure = withContext(Dispatchers.IO) { runCatching { client.forget(peer) }.exceptionOrNull() }
+            val failure = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (removal == null) client.forget(peer) else removal.forget(id)
+                }.exceptionOrNull()
+            }
             if (failure != null && (failure as? LanFailure)?.reason != "revoked") error = "forgetOffline"
         }
     }
