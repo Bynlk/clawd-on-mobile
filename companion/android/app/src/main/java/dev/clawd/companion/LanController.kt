@@ -80,12 +80,31 @@ internal fun hasPairingFile(base: File): Boolean {
 
 internal enum class PairingLoad { Loading, Failed, Ready }
 
+/** Only peers polled since the last pause or pairing change can establish continuity. */
+internal class ForegroundNotices(private val observe: (List<StatusNotices.Kind>) -> Unit) {
+    private val model = StatusNotices()
+    private val fresh = mutableSetOf<String>()
+
+    fun reset() {
+        fresh.clear()
+        model.reset()
+    }
+
+    fun accepted(pin: String, devices: List<LanDevice>) {
+        fresh.add(pin)
+        val kinds = model.update(devices.filter { it.id in fresh }).mapNotNull(model::take)
+        if (kinds.isNotEmpty()) observe(kinds)
+    }
+}
+
 internal class LanController(
     application: Application,
     private val scope: CoroutineScope,
     private val loadPeers: (() -> List<LanCredentials>)? = null,
     private val pairingRevision: () -> Long = { LanVault.revisions.value },
-    receiptLedger: ReceiptLedger = ledgerFor(application)
+    receiptLedger: ReceiptLedger = ledgerFor(application),
+    private val syncPeer: ((LanCredentials) -> LanDevice)? = null,
+    onStatusNotices: ((List<StatusNotices.Kind>) -> Unit)? = null
 ) {
     private companion object {
         private val ledgers = java.util.WeakHashMap<Application, ReceiptLedger>()
@@ -105,6 +124,8 @@ internal class LanController(
     private var foreground = false
     private var polling: Job? = null
     private val recovery = LanRecovery()
+    // No production consumer. Only an explicitly installed test observer keeps a baseline.
+    private val notices = onStatusNotices?.let(::ForegroundNotices)
     private var expiry: Job? = null
     val chat = LanChat(client, receiptLedger) { row, write ->
         val current = visibleSessions(devices).find { it.stableKey == row.stableKey }
@@ -165,6 +186,7 @@ internal class LanController(
 
     fun stop() {
         foreground = false
+        notices?.reset()
         polling?.cancel()
         expiry?.cancel()
         devices = devices.map {
@@ -215,11 +237,19 @@ internal class LanController(
                 if (devices.any { it.id == peer.pin && it.status == LanStatus.Revoked }) return@forEach
                 launch {
                     recovery.poll(peer.pin, sync = {
-                        withContext(Dispatchers.IO) { runCatching { client.sync(peer) } }
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                val result = syncPeer?.invoke(peer) ?: client.sync(peer)
+                                if (result.id != peer.pin) throw LanFailure("untrusted")
+                                result
+                            }
+                        }
                             .getOrElse { peer.failedSync(it) }
                     }) { next ->
                         devices = devices.map { if (it.id == peer.pin) next else it }
                         scheduleExpiry()
+                        // Only accepted poll results advance the model, never timer or UI updates.
+                        notices?.accepted(peer.pin, devices)
                         if (next.status == LanStatus.Revoked) clearReceipts(peer.pin)
                     }
                 }
@@ -253,6 +283,7 @@ internal class LanController(
         if (busy) return
         if (!ready) { error = "storage"; return }
         busy = true
+        notices?.reset()
         clearError()
         polling?.cancel()
         scope.launch {
