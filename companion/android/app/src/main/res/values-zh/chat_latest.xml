@@ -1,0 +1,4 @@
+<resources>
+    <string name="chat_latest_return">回到最新消息</string>
+    <string name="chat_latest_updates">有新消息 · 回到最新</string>
+</resources>

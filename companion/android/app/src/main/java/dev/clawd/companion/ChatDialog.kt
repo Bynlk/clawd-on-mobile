@@ -4,7 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -13,7 +13,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,8 +37,9 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, embedded: Boolean = fals
     val content: @Composable () -> Unit = {
         val scope = rememberCoroutineScope()
         val colors = MaterialTheme.colorScheme
-        val list = rememberLazyListState()
-        var history by remember { mutableStateOf<LanHistory?>(null) }
+        val list = remember { LazyListState() }
+        var reading by remember { mutableStateOf(ChatReading()) }
+        var resetVersion by remember { mutableIntStateOf(0) }
         var unavailable by remember { mutableStateOf(false) }
         var older by remember { mutableStateOf(false) }
         val operation = chat.pending(row)
@@ -49,7 +53,9 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, embedded: Boolean = fals
         val atEnd by remember { derivedStateOf { !list.canScrollBackward && !list.isScrollInProgress } }
 
         fun clear() {
-            history = null
+            resetVersion++
+            reading = ChatReading()
+            older = false
             unavailable = true
         }
 
@@ -84,28 +90,40 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, embedded: Boolean = fals
             }
         }
 
+        fun showLatest() {
+            reading = reading.latest()
+            list.requestScrollToItem(0)
+        }
+
+        LaunchedEffect(atEnd, reading.pending) {
+            if (atEnd && reading.pending != null) showLatest()
+        }
+
         LaunchedEffect(Unit) {
             while (isActive) {
-                val before = if (older) history?.before else null
+                val before = if (older) reading.history?.before else null
+                val version = resetVersion
                 try {
                     val page = chat.history(row, before)
-                    val follow = atEnd && before == null
-                    val changed = history?.messages?.lastOrNull()?.id != page.messages.lastOrNull()?.id
-                    val previous = history
-                    // If a burst has no overlap, keep the reader anchored until they return to the end.
-                    val gap = before == null && page.before != null && previous != null &&
-                        previous.messages.isNotEmpty() && previous.messages.none { it.id == page.messages.first().id }
-                    if (!gap || follow) history = previous?.merge(page, before != null) ?: page
-                    unavailable = false
-                    if (follow && changed && page.messages.isNotEmpty()) list.requestScrollToItem(0)
+                    if (version == resetVersion && (before == null || before == reading.history?.before)) {
+                        val previous = reading.history
+                        val follow = before == null && (previous == null || previous.messages.isEmpty() || atEnd)
+                        reading = reading.receive(page, older = before != null, follow = follow)
+                        unavailable = false
+                        val changed = previous?.messages?.lastOrNull()?.id != page.messages.lastOrNull()?.id
+                        if (follow && changed && page.messages.isNotEmpty()) list.requestScrollToItem(0)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    clear()
-                    // Legacy hosts cannot prove grant continuity after an interrupted refresh.
-                    if (row.chatEpoch == null) chat.drafts[row] = ""
+                    // A stale cursor invalidates page data, but a failure still clears this reading state.
+                    if (version == resetVersion) {
+                        clear()
+                        // Legacy hosts cannot prove grant continuity after an interrupted refresh.
+                        if (row.chatEpoch == null) chat.drafts[row] = ""
+                    }
                 }
-                if (before != null || history?.before == null) older = false
+                if (before != null || reading.history?.before == null) older = false
                 if (!older) delay(1500)
             }
         }
@@ -123,36 +141,40 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, embedded: Boolean = fals
                     ActivityLabel(row)
                 }
             }
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                val page = history
-                when {
-                    unavailable -> Text(stringResource(R.string.live_chat_unavailable), Modifier.padding(24.dp))
-                    page == null -> CircularProgressIndicator()
-                    page.messages.isEmpty() -> Text(stringResource(R.string.live_chat_empty))
-                    else -> {
-                        LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true,
-                            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
-                            contentPadding = PaddingValues(16.dp)) {
-                            // The two halves of a Claude turn may straddle a page boundary.
-                            val ordered = if (row.agent == "claude-code") page.messages.sortedBy { it.at } else page.messages
-                            items(ordered.asReversed(), key = { it.id }) { message ->
-                                MessageBubble(message, row.agent)
-                            }
-                            if (page.before != null) item {
-                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                    TextButton(onClick = { older = true }, enabled = !older) {
-                                        Text(stringResource(if (older) R.string.live_chat_loading else R.string.live_chat_older))
+            Column(Modifier.weight(1f).fillMaxWidth()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    val page = reading.history
+                    when {
+                        unavailable -> Text(stringResource(R.string.live_chat_unavailable), Modifier.padding(24.dp))
+                        page == null -> CircularProgressIndicator()
+                        page.messages.isEmpty() -> Text(stringResource(R.string.live_chat_empty))
+                        else -> {
+                            LazyColumn(Modifier.fillMaxSize().testTag("chat-message-list"), state = list, reverseLayout = true,
+                                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
+                                contentPadding = PaddingValues(16.dp)) {
+                                // The two halves of a Claude turn may straddle a page boundary.
+                                val ordered = if (row.agent == "claude-code") page.messages.sortedBy { it.at } else page.messages
+                                items(ordered.asReversed(), key = { it.id }) { message ->
+                                    MessageBubble(message, row.agent)
+                                }
+                                if (page.before != null) item {
+                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                        TextButton(onClick = { older = true }, enabled = !older,
+                                            modifier = Modifier.testTag("chat-load-older")) {
+                                            Text(stringResource(if (older) R.string.live_chat_loading else R.string.live_chat_older))
+                                        }
                                     }
                                 }
                             }
                         }
-                        if (!atEnd && list.canScrollBackward) {
-                            FilledTonalButton(onClick = { scope.launch { list.animateScrollToItem(0) } },
-                                modifier = Modifier.align(Alignment.BottomCenter).padding(10.dp)) {
-                                Text(stringResource(R.string.live_chat_latest))
-                            }
-                        }
                     }
+                }
+                if (!unavailable && reading.history?.messages?.isNotEmpty() == true) {
+                    ChatLatestRow(
+                        visible = list.canScrollBackward,
+                        hasUpdates = reading.pending != null,
+                        onClick = ::showLatest,
+                    )
                 }
             }
             Column(Modifier.background(colors.surface).fillMaxWidth().padding(14.dp)) {
@@ -173,13 +195,13 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, embedded: Boolean = fals
                         }
                     }
                 }
-                if (!sending && receipt == "unknown" && writable && history != null) {
+                if (!sending && receipt == "unknown" && writable && reading.history != null) {
                     TextButton(onClick = { deliver(true, abandon = true) }) { Text(stringResource(R.string.live_chat_ack)) }
                 }
                 if (!writable) {
                     Text(stringResource(if (row.activity == "attention") R.string.live_chat_busy else R.string.live_chat_read),
                         color = colors.primary, style = MaterialTheme.typography.labelLarge)
-                } else if (history != null && receipt != "unknown") {
+                } else if (reading.history != null && receipt != "unknown") {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(draft, { chat.drafts[row] = it }, Modifier.weight(1f),
                             enabled = !sending, shape = RoundedCornerShape(22.dp), maxLines = 4,
@@ -196,10 +218,35 @@ internal fun ChatDialog(row: SessionRow, chat: LanChat, embedded: Boolean = fals
             }
         }
     }
-    if (embedded) content()
-    else Dialog(onDismissRequest = close, properties = DialogProperties(
-        usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn
-    ), content = content)
+    key(row.stableKey, row.chatEpoch, row.chat, row.agent, row.project) {
+        if (embedded) content()
+        else Dialog(onDismissRequest = close, properties = DialogProperties(
+            usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn
+        ), content = content)
+    }
+}
+
+@Composable
+private fun ChatLatestRow(visible: Boolean, hasUpdates: Boolean, onClick: () -> Unit) {
+    // Measure both labels so visibility or wrapping cannot move the reversed list's bottom edge.
+    Layout(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+        content = {
+            ChatLatestButton(hasUpdates = hasUpdates, onClick = onClick)
+            Box(Modifier.clearAndSetSemantics {}) {
+                ChatLatestButton(hasUpdates = !hasUpdates, onClick = {})
+            }
+        },
+    ) { measurables, constraints ->
+        val buttonConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val button = measurables[0].measure(buttonConstraints)
+        val otherLabel = measurables[1].measure(buttonConstraints)
+        val width = constraints.maxWidth
+        val height = maxOf(button.height, otherLabel.height)
+        layout(width, height) {
+            if (visible) button.placeRelative((width - button.width) / 2, (height - button.height) / 2)
+        }
+    }
 }
 
 @Composable

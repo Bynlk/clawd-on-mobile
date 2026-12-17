@@ -1,0 +1,4 @@
+<resources>
+    <string name="chat_latest_return">Jump to latest</string>
+    <string name="chat_latest_updates">New messages · Jump to latest</string>
+</resources>
