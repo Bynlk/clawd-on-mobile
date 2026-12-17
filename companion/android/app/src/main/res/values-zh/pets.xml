@@ -1,0 +1,18 @@
+<resources>
+    <string name="pet_custom">我的桌宠 %1$d</string>
+    <string name="pet_prev">上一个桌宠</string>
+    <string name="pet_next">下一个桌宠</string>
+    <string name="pet_add">导入图片</string>
+    <string name="pet_settings">桌宠设置</string>
+    <string name="pet_size">左右滑动切换桌宠</string>
+    <string name="pet_show">显示大小滑杆</string>
+    <string name="pet_remove">删除本机副本</string>
+    <string name="pet_confirm">删除这只桌宠？设备中的原图会保留。</string>
+    <string name="pet_cancel">取消</string>
+    <string name="pet_error">无法导入。请选择不超过 12 MiB、单边不超过 8192 像素的 PNG、JPEG 或 WebP。</string>
+    <string name="pet_failed">无法删除副本</string>
+    <string name="pet_limit">最多保留 8 只导入的桌宠，请先删除一只再添加。</string>
+    <string name="pet_preview">体验应用内悬浮桌宠 ↗</string>
+    <string name="pet_close">关闭</string>
+    <string name="pet_drag">拖动桌宠试试看</string>
+</resources>

@@ -1,14 +1,22 @@
 <resources>
     <string name="app_name">Clawd Mobile</string>
-    <string name="workspace">Workspace</string>
-    <string name="browse">Browse</string>
+    <string name="nav_sessions">Sessions</string>
     <string name="devices">Devices</string>
-    <string name="offline">Offline preview</string>
-    <string name="workspace_title">No recent sessions</string>
-    <string name="workspace_body">Recent conversations and requests that need your attention will appear here after pairing.</string>
-    <string name="browse_title">No projects to browse</string>
-    <string name="browse_body">After pairing, choose a computer, then an agent and a project to find its sessions.</string>
+    <string name="nav_me">Me</string>
     <string name="devices_title">No computer paired</string>
-    <string name="devices_body">Pairing is unavailable in this preview. The app does not connect to your computer or read your sessions.</string>
-    <string name="view_devices">View devices</string>
+    <string name="devices_body">Desktop pairing is not available in this build. No data has been read from your computer.</string>
+    <string name="branch_appearance">Appearance and language</string>
+    <string name="branch_theme">Theme</string>
+    <string name="branch_lang">Language</string>
+    <string-array name="branch_modes">
+        <item>System</item>
+        <item>Light</item>
+        <item>Dark</item>
+        <item>OLED</item>
+    </string-array>
+    <string-array name="branch_languages">
+        <item>System</item>
+        <item>简体中文</item>
+        <item>English</item>
+    </string-array>
 </resources>

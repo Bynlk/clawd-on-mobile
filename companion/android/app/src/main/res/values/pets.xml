@@ -1,0 +1,18 @@
+<resources>
+    <string name="pet_custom">My pet %1$d</string>
+    <string name="pet_prev">Previous pet</string>
+    <string name="pet_next">Next pet</string>
+    <string name="pet_add">Import an image</string>
+    <string name="pet_settings">Pet settings</string>
+    <string name="pet_size">Swipe to switch pets</string>
+    <string name="pet_show">Show size slider</string>
+    <string name="pet_remove">Delete local copy</string>
+    <string name="pet_confirm">Delete this pet? The original image will stay on your device.</string>
+    <string name="pet_cancel">Cancel</string>
+    <string name="pet_error">Could not import. Choose a PNG, JPEG or WebP up to 12 MiB and 8192 px per side.</string>
+    <string name="pet_failed">Could not delete the copy</string>
+    <string name="pet_limit">You can keep up to 8 imported pets. Delete one to add another.</string>
+    <string name="pet_preview">Try a floating pet in the app ↗</string>
+    <string name="pet_close">Close</string>
+    <string name="pet_drag">Drag your pet around</string>
+</resources>

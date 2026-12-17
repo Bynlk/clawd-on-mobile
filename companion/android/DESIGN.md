@@ -1,4 +1,25 @@
-# Android 离线演示设计说明
+# Branch 客户端维护指南
+
+规格以 [第 05 章](../../PLAN-companion.md) 为准。独立 Compose 应用不加载 HTML，也不依赖 Electron 的窗口或上游源码。
+
+| 修改目标 | 代码入口 | 合并前检查 |
+|---|---|---|
+| 应用语言、主题、导航 | MainActivity 提供 Android 环境，BranchShell 组合各页，BranchModel 管理偏好和生命周期 | BranchCaptureSmoke 检查小屏、语言、主题、页面重建和不兼容的旧值 |
+| 会话排序、检索、四级分组 | SessionIndex 只接受数据。SessionBrowser 只负责展示和交互 | SessionBrowserTest 验证跨设备重名。SessionTreeSmoke 验证长按、收起、检索和选中目标 |
+| 桌宠 | PetStudio 负责手势与系统选择器，PetLibrary 处理私有文件、采样、容量和选择 | PetLibrarySmoke 检查有效图片和损坏输入。另需真机检查系统文件提供器 |
+| 集成桌面连接 | 由应用边界提供 SessionFeed，当前缺省为空。打开操作接收整行，保留来源设备与会话标识 | 连接前后分开测试，后端须核对设备授权，勿仅依赖显示名或列表位置 |
+
+## 变更约定
+
+1. 先复现问题，补最小回归用例。用户可见文案同步维护 values 和 values-zh。偏好枚举名作为存储键值的一部分，重命名前处理迁移。
+2. 正式代码不能导入测试实现。纯逻辑和协议样例放 test，Android 绘制及夹具资源放 uiSmoke。系统选择器、文件读写与界面状态分层，异步任务跟随 ViewModel 生命周期。
+3. 按 [构建说明](README.md) 分别跑 JVM、带绘图的 Smoke 和默认 APK 检查。新增测试入口时同步扩展 verify-package.gradle 的禁用标记。保存真机证据前不得把模拟器或 Robolectric 结果标为真机通过。
+4. 独立评审后同步规格、日志及 HTML。检查暂存清单，排除签名、构建目录、私人图片和本机路径。
+
+## 0.10 及更早版本的隔离演示
+
+以下仅记录测试场景。旧入口不再随应用打包。
+
 
 设计来源为 Google Gemini 4 Neon High 提交的《Clawd Android Companion 高保真布局与交互规格》。本页记录对照 [伴侣规格第 07 章](../../PLAN-companion.md) 后采用的交互和验收目标。原稿中的连网、授权和终端操作仍属后续设想。
 

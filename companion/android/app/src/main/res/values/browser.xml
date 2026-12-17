@@ -1,0 +1,20 @@
+<resources>
+    <string name="browser_recent">Recent</string>
+    <string name="browser_projects">Projects</string>
+    <string name="browser_both">Both</string>
+    <string name="browser_all">All devices</string>
+    <string name="browser_empty">No sessions</string>
+    <string name="browser_count">Sessions · %1$d</string>
+    <string name="browser_devices">View devices</string>
+    <string name="browser_help">Sessions will appear here once a computer is connected.</string>
+    <string name="browser_search">Search devices, agents, projects or sessions</string>
+    <string name="browser_close">Close search</string>
+    <string name="browser_none">No matching sessions</string>
+    <string name="browser_expand">Expand all</string>
+    <string name="browser_collapse">Collapse all</string>
+    <string name="browser_steps">Step view</string>
+    <string name="browser_tree">Tree view</string>
+    <string name="browser_up">Go up</string>
+    <string name="browser_opened">Expanded</string>
+    <string name="browser_closed">Collapsed</string>
+</resources>

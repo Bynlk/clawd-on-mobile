@@ -46,6 +46,13 @@ if (providers.gradleProperty('uiSmoke').orNull == 'true') {
     dependencyLocking.lockFile.set(file('ui-smoke.lockfile'))
     android.testOptions.unitTests.includeAndroidResources = true
     android.sourceSets.test.java.srcDir('src/uiSmoke/java')
+    android.sourceSets.debug.res.srcDir('src/uiSmoke/res')
+    android.sourceSets.debug.manifest.srcFile('src/uiSmoke/AndroidManifest.xml')
+    // The debug fixture manifest only belongs in the Robolectric resource package.
+    tasks.matching { it.name in ['packageDebug', 'packageDebugBundle', 'bundleDebug'] }.configureEach {
+        outputs.upToDateWhen { false }
+        doFirst { throw new GradleException('Remove -PuiSmoke=true before packaging the Android app') }
+    }
     dependencies {
         testImplementation 'org.robolectric:robolectric:4.14.1'
         testImplementation 'androidx.compose.ui:ui-test-junit4:1.7.6'
@@ -54,4 +61,8 @@ if (providers.gradleProperty('uiSmoke').orNull == 'true') {
         maxHeapSize = '1600m'
         systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
     }
+}
+
+if (providers.gradleProperty('uiSmoke').orNull != 'true') {
+    apply from: 'verify-package.gradle'
 }

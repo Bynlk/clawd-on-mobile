@@ -1,0 +1,32 @@
+import java.util.zip.ZipFile
+
+// Inspect the actual unsigned contents, including every DEX and both Android string pool encodings.
+def verifyPackage = tasks.register('verifyBranchPackage') {
+    dependsOn 'packageDebug'
+    def apk = layout.buildDirectory.file('outputs/apk/debug/app-debug.apk')
+    inputs.file(apk)
+    doLast {
+        def forbidden = ['DemoActivity', 'DemoScreenKt', 'BrowserFixtureActivity',
+                         'SimulationClient', 'LocalPeer', 'demo_enter', '体验本地演示']
+        def entryPoint = 'Ldev/clawd/companion/MainActivity;'
+        boolean found = false
+        new ZipFile(apk.get().asFile).withCloseable { zip ->
+            zip.entries().each { entry ->
+                if (!(entry.name ==~ /classes\d*\.dex|resources\.arsc|AndroidManifest\.xml/)) return
+                byte[] bytes = zip.getInputStream(entry).withCloseable { it.bytes }
+                def raw = new String(bytes, 'ISO-8859-1')
+                if (entry.name.endsWith('.dex') && raw.contains(entryPoint)) found = true
+                forbidden.each { marker ->
+                    ['UTF-8', 'UTF-16LE'].each { encoding ->
+                        if (raw.contains(new String(marker.getBytes(encoding), 'ISO-8859-1'))) {
+                            throw new GradleException("Test fixture in ${entry.name}: $marker")
+                        }
+                    }
+                }
+            }
+        }
+        if (!found) throw new GradleException('Missing Branch activity in debug APK')
+    }
+}
+
+tasks.matching { it.name == 'assembleDebug' }.configureEach { dependsOn verifyPackage }

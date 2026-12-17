@@ -1,0 +1,20 @@
+<resources>
+    <string name="browser_recent">最近</string>
+    <string name="browser_projects">项目</string>
+    <string name="browser_both">组合</string>
+    <string name="browser_all">全部设备</string>
+    <string name="browser_empty">暂无会话</string>
+    <string name="browser_count">%1$d 个会话</string>
+    <string name="browser_devices">查看设备</string>
+    <string name="browser_help">连接电脑后，会话将在这里显示。</string>
+    <string name="browser_search">搜索设备、Agent、项目或会话</string>
+    <string name="browser_close">关闭搜索</string>
+    <string name="browser_none">没有匹配的会话</string>
+    <string name="browser_expand">全部展开</string>
+    <string name="browser_collapse">全部收起</string>
+    <string name="browser_steps">切换到逐级</string>
+    <string name="browser_tree">切换到树形</string>
+    <string name="browser_up">上一级</string>
+    <string name="browser_opened">已展开</string>
+    <string name="browser_closed">已收起</string>
+</resources>

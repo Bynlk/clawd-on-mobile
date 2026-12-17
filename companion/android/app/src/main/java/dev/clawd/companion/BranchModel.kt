@@ -1,0 +1,59 @@
+package dev.clawd.companion
+
+import android.app.Application
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+
+internal enum class ThemeMode { System, Light, Dark, Oled }
+internal enum class Language { System, Chinese, English }
+internal enum class BrowseMode(val label: Int) {
+    Recent(R.string.browser_recent), Projects(R.string.browser_projects), Both(R.string.browser_both)
+}
+
+/** Store stable names rather than ordinals, so a later reorder cannot change a user's choices. */
+internal class Preferences(context: Context) {
+    private val store = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+    private inline fun <reified T : Enum<T>> load(key: String, fallback: T): T {
+        val name = store.all[key] as? String ?: return fallback
+        return enumValues<T>().firstOrNull { it.name == name } ?: fallback
+    }
+
+    var theme by mutableStateOf(load("theme", ThemeMode.System))
+        private set
+    var language by mutableStateOf(load("language", Language.System))
+        private set
+    var mode by mutableStateOf(load("mode", BrowseMode.Projects))
+        private set
+    var steps by mutableStateOf(store.all["steps"] as? Boolean ?: false)
+        private set
+
+    fun chooseTheme(value: ThemeMode) {
+        theme = value
+        store.edit().putString("theme", value.name).apply()
+    }
+
+    fun chooseLanguage(value: Language) {
+        language = value
+        store.edit().putString("language", value.name).apply()
+    }
+
+    fun chooseMode(value: BrowseMode) {
+        mode = value
+        store.edit().putString("mode", value.name).apply()
+    }
+
+    fun chooseSteps(value: Boolean) {
+        steps = value
+        store.edit().putBoolean("steps", value).apply()
+    }
+}
+
+/** No Activity references. Imports survive configuration changes and stop with the owner. */
+internal class BranchModel(application: Application) : AndroidViewModel(application) {
+    val preferences = Preferences(application)
+    val pets = PetLibrary(application, viewModelScope)
+}

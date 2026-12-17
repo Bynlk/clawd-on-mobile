@@ -11,12 +11,12 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "zh-rCN-w390dp-h844dp-port-mdpi")
 class DemoUiSmoke {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule val compose = createAndroidComposeRule<DemoActivity>()
 
     private fun text(label: String) = compose.onNodeWithText(label, substring = true)
     private fun enter() {
         text("未连接任何电脑").assertDoesNotExist()
-        text("体验本地演示").performScrollTo().performClick()
+        text("体验本地演示").performClick()
         text("未连接任何电脑").assertIsDisplayed()
         text("2 项待审批").assertIsDisplayed()
     }

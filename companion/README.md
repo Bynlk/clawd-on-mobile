@@ -13,4 +13,4 @@ powershell.exe -NoProfile -File .\companion\preview.ps1 -Open
 - -CheckLatest 只做版本比较。上游前移会停止，不会自动更新锁定版本。不带该参数可复验固定版本。缺少 Git 对象时会拉取上游 main，不切换当前分支。历史验证需要完整 Git 历史。
 - -Prepare 根据锁文件重装项目专用依赖。首次安装时仅显式执行 Electron 安装器。运行目录位于 companion/.work，生成副本、隔离配置和截图位于 companion/build/.work。两处均不提交。
 - 只生成源码时，先运行 `npm ci --prefix companion/build --ignore-scripts`，再执行 `node companion/build --host`。输出的 original 是原始上游，root 是接入宿主后的副本。直接运行仓库根目录的旧应用不会进入这个预览。
-- 试运行只验证设置页和内置插件生命周期，不能代替完整桌宠、安装包、配对和真实设备测试。Android 独立构建与演示见 [模块说明](android/README.md)。
+- 试运行只验证设置页和内置插件生命周期，不能代替完整桌宠、安装包、配对和真实设备测试。Android 独立构建、正式入口与测试隔离见 [模块说明](android/README.md)。

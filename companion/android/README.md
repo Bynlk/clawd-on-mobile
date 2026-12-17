@@ -1,16 +1,21 @@
-# Clawd Mobile · Android 离线预览
+# Clawd Mobile · Branch 原生客户端
 
-此模块独立构建。工作台和浏览页提供查看设备的入口，设备页说明未配对状态。
-应用不申请网络、相机或通知权限，没有真实连接、消息、审批和终端操作。
+打开后是会话、设备、我的。尚未接入电脑，默认无配对、无会话。我的顶部可横滑或用箭头切换桌宠，用加号选取本机图片，调整大小并在应用内预览。设置可切换浏览方式、语言和主题。应用不申请网络、相机或通知权限。
 开发包名为 `dev.clawd.companion.preview`，与旧版分开，不读旧版配置或签名。
 
-## 体验本地演示
+## 修改前先看
+
+- [模块边界与测试策略](DESIGN.md) 说明数据流与扩展方法。浏览器里的设计稿不参与 Android 构建。
+- 默认 `:app:assembleDebug` 会执行 `verifyBranchPackage`，检查实际 APK 的入口及测试标记。任何测试数据和资源只能放在 test 或 uiSmoke。启用 uiSmoke 后禁止打包。
+- 首次安装请使用默认构建。下面两条旧演示路径仅用于理解测试用例，无法从安装包进入。
+
+## 测试夹具 · 本地演示
 
 在工作台点击“体验本地演示”。顶部始终显示未连接电脑的提示。按电脑浏览或按状态聚合，点击搜索可按会话标题、命令、机器、环境、Agent 或目录过滤。试着搜索 clawd-app，核对台式机与轻薄本的路径区别。
 
 打开清理请求，查看目标后选择批准或拒绝，再次确认才会改变本地状态。轻薄本上回执未知的任务只能核对，不提供重发。所有样例均为虚构数据，示例标题和机器名使用中文。旋转等配置变化造成的 Activity 重建保留本轮草稿和操作，退出演示或进程结束时清空。详见 [交互设计与评审步骤](DESIGN.md)。
 
-## 体验两台电脑间的聊天隔离
+## 测试夹具 · 两台电脑间的聊天隔离
 
 1. 点击“聊天示例”，选择出差轻薄本的“同步平板端导航”。在“演示消息”中输入文本，点“模拟发送”，看到排队状态后再点“模拟收到回复”。
 2. 打开主力台式机的“修复权限心跳超时”，完成模拟审批后也可输入。两台电脑的项目都叫 clawd-app。分别输入不同的草稿，返回各自会话核对内容。
@@ -44,8 +49,8 @@ Set-Location companion/android
 ## 验证范围
 
 - 以 API 23 为本轮临时下限，验证 Compose 空页面和 Android 运行时权限模型起点的构建兼容性。最终系统下限待悬浮窗、后台服务、通知及设备测试后确定。
-- 手机用底部导航。宽度至少 600 dp、扣除系统栏后高度至少 360 dp 时改用侧栏。大字号会相应提高高度门槛。支持中文、英文及系统深浅色。
-- JVM 单测覆盖工作台默认入口、设备快捷入口返回、切换标签和恢复失效状态。单测不覆盖真实设备上的排版、无障碍和系统返回手势。
+- 采用底部导航，正文最大宽度 760 dp。支持中文、英文、跟随系统、浅色、深色与纯黑。
+- JVM 单测覆盖会话筛选、排序、跨设备分组和历史演示协议。单测不覆盖真实设备上的排版、无障碍和系统返回手势。
 
 JVM 测试通过标准输入输出连接仓库内的 Node 模拟端。测试读取 companion/protocol 的固定样本，不启用端口，也无需连接手机。Gson 仅用于测试。
 
@@ -66,10 +71,10 @@ JVM 测试通过标准输入输出连接仓库内的 Node 模拟端。测试读�
 ```powershell
 $env:CLAWD_CAPTURE_ANDROID = '1'
 try {
-    .\gradlew.bat --no-daemon --max-workers=3 -PuiSmoke=true :app:testDebugUnitTest --tests '*Demo*Smoke' --rerun-tasks
+    .\gradlew.bat --no-daemon --max-workers=3 -PuiSmoke=true :app:testDebugUnitTest --tests '*Smoke' --rerun-tasks
 } finally {
     Remove-Item Env:CLAWD_CAPTURE_ANDROID -ErrorAction SilentlyContinue
 }
 ```
 
-输出位于仓库的 `companion/.work/android/screenshots/`。两项绘图测试在 Robolectric Native Graphics 中实际绘制 Android 14 Activity，生成离线首页、会话列表、回执未知、取回回复和深色平板共五张 PNG。截图不含物理设备系统栏或输入法，不代表真机验证。测试不调用外部 Agent。
+输出位于仓库的 `companion/.work/android/screenshots/`。以 branch- 开头的图片是 Robolectric Native Graphics 绘制的 Android 14 原生界面。其余演示图片来自测试专用入口。截图不含物理设备系统栏或输入法，不代表真机验证。测试不调用外部 Agent。

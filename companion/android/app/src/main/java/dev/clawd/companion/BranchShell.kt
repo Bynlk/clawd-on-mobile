@@ -1,0 +1,138 @@
+package dev.clawd.companion
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private enum class Tab(val label: Int) {
+    Sessions(R.string.nav_sessions), Devices(R.string.devices), Me(R.string.nav_me)
+}
+
+@Composable
+internal fun BranchApp(prefs: Preferences, feed: SessionFeed? = null) {
+    var tab by rememberSaveable { mutableStateOf(Tab.Sessions) }
+    val pages = rememberSaveableStateHolder()
+    BackHandler(tab != Tab.Sessions) { tab = Tab.Sessions }
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Column(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(Modifier.widthIn(max = 760.dp).fillMaxWidth().weight(1f)) {
+                Text(
+                    if (tab == Tab.Sessions) "Clawd" else stringResource(tab.label),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).semantics { heading() },
+                    fontSize = 27.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.6).sp
+                )
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    pages.SaveableStateProvider(tab.name) {
+                        when (tab) {
+                            Tab.Sessions -> SessionBrowser(
+                                feed = feed,
+                                preferences = prefs,
+                                onDevices = { tab = Tab.Devices }
+                            )
+                            Tab.Devices -> DevicesPage()
+                            Tab.Me -> PreferencesPage(prefs)
+                        }
+                    }
+                }
+            }
+            BranchBar(tab) { tab = it }
+        }
+    }
+}
+
+@Composable
+private fun BranchBar(tab: Tab, select: (Tab) -> Unit) {
+    Row(
+        Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            .widthIn(max = 322.dp).fillMaxWidth().clip(RoundedCornerShape(36.dp))
+            .background(Color(0xFF202033)).padding(6.dp).selectableGroup()
+    ) {
+        Tab.entries.forEach { item ->
+            val selected = tab == item
+            val ink = if (selected) Color.White else Color(0xFFC5C5D7)
+            Column(
+                Modifier.weight(1f).heightIn(min = 54.dp).clip(RoundedCornerShape(28.dp))
+                    .background(if (selected) Color(0xFF41415E) else Color.Transparent)
+                    .testTag("tab-${item.name}")
+                    .selectable(selected = selected, role = Role.Tab) { select(item) }.padding(vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+            ) {
+                Glyph(item, ink)
+                Text(stringResource(item.label), fontSize = 12.sp, lineHeight = 18.sp, color = ink,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Glyph(item: Tab, color: Color, modifier: Modifier = Modifier.size(23.dp)) {
+    Canvas(modifier) {
+        val u = size.minDimension / 24
+        val stroke = Stroke(1.7f * u)
+        fun point(x: Int, y: Int) = Offset(x * u, y * u)
+        fun rect(x: Int, y: Int, w: Int, h: Int) = drawRoundRect(color, point(x,y),
+            Size(w*u,h*u), CornerRadius(2*u), style = stroke)
+        fun line(x: Int, y: Int, a: Int, b: Int) = drawLine(color, point(x,y),point(a,b),stroke.width)
+        when (item) {
+            Tab.Sessions -> {
+                rect(2,3,16,12); line(6,8,14,8); line(6,11,11,11)
+                line(6,15,3,19); line(3,19,3,14)
+                line(21,8,21,21); line(21,21,17,18); line(17,18,10,18)
+            }
+            Tab.Devices -> {
+                rect(2,4,17,12); line(8,16,8,20); line(4,20,12,20)
+
+                rect(14,9,8,12); line(17,18,19,18)
+            }
+            Tab.Me -> {
+                drawCircle(color, 9.8f*u, point(12,12),style=stroke)
+                drawCircle(color, 3.1f*u, point(12,9),style=stroke)
+                drawArc(color, 192f, 156f, false, point(6,14),Size(12*u,12*u),style=stroke)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DevicesPage() {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Glyph(Tab.Devices, MaterialTheme.colorScheme.primary, Modifier.size(38.dp))
+                Text(stringResource(R.string.devices_title), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.devices_body), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}

@@ -11,7 +11,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "zh-rCN-w390dp-h844dp-port-mdpi")
 class DemoChatUiSmoke {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule val compose = createAndroidComposeRule<DemoActivity>()
 
     private val desktop = "修复权限心跳超时"
     private val laptop = "同步平板端导航"
@@ -22,7 +22,7 @@ class DemoChatUiSmoke {
 
     private fun start() {
         tag("input").assertDoesNotExist()
-        compose.onNodeWithText("体验本地演示").performScrollTo().performClick()
+        compose.onNodeWithText("体验本地演示").performClick()
         tag("filter").performClick()
     }
 

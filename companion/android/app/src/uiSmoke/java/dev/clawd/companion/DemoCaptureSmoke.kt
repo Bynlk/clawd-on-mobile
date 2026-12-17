@@ -24,7 +24,7 @@ class DemoCaptureSmoke {
         }
     }
 
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule val compose = createAndroidComposeRule<DemoActivity>()
 
     private fun capture(name: String) {
         val companion = generateSequence(File("").absoluteFile) { it.parentFile }
@@ -53,7 +53,7 @@ class DemoCaptureSmoke {
     }
 
     private fun enter() {
-        compose.onNodeWithText("体验本地演示").performScrollTo().performClick()
+        compose.onNodeWithText("体验本地演示").performClick()
         compose.onNodeWithText("未连接任何电脑", substring = true).assertIsDisplayed()
     }
 
