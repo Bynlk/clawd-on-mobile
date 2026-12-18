@@ -137,4 +137,35 @@ class PhoneQuestionSmoke {
         confirm.performClick()
         compose.runOnIdle { assertEquals(listOf("最后的答案"), answers) }
     }
+
+    @Test fun formLetsTheUserReturnAndChangeAnAnswerBeforeOneFinalSubmission() {
+        val options = listOf(QuestionOption("A", null), QuestionOption("B", null))
+        val second = PhoneQuestion("a".repeat(32), "bbbbbbbb", "Second step", options, multiple = true)
+        val form = PhoneQuestion(second.id, second.sessionCode, "First step", options, followUps = listOf(second))
+        val answers = mutableListOf<List<Set<Int>>>()
+        compose.setContent {
+            MaterialTheme {
+                SecurePhoneQuestions(onClose = {}) {
+                    Column { QuestionnaireSteps(form, onNavigate = {}, onSubmit = { responses ->
+                        answers.add(responses.map { it.selected })
+                    }) }
+                }
+            }
+        }
+        val next = compose.onNodeWithTag("question-next")
+        val confirm = compose.onNodeWithTag("question-confirm")
+        next.assertIsNotEnabled()
+        confirm.assertDoesNotExist()
+        compose.onNodeWithTag("question-choice-0").performClick()
+        next.performClick()
+        confirm.assertIsNotEnabled()
+        compose.onNodeWithTag("question-choice-0").performClick()
+        compose.onNodeWithTag("question-choice-1").performClick()
+        compose.runOnIdle { assertTrue(answers.isEmpty()) }
+        compose.onNodeWithTag("question-previous").performClick()
+        compose.onNodeWithTag("question-choice-1").performClick()
+        next.performClick()
+        confirm.assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(listOf(listOf(setOf(1), setOf(0, 1))), answers) }
+    }
 }

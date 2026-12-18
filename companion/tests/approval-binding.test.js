@@ -245,6 +245,41 @@ test("custom text honors exact question scope, option selection and native other
   assert.equal(locked.replies.length, 0);
 });
 
+test("a form requires all answers and preserves the original questions in a single upstream decision", async t => {
+  const h = harness();
+  const id = "00000000-0000-0000-0000-000000000041";
+  const phone = "a".repeat(32);
+  const lease = Symbol();
+  const row = { id, rawSessionId: id, agentId: "claude-code", cwd: "/fixture/project" };
+  const runtime = { ...row, agentPid: 10 };
+  const mobile = createMobileQuestions({ ...h.deps, readSessions: () => ({ sessions: [row] }),
+    readRuntime: () => runtime, recipient: () => ({ lease }) });
+  mobile.enable(true);
+  t.after(() => mobile.enable(false));
+  h.others.push(...mobile.clients());
+  const original = h.start(id, true);
+  original.entry.toolInput.questions.push({ question: "Second question", multiSelect: true,
+    options: [{ label: "Red" }, { label: "Blue" }, { label: "Green" }] });
+  await turn();
+  const [card] = mobile.local();
+  assert.equal(card.promptCount, 2);
+  assert.equal(await mobile.share(card.id, phone, async () => true, () => true), true);
+  for (const op of ["questions", "questionsV2"]) assert.deepEqual(mobile.request({ op, deviceId: phone }).items, []);
+  const listed = mobile.request({ op: "questionForms", deviceId: phone }).items[0];
+  assert.deepEqual(listed.prompts.map(prompt => prompt.question), ["same question", "Second question"]);
+  const answer = answers => mobile.request({ op: "answerQuestionForm", deviceId: phone, requestId: card.id, answers });
+  assert.equal(answer([{ mask: 1 }]).ok, false);
+  assert.equal(answer([{ mask: 3 }, { mask: 1 }]).ok, false);
+  assert.equal(answer([{ mask: 1 }, { mask: 8 }]).ok, false);
+  assert.equal(mobile.request({ op: "answerQuestion", deviceId: phone, requestId: card.id, choice: 1 }).ok, false);
+  assert.equal(original.replies.length, 0);
+  const valid = [{ mask: 2 }, { mask: 5, text: "追加" }];
+  assert.equal(answer(valid).status, "accepted");
+  assert.equal(answer(valid).ok, false);
+  await turn();
+  assert.deepEqual(upstreamDecision(original).updatedInput.answers, { "same question": "B", "Second question": "Red, Green, 追加" });
+});
+
 test("independent file-read approval binds to the desktop, file and one explicitly selected phone", async t => {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "clawd-local-read-")));
   const source = path.join(dir, "source.txt");

@@ -13,6 +13,10 @@
     <string name="mobile_questions_accepted">The computer accepted your answer.</string>
     <string name="mobile_questions_unknown">The answer may have reached the computer. Check there before answering again.</string>
     <string name="mobile_questions_confirm">Confirm answer</string>
+    <string name="mobile_questions_step">Question %1$d of %2$d</string>
+    <string name="mobile_questions_previous">Previous question</string>
+    <string name="mobile_questions_next">Next question</string>
+    <string name="mobile_questions_confirm_all">Confirm all answers</string>
     <string name="mobile_questions_close">Close</string>
     <string name="mobile_approvals_open">File-read approvals</string>
     <string name="mobile_approvals_explanation">Review the file and choose whether Claude Code may read it once.</string>

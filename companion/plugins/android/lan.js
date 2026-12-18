@@ -440,24 +440,58 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     });
   }
 
+  function questionDisplay(item, varied) {
+    const { question, options, multiple, freeText } = item ?? {};
+    if (!labelText(question, 400) || !Array.isArray(options) || options.length < 2 || options.length > 8
+      || (varied && typeof multiple !== "boolean") || (!varied && multiple === true)) return null;
+    const labels = new Set();
+    const display = [];
+    for (const option of options) {
+      const title = option?.label, description = option?.description;
+      if (!labelText(title, 100) || labels.has(title) || (multiple && title.includes(","))
+        || (description !== undefined && !labelText(description, 240))) return null;
+      labels.add(title);
+      display.push({ label: title, ...(description === undefined ? {} : { description }) });
+    }
+    return { question, options: display, ...(varied ? { multiple, ...(freeText === true ? { freeText } : {}) } : {}) };
+  }
+
+  function formResponses(raw) {
+    if (!Array.isArray(raw) || raw.length < 2 || raw.length > 4) return null;
+    const answers = [];
+    for (const part of raw) {
+      if (!part || typeof part !== "object" || Array.isArray(part) ||
+        !Number.isInteger(part.mask) || part.mask < 0 || part.mask > 255 ||
+        Object.keys(part).length !== (part.text === undefined ? 1 : 2) ||
+        (part.text !== undefined && !labelText(part.text, 400)) || (part.mask === 0 && part.text === undefined)) return null;
+      answers.push({ mask: part.mask, ...(part.text === undefined ? {} : { text: part.text }) });
+    }
+    return answers;
+  }
+
   async function handleQuestion(req, device) {
     const { op, requestId, choice } = req;
     const approval = op === "readApprovals" || op === "answerReadApproval";
-    const variedList = op === "questionsV2";
+    const formList = op === "questionForms";
+    const variedList = op === "questionsV2" || formList;
+    const formAnswer = op === "answerQuestionForm";
     const multiAnswer = op === "answerMultiQuestion";
     const freeAnswer = op === "answerQuestionText";
-    const answer = op === "answerQuestion" || op === "answerReadApproval" || multiAnswer || freeAnswer;
+    const answer = op === "answerQuestion" || op === "answerReadApproval" || multiAnswer || freeAnswer || formAnswer;
     if (!device) return failure("revoked");
     if (!device.allowed) return failure("denied");
     if (!online(device)) return failure("offline");
     if (!requestQuestion) return failure("unavailable");
-    if (Object.keys(req).length !== (freeAnswer ? 6 : answer ? 5 : 3) || (answer &&
-      (typeof requestId !== "string" || !/^[0-9a-f]{32}$/.test(requestId) || !Number.isInteger(choice)
-        || choice < (multiAnswer ? 1 : 0) || choice > (approval ? 1 : multiAnswer || freeAnswer ? 255 : 7)))
-        || (freeAnswer && !labelText(req.text, 400))) {
+    const answers = formAnswer ? formResponses(req.answers) : null;
+    const choiceLimit = approval ? 1 : multiAnswer || freeAnswer ? 255 : 7;
+    if (Object.keys(req).length !== (freeAnswer ? 6 : answer ? 5 : 3)
+      || (answer && (typeof requestId !== "string" || !/^[0-9a-f]{32}$/.test(requestId)))
+      || (formAnswer && !answers)
+      || (answer && !formAnswer && (!Number.isInteger(choice) || choice < (multiAnswer ? 1 : 0) || choice > choiceLimit))
+      || (freeAnswer && !labelText(req.text, 400))) {
       return failure("invalid");
     }
-    const command = { op, deviceId: device.id, ...(answer ? { requestId, choice } : {}),
+    const command = { op, deviceId: device.id, ...(formAnswer ? { requestId, answers } : answer ? { requestId, choice } : {}),
       ...(freeAnswer ? { text: req.text } : {}) };
     const listener = server;
     const controller = new AbortController();
@@ -478,7 +512,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     const ids = new Set();
     const items = [];
     for (const item of response.items) {
-      const { id, sessionId, question, options, path: relative, tool, multiple, freeText } = item ?? {};
+      const { id, sessionId, path: relative, tool, prompts } = item ?? {};
       if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id) || ids.has(id) || !secret(sessionId)) {
         return failure("unavailable");
       }
@@ -491,23 +525,18 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
         items.push({ id, sessionId, tool: "Read", path: relative });
         continue;
       }
-      if (!labelText(question, 400) || !Array.isArray(options) || options.length < 2 || options.length > 8
-        || (variedList && typeof multiple !== "boolean") || (!variedList && multiple === true)) {
-        return failure("unavailable");
-      }
-      const labels = new Set();
-      const display = [];
-      for (const option of options) {
-        const title = option?.label, description = option?.description;
-        if (!labelText(title, 100) || labels.has(title) || (multiple && title.includes(","))
-          || (description !== undefined && !labelText(description, 240))) {
+      if (prompts !== undefined) {
+        if (!formList || !Array.isArray(prompts) || prompts.length < 2 || prompts.length > 4) return failure("unavailable");
+        const prepared = prompts.map(value => questionDisplay(value, true));
+        if (prepared.some(value => !value) || new Set(prepared.map(value => value.question)).size !== prepared.length) {
           return failure("unavailable");
         }
-        labels.add(title);
-        display.push({ label: title, ...(description === undefined ? {} : { description }) });
+        items.push({ id, sessionId, prompts: prepared });
+      } else {
+        const prepared = questionDisplay(item, variedList);
+        if (!prepared) return failure("unavailable");
+        items.push({ id, sessionId, ...prepared });
       }
-      items.push({ id, sessionId, question, options: display,
-        ...(variedList ? { multiple, ...(freeText === true ? { freeText } : {}) } : {}) });
     }
     return { v: 1, ok: true, items };
   }
@@ -519,7 +548,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     if (!secret(req.key)) return failure("invalid");
     const hash = digest(req.key);
     const device = state.devices.find(d => d.hash === hash);
-    if (["questions", "questionsV2", "answerQuestion", "answerMultiQuestion", "answerQuestionText",
+    if (["questions", "questionsV2", "questionForms", "answerQuestion", "answerMultiQuestion", "answerQuestionText", "answerQuestionForm",
       "readApprovals", "answerReadApproval"].includes(req.op)) {
       return handleQuestion(req, device);
     }

@@ -78,8 +78,9 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
   }
 
   const unshared = () => inbox?.localRequests(false) ?? [];
-  const local = () => unshared().filter(item => item.kind === kind).map(({ id, target, question, detail, multiple }) => ({
-    id, sessionCode: target.slice(0, 8), question: approval ? detail : question, ...(multiple ? { multiple } : {}),
+  const local = () => unshared().filter(item => item.kind === kind).map(({ id, target, question, detail, multiple, prompts }) => ({
+    id, sessionCode: target.slice(0, 8), question: approval ? detail : prompts ? prompts[0].question : question,
+    ...(multiple ? { multiple } : {}), ...(prompts ? { promptCount: prompts.length } : {}),
   }));
 
   async function share(requestId, deviceId, confirm, ownerStillCurrent) {
@@ -104,14 +105,21 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
     if (!current) return reject();
     const epoch = grantOf(deviceId);
     const variedList = !approval && op === "questionsV2";
-    if ((op === listOp || variedList) && Object.keys(input).length === 2) {
+    const forms = !approval && op === "questionForms";
+    if ((op === listOp || variedList || forms) && Object.keys(input).length === 2) {
       const items = epoch ? inbox?.requestsFor(deviceId, epoch) ?? [] : [];
-      return { ok: true, items: items.filter(item => item.kind === kind && (variedList || !item.multiple)).map(item => ({
-        id: item.id, sessionId: item.target.split(":")[0],
-        ...(approval ? { tool: "Read", path: item.detail } : { question: item.question, options: item.options,
-          ...(variedList ? { multiple: item.multiple === true, ...(item.freeText ? { freeText: true } : {}) } : {}) }),
-      })) };
+      return { ok: true, items: items.filter(item => item.kind === kind &&
+        (forms || (!item.prompts && (variedList || !item.multiple)))).map(item => {
+        const idFields = { id: item.id, sessionId: item.target.split(":")[0] };
+        if (approval) return { ...idFields, tool: "Read", path: item.detail };
+        if (item.prompts) return { ...idFields, prompts: item.prompts.map(questionWire) };
+        return { ...idFields, ...(forms || variedList ? questionWire(item) :
+          { question: item.question, options: item.options }) };
+      }) };
     }
+    const formAnswer = !approval && op === "answerQuestionForm";
+    if (formAnswer && Object.keys(input).length === 4 && id(requestId) && epoch
+      && inbox?.decide(requestId, deviceId, epoch, { form: input.answers })) return { ok: true, status: "accepted" };
     const multiAnswer = !approval && op === "answerMultiQuestion";
     const freeAnswer = !approval && op === "answerQuestionText";
     if ((op === answerOp || multiAnswer || freeAnswer) && Object.keys(input).length === (freeAnswer ? 5 : 4) && id(requestId)
@@ -125,6 +133,11 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
   }
 
   return { enable, reset, clients, revoke, local, share, request, enabled: () => Boolean(inbox) };
+}
+
+function questionWire(item) {
+  return { question: item.question, options: item.options, multiple: item.multiple === true,
+    ...(item.freeText ? { freeText: true } : {}) };
 }
 
 module.exports = { createMobileQuestions };

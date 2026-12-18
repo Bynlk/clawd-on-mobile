@@ -309,13 +309,29 @@ internal class LanController(
     }
 
     suspend fun answerQuestion(id: String, request: PhoneQuestion, draft: QuestionDraft): QuestionAnswer {
+        if (request.followUps.isNotEmpty()) return QuestionAnswer.Unavailable
+        val answer = draft.encode(request) ?: return QuestionAnswer.Unavailable
+        val choice = if (request.multiple || answer.text != null) answer.mask else Integer.numberOfTrailingZeros(answer.mask)
+        return sendQuestionDecision(id, request) {
+            client.answerQuestion(it, request.id, choice, request.kind, request.multiple, answer.text)
+        }
+    }
+
+    suspend fun answerQuestionForm(id: String, request: PhoneQuestion, drafts: List<QuestionDraft>): QuestionAnswer {
+        val prompts = request.prompts
+        if (request.kind != DecisionKind.Question || prompts.size !in 2..4 || drafts.size != prompts.size) {
+            return QuestionAnswer.Unavailable
+        }
+        val answers = prompts.zip(drafts).map { (prompt, draft) ->
+            draft.encode(prompt) ?: return QuestionAnswer.Unavailable
+        }
+        return sendQuestionDecision(id, request) { client.answerQuestionForm(it, request.id, answers) }
+    }
+
+    private suspend fun sendQuestionDecision(
+        id: String, request: PhoneQuestion, send: (LanCredentials) -> QuestionAnswer,
+    ): QuestionAnswer {
         val peer = questionPeer(id) ?: return QuestionAnswer.Unavailable
-        val selections = draft.selected
-        val custom = draft.custom?.trim()
-        if (!draft.canSubmit(request) || selections.any { it !in 0 until request.choices } ||
-            (custom != null && !request.multiple && selections.isNotEmpty())) return QuestionAnswer.Unavailable
-        val choice = if (request.multiple || custom != null) selections.fold(0) { mask, index -> mask or (1 shl index) }
-            else selections.singleOrNull() ?: return QuestionAnswer.Unavailable
         val generation = questionGeneration
         val revision = pairingRevision()
         val now = android.os.SystemClock.elapsedRealtime()
@@ -324,9 +340,7 @@ internal class LanController(
         if (key in attemptedQuestions || attemptedQuestions.size >= 64) return QuestionAnswer.Unavailable
         attemptedQuestions[key] = now + 60_000L
         val outcome = try {
-            withContext(Dispatchers.IO) {
-                client.answerQuestion(peer, request.id, choice, request.kind, request.multiple, custom)
-            }
+            withContext(Dispatchers.IO) { send(peer) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: LanFailure) {

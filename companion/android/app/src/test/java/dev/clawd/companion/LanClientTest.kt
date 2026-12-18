@@ -124,6 +124,23 @@ class LanClientTest {
         }
     }
 
+    @Test(timeout = 60_000) fun questionFormRequiresEveryAnswerTogether() {
+        LanPeer().use { fixture ->
+            val invite = client.parse(fixture.decode())
+            val phone = invite.credentials()
+            client.pair(phone, invite, "Test phone")
+            fixture.command("grant")
+            fixture.command("form")
+            val form = client.questions(phone).single()
+            assertEquals(listOf("Choose one", "Choose several"), form.prompts.map { it.question })
+            val valid = listOf(FormAnswer(2, null), FormAnswer(5, "追加"))
+            assertThrows(IllegalArgumentException::class.java) { client.answerQuestionForm(phone, form.id, valid.take(1)) }
+            assertEquals("denied", assertThrows(LanFailure::class.java) { client.answerQuestion(phone, form.id, 1) }.reason)
+            assertEquals(QuestionAnswer.Accepted, client.answerQuestionForm(phone, form.id, valid))
+            assertTrue(client.questions(phone).single().followUps.isEmpty())
+        }
+    }
+
     @Test(timeout = 60_000) fun backgroundNoticeStateRequiresWorkSharingAndRotatesBaseline() {
         LanPeer().use { fixture ->
             val invite = client.parse(fixture.decode())

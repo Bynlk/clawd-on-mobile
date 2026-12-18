@@ -12,8 +12,13 @@ const safe = (value, limit) => typeof value === "string" && value.length > 0 && 
 function supportedQuestion(entry) {
   if (entry.agentId !== "claude-code" || entry.toolName !== "AskUserQuestion") return null;
   const questions = (entry.elicitationWireInput || entry.toolInput)?.questions;
-  if (!Array.isArray(questions) || questions.length !== 1) return null;
-  const question = questions[0];
+  if (!Array.isArray(questions) || questions.length < 1 || questions.length > 4) return null;
+  const prompts = questions.map(questionView);
+  if (prompts.some(prompt => !prompt) || new Set(prompts.map(prompt => prompt.question)).size !== prompts.length) return null;
+  return prompts.length === 1 ? prompts[0] : Object.freeze({ prompts: Object.freeze(prompts) });
+}
+
+function questionView(question) {
   if (!safe(question?.question, 400) || Object.hasOwn(Object.prototype, question.question)
     || (question.multiSelect !== undefined && typeof question.multiSelect !== "boolean")
     || !Array.isArray(question.options) || question.options.length < 2 || question.options.length > 8) return null;
@@ -42,6 +47,20 @@ function answerQuestion(view, choice) {
   if (!freeText || !safe(text, 400) || (!multiple && mask !== 0)
     || (multiple && text.includes(",")) || options.some(option => option.label === text)) return null;
   return [...labels, text].join(", ");
+}
+
+function answerForm(prompts, entered) {
+  if (!Array.isArray(entered) || entered.length !== prompts.length) return null;
+  const values = prompts.map((prompt, index) => {
+    const part = entered[index];
+    if (!part || typeof part !== "object" || Array.isArray(part) ||
+      Object.keys(part).length !== (part.text === undefined ? 1 : 2) ||
+      !Number.isInteger(part.mask) || part.mask < 0 || part.mask >= (1 << prompt.options.length)) return null;
+    if (part.text !== undefined || prompt.multiple) return answerQuestion(prompt, part);
+    if (part.mask === 0 || (part.mask & (part.mask - 1)) !== 0) return null;
+    return answerQuestion(prompt, Math.log2(part.mask));
+  });
+  return values.some(value => value === null) ? null : Object.fromEntries(values.map((value, index) => [index, value]));
 }
 
 // These dependencies belong to the desktop host. A renderer or phone cannot
@@ -170,8 +189,13 @@ function createApprovalInbox({ pending, isPermissionEntryLive, targetOf, grantOf
     let decision;
     if (record.kind === "approval" && (choice === "allow" || choice === "deny")) decision = choice;
     if (record.kind === "question") {
-      const value = answerQuestion(record.view, choice);
-      if (value !== null) decision = { type: "elicitation-submit", answers: { 0: value } };
+      if (record.view.prompts) {
+        const answers = answerForm(record.view.prompts, choice?.form);
+        if (answers) decision = { type: "elicitation-submit", answers };
+      } else {
+        const value = answerQuestion(record.view, choice);
+        if (value !== null) decision = { type: "elicitation-submit", answers: { 0: value } };
+      }
     }
     if (decision === undefined || !shared(record, device, epoch)) return false;
     return finish(record, decision);

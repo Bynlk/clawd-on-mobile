@@ -35,18 +35,19 @@ async function confirmQuestion(win, { device, request }) {
   const { dialog, app } = require("electron");
   const zh = app.getLocale().startsWith("zh");
   const approval = request.kind === "approval";
+  const details = approval ? ["Read · " + request.detail] : (request.prompts ?? [request]).map(prompt => {
+    const labels = request.prompts ? [prompt.options.map(option => option.label).join(" · ")]
+      : prompt.options.map(option => option.description ? option.label + " — " + option.description : option.label);
+    return [prompt.question, ...(prompt.multiple ? [zh ? "多选" : "Select multiple"] : []),
+      ...(prompt.freeText ? [zh ? "可以填写自定义回答。" : "A custom answer is available."] : []), ...labels].join("\n");
+  });
   const result = await dialog.showMessageBox(win, {
     type: "warning", cancelId: 0, defaultId: 0,
     buttons: zh ? ["取消", "分享一次"] : ["Cancel", "Share once"],
     message: approval
       ? (zh ? "让指定手机审批这次文件读取？" : "Share this file-read approval with this phone?")
-      : request.multiple ? (zh ? "把这条多选提问分享给指定手机？" : "Share this multiple-choice question with this phone?")
-        : (zh ? "把这条提问分享给指定手机？" : "Share this question with this phone?"),
-    detail: [device.name + " · " + device.code, "Claude Code · " + request.target.slice(0, 8),
-      ...(approval ? ["Read · " + request.detail] : [
-        request.question, ...request.options.map(({ label, description }) => description ? label + " — " + description : label),
-        ...(request.freeText ? [zh ? "可以填写自定义回答。" : "A custom answer is available."] : []),
-      ])].join("\n"),
+      : (zh ? "把提问分享给指定手机？" : "Share the questions with this phone?"),
+    detail: [device.name + " · " + device.code, "Claude Code · " + request.target.slice(0, 8), ...details].join("\n\n"),
   });
   return result.response === 1;
 }
@@ -192,7 +193,8 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   function onRequest(request) {
     const denied = { ok: false, error: "denied" };
     if (closed) return denied;
-    if (["questions", "questionsV2", "answerQuestion", "answerMultiQuestion", "answerQuestionText"].includes(request?.op)) {
+    if (["questions", "questionsV2", "questionForms", "answerQuestion", "answerMultiQuestion", "answerQuestionText",
+      "answerQuestionForm"].includes(request?.op)) {
       return questions?.request(request) ?? denied;
     }
     if (["readApprovals", "answerReadApproval"].includes(request?.op)) return approvals?.request(request) ?? denied;

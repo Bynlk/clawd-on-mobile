@@ -22,7 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,6 +54,21 @@ internal fun PhoneQuestionDialog(lan: LanController, id: String, kind: DecisionK
     var answering by remember(lan, id, kind) { mutableStateOf(false) }
     var result by remember(lan, id, kind) { mutableStateOf<QuestionAnswer?>(null) }
     val scope = rememberCoroutineScope()
+    val scroll = rememberScrollState()
+
+    fun submit(card: PhoneQuestion, send: suspend () -> QuestionAnswer) {
+        if (!currentActive() || answering || cards?.any { it.matches(card) } != true) return
+        answering = true
+        selected = null
+        cards = cards.orEmpty().filter { it.id != card.id }
+        scope.launch {
+            val outcome = send()
+            if (currentActive()) {
+                result = outcome
+                answering = false
+            }
+        }
+    }
 
     LaunchedEffect(lan, id, kind) {
         while (currentActive()) {
@@ -71,7 +88,7 @@ internal fun PhoneQuestionDialog(lan: LanController, id: String, kind: DecisionK
 
     SecurePhoneQuestions(onClose) {
         Surface(shape = MaterialTheme.shapes.large, modifier = Modifier.testTag("phone-questions")) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+            Column(Modifier.verticalScroll(scroll).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(if (approval) R.string.mobile_approvals_open else R.string.mobile_questions_open),
                     style = MaterialTheme.typography.titleLarge)
@@ -86,29 +103,29 @@ internal fun PhoneQuestionDialog(lan: LanController, id: String, kind: DecisionK
                     else -> if (approval) R.string.mobile_approvals_explanation else R.string.mobile_questions_explanation
                 }))
                 if (!answering) cards.orEmpty().forEach { card ->
-                    val initial = selected?.takeIf { it.first.matches(card) }?.second ?: QuestionDraft()
-                    PhoneQuestionChoices(card, initial, onChange = { change ->
-                        if (currentActive() && !answering && cards?.any { it.matches(card) } == true) {
-                            val current = selected?.takeIf { it.first.matches(card) }?.second ?: QuestionDraft()
-                            selected = card to change(current)
-                            result = null
+                    key(card.id) {
+                        if (card.followUps.isNotEmpty()) {
+                            QuestionnaireSteps(card,
+                                onNavigate = { scope.launch { scroll.scrollTo(0) } },
+                                onSubmit = { drafts ->
+                                    submit(card) { lan.answerQuestionForm(id, card, drafts) }
+                                })
+                        } else {
+                            val initial = selected?.takeIf { it.first.matches(card) }?.second ?: QuestionDraft()
+                            PhoneQuestionChoices(card, initial, onChange = { change ->
+                                if (currentActive() && !answering && cards?.any { it.matches(card) } == true) {
+                                    val current = selected?.takeIf { it.first.matches(card) }?.second ?: QuestionDraft()
+                                    selected = card to change(current)
+                                    result = null
+                                }
+                            }, onSubmit = {
+                                val confirmed = selected?.takeIf { it.first.matches(card) }?.second
+                                if (confirmed?.canSubmit(card) == true) {
+                                    submit(card) { lan.answerQuestion(id, card, confirmed) }
+                                }
+                            })
                         }
-                    }, onSubmit = submit@{
-                        val confirmed = selected ?: return@submit
-                        if (!currentActive() || answering || !confirmed.first.matches(card) || !confirmed.second.canSubmit(card) ||
-                            cards?.any { it.matches(card) } != true
-                        ) return@submit
-                        answering = true
-                        selected = null
-                        cards = cards.orEmpty().filter { it.id != card.id }
-                        scope.launch {
-                            val outcome = lan.answerQuestion(id, card, confirmed.second)
-                            if (currentActive()) {
-                                result = outcome
-                                answering = false
-                            }
-                        }
-                    })
+                    }
                 }
                 TextButton(onClick = onClose) { Text(stringResource(R.string.mobile_questions_close)) }
             }
@@ -131,7 +148,7 @@ internal fun PhoneQuestionChoices(
     card: PhoneQuestion,
     draft: QuestionDraft,
     onChange: ((QuestionDraft) -> QuestionDraft) -> Unit,
-    onSubmit: () -> Unit,
+    onSubmit: (() -> Unit)? = null,
 ) {
     val approval = card.kind == DecisionKind.ReadApproval
     Text("Claude Code · ${card.sessionCode}", style = MaterialTheme.typography.labelMedium)
@@ -181,7 +198,65 @@ internal fun PhoneQuestionChoices(
         if (invalid) Text(stringResource(if (card.multiple) R.string.mobile_questions_custom_multi_invalid
             else R.string.mobile_questions_custom_invalid), color = MaterialTheme.colorScheme.error)
     }
-    Button(onSubmit, enabled = draft.canSubmit(card), modifier = Modifier.testTag("question-confirm")) {
-        Text(stringResource(if (approval) R.string.mobile_approvals_confirm else R.string.mobile_questions_confirm))
+    if (onSubmit != null) {
+        Button(onSubmit, enabled = draft.canSubmit(card), modifier = Modifier.testTag("question-confirm")) {
+            Text(stringResource(if (approval) R.string.mobile_approvals_confirm else R.string.mobile_questions_confirm))
+        }
+    }
+}
+
+private class QuestionnaireDraft(val owner: PhoneQuestion, val step: Int, val answers: List<QuestionDraft>)
+
+@Composable
+internal fun QuestionnaireSteps(card: PhoneQuestion, onNavigate: () -> Unit, onSubmit: (List<QuestionDraft>) -> Unit) {
+    val prompts = card.prompts
+    val initial = { QuestionnaireDraft(card, 0, List(prompts.size) { QuestionDraft() }) }
+    var stored by remember(card.id) { mutableStateOf(initial()) }
+    val current = if (stored.owner.matches(card)) stored else initial()
+    if (current !== stored) SideEffect { stored = current }
+    val step = current.step
+    val prompt = prompts[step]
+    val draft = current.answers[step]
+    Text(stringResource(R.string.mobile_questions_step, step + 1, prompts.size))
+    key(step) {
+        PhoneQuestionChoices(prompt, draft, onChange = { change ->
+            val latest = stored
+            if (latest.owner.matches(card) && latest.step == step) {
+                val edited = latest.answers.toMutableList()
+                edited[step] = change(edited[step])
+                stored = QuestionnaireDraft(card, step, edited)
+            }
+        })
+    }
+    if (step > 0) {
+        TextButton(onClick = {
+            val latest = stored
+            if (latest.owner.matches(card) && latest.step == step) {
+                stored = QuestionnaireDraft(card, step - 1, latest.answers)
+                onNavigate()
+            }
+        }, modifier = Modifier.testTag("question-previous")) { Text(stringResource(R.string.mobile_questions_previous)) }
+    }
+    if (step < prompts.lastIndex) {
+        Button(onClick = {
+            val latest = stored
+            if (latest.owner.matches(card) && latest.step == step && latest.answers[step].canSubmit(prompt)) {
+                stored = QuestionnaireDraft(card, step + 1, latest.answers)
+                onNavigate()
+            }
+        }, enabled = draft.canSubmit(prompt), modifier = Modifier.testTag("question-next")) {
+            Text(stringResource(R.string.mobile_questions_next))
+        }
+    } else {
+        Button(onClick = {
+            val latest = stored
+            if (latest.owner.matches(card) && latest.step == step &&
+                prompts.zip(latest.answers).all { (question, response) -> response.canSubmit(question) }) {
+                onSubmit(latest.answers.toList())
+            }
+        }, enabled = prompts.zip(current.answers).all { (question, response) -> response.canSubmit(question) },
+            modifier = Modifier.testTag("question-confirm")) {
+            Text(stringResource(R.string.mobile_questions_confirm_all))
+        }
     }
 }

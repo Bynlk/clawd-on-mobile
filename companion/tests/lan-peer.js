@@ -16,14 +16,29 @@ async function main() {
   let reviewed = false;
   let multipleAvailable = false;
   let customAvailable = false;
+  let formAvailable = false;
   const peer = createLan({ dir, allowLoopback: true, requestNoticeState: () => ({ ok: true,
     items: [{ id: "one", activity: "attention" }] }),
     requestQuestion(command) {
       if (command.op === "questions") return { ok: true, items: answered ? [] : [card] };
-      if (command.op === "questionsV2") return { ok: true, items: [
+      if (command.op === "questionForms" && formAvailable) return { ok: true, items: [
+        { id: "f".repeat(32), sessionId: card.sessionId, prompts: [
+          { question: card.question, options: card.options, multiple: false },
+          { question: multiple.question, options: multiple.options, multiple: true, freeText: true },
+        ] },
+      ] };
+      if (command.op === "questionsV2" || command.op === "questionForms") return { ok: true, items: [
         ...(answered ? [] : [{ ...card, multiple: false, ...(customAvailable ? { freeText: true } : {}) }]),
         ...(multipleAvailable ? [multiple] : []),
       ] };
+      if (command.op === "answerQuestionForm") {
+        if (!formAvailable || command.requestId !== "f".repeat(32) ||
+          JSON.stringify(command.answers) !== JSON.stringify([{ mask: 2 }, { mask: 5, text: "追加" }])) {
+          return { ok: false, error: "denied" };
+        }
+        formAvailable = false;
+        return { ok: true, status: "accepted" };
+      }
       if (command.op === "answerQuestionText") {
         if (!customAvailable || command.requestId !== card.id || command.choice !== 0 || command.text !== "自定义回答") {
           return { ok: false, error: "denied" };
@@ -63,6 +78,7 @@ async function main() {
         case "disableActivity": peer.activity(peer.snapshot().devices[0].id, false); break;
         case "multiple": multipleAvailable = true; break;
         case "custom": customAvailable = true; break;
+        case "form": formAvailable = true; break;
         case "share":
           peer.shareReply(peer.snapshot().devices[0].id, {
             sessionId: "one", text: "Reply\n\t测试", truncated: true, updatedAtMillis: 42

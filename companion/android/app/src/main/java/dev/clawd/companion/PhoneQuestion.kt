@@ -13,20 +13,22 @@ internal class PhoneQuestion(
     val kind: DecisionKind = DecisionKind.Question,
     val multiple: Boolean = false,
     val freeText: Boolean = false,
+    val followUps: List<PhoneQuestion> = emptyList(),
 ) {
     val choices get() = if (kind == DecisionKind.ReadApproval) 2 else options.size
+    val prompts get() = listOf(this) + followUps
     fun matches(other: PhoneQuestion): Boolean =
         kind == other.kind && multiple == other.multiple && freeText == other.freeText && id == other.id &&
             sessionCode == other.sessionCode && question == other.question &&
             options.size == other.options.size &&
             options.zip(other.options).all { (left, right) ->
                 left.label == right.label && left.description == right.description
-            }
+            } && followUps.size == other.followUps.size && followUps.zip(other.followUps).all { (left, right) -> left.matches(right) }
 }
 
 internal enum class QuestionAnswer { Accepted, Unknown, Unavailable }
 
-internal fun parsePhoneQuestions(envelope: JsonObject, varied: Boolean = false): List<PhoneQuestion> {
+internal fun parsePhoneQuestions(envelope: JsonObject, varied: Boolean = false, forms: Boolean = false): List<PhoneQuestion> {
     val items = envelope.getAsJsonArray("items")
     require(items.size() <= 32)
     val ids = mutableSetOf<String>()
@@ -35,19 +37,32 @@ internal fun parsePhoneQuestions(envelope: JsonObject, varied: Boolean = false):
         val id = obj.questionText("id", 32)
         val session = obj.questionText("sessionId", 64)
         require(questionId.matches(id) && ids.add(id) && sessionId.matches(session))
-        val question = obj.questionText("question", 400)
-        val multiple = if (varied) obj.getAsJsonPrimitive("multiple").also { require(it.isBoolean) }.asBoolean else false
-        val freeText = varied && obj.get("freeText")?.let { require(it.isJsonPrimitive && it.asJsonPrimitive.isBoolean); it.asBoolean } == true
-        val options = obj.getAsJsonArray("options")
-        require(options.size() in 2..8)
-        val labels = mutableSetOf<String>()
-        PhoneQuestion(id, session.take(8), question, options.map { option ->
-            val value = option.asJsonObject
-            val label = value.questionText("label", 100)
-            require(labels.add(label) && (!multiple || ',' !in label))
-            QuestionOption(label, if (value.has("description")) value.questionText("description", 240) else null)
-        }, multiple = multiple, freeText = freeText)
+        if (forms && obj.has("prompts")) {
+            val prompts = obj.getAsJsonArray("prompts")
+            require(prompts.size() in 2..4)
+            val all = prompts.map { readPrompt(it.asJsonObject, id, session.take(8), varied = true) }
+            require(all.map { it.question }.distinct().size == all.size)
+            val first = all.first()
+            PhoneQuestion(id, first.sessionCode, first.question, first.options, multiple = first.multiple,
+                freeText = first.freeText, followUps = all.drop(1))
+        } else readPrompt(obj, id, session.take(8), varied)
     }
+}
+
+private fun readPrompt(obj: JsonObject, id: String, sessionCode: String, varied: Boolean): PhoneQuestion {
+    val question = obj.questionText("question", 400)
+    val multiple = if (varied) obj.getAsJsonPrimitive("multiple").also { require(it.isBoolean) }.asBoolean else false
+    val freeText = varied && obj.get("freeText")?.let { require(it.isJsonPrimitive && it.asJsonPrimitive.isBoolean); it.asBoolean } == true
+    val options = obj.getAsJsonArray("options")
+    require(options.size() in 2..8)
+    val labels = mutableSetOf<String>()
+    val choices = options.map { option ->
+        val value = option.asJsonObject
+        val label = value.questionText("label", 100)
+        require(labels.add(label) && (!multiple || ',' !in label))
+        QuestionOption(label, if (value.has("description")) value.questionText("description", 240) else null)
+    }
+    return PhoneQuestion(id, sessionCode, question, choices, multiple = multiple, freeText = freeText)
 }
 
 internal fun parsePhoneReadApprovals(envelope: JsonObject): List<PhoneQuestion> {
@@ -104,4 +119,13 @@ internal class QuestionDraft(val selected: Set<Int> = emptySet(), val custom: St
     fun edit(value: String): QuestionDraft = if (custom != null) QuestionDraft(selected, value.take(401)) else this
 
     fun canSubmit(card: PhoneQuestion) = custom?.let(card::validCustomAnswer) ?: selected.isNotEmpty()
+
+    fun encode(card: PhoneQuestion): FormAnswer? {
+        if (!canSubmit(card) || selected.any { it !in 0 until card.choices }) return null
+        if (!card.multiple && ((custom != null && selected.isNotEmpty()) || selected.size > 1)) return null
+        val mask = selected.fold(0) { flags, index -> flags or (1 shl index) }
+        return FormAnswer(mask, custom?.trim())
+    }
 }
+
+internal class FormAnswer(val mask: Int, val text: String?)

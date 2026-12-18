@@ -137,7 +137,9 @@
           "activity-" + id, () => act({ op: "activity", id, allowed: !device.activity }));
       }
       if (active && device.allowed && state.questionsEnabled) for (const item of state.questionRows ?? []) {
-        const title = item.multiple ? (core.state.snapshot?.lang === "zh" ? "手机多选提问" : "Multiple-choice question") : question;
+        const zh = core.state.snapshot?.lang === "zh";
+        const title = item.promptCount ? (zh ? "手机问卷 · " + item.promptCount + " 道题" : item.promptCount + " questions")
+          : item.multiple ? (zh ? "手机多选提问" : "Multiple-choice question") : question;
         button(row(title + " · " + device.code + " · Claude Code " + item.sessionCode, item.question), shareQuestion,
           "question-" + id + "-" + item.id, () => act({ op: "shareQuestion", id, requestId: item.id }));
       }

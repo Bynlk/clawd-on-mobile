@@ -1,6 +1,7 @@
 package dev.clawd.companion
 
 import com.google.gson.JsonObject
+import com.google.gson.JsonArray
 import com.google.gson.JsonParser
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
@@ -220,10 +221,15 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
     fun questions(peer: LanCredentials, kind: DecisionKind = DecisionKind.Question): List<PhoneQuestion> = when (kind) {
         DecisionKind.Question -> {
             try {
-                parsePhoneQuestions(transmit(peer, questionRequest(peer, "questionsV2")), varied = true)
+                parsePhoneQuestions(transmit(peer, questionRequest(peer, "questionForms")), varied = true, forms = true)
             } catch (error: LanFailure) {
                 if (error.reason != "invalid") throw error
-                parsePhoneQuestions(transmit(peer, questionRequest(peer, "questions")))
+                try {
+                    parsePhoneQuestions(transmit(peer, questionRequest(peer, "questionsV2")), varied = true)
+                } catch (legacy: LanFailure) {
+                    if (legacy.reason != "invalid") throw legacy
+                    parsePhoneQuestions(transmit(peer, questionRequest(peer, "questions")))
+                }
             }
         }
         DecisionKind.ReadApproval -> parsePhoneReadApprovals(transmit(peer, questionRequest(peer, "readApprovals")))
@@ -250,8 +256,27 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
             addProperty("choice", choice)
             if (custom != null) addProperty("text", custom)
         })
-        return if (response.get("status")?.toString() == "\"accepted\"") QuestionAnswer.Accepted else QuestionAnswer.Unknown
+        return decisionStatus(response)
     }
+
+    fun answerQuestionForm(peer: LanCredentials, id: String, answers: List<FormAnswer>): QuestionAnswer {
+        require(questionId.matches(id) && answers.size in 2..4)
+        val response = transmit(peer, questionRequest(peer, "answerQuestionForm").apply {
+            addProperty("requestId", id)
+            add("answers", JsonArray().apply {
+                answers.forEach { answer ->
+                    add(JsonObject().apply {
+                        addProperty("mask", answer.mask)
+                        answer.text?.let { addProperty("text", it) }
+                    })
+                }
+            })
+        })
+        return decisionStatus(response)
+    }
+
+    private fun decisionStatus(response: JsonObject) =
+        if (response.get("status")?.toString() == "\"accepted\"") QuestionAnswer.Accepted else QuestionAnswer.Unknown
 
     private fun questionRequest(peer: LanCredentials, operation: String) = JsonObject().apply {
         addProperty("v", 1)
