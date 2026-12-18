@@ -93,6 +93,8 @@ test("generated host limits IPC to the settings main frame and runs only the bun
   }), chooseRelay() {
     prompts++;
     return next.promise;
+  }, choosePhoneProfile() {
+    return next.promise;
   } }, callbacks => {
     plugin = callbacks;
     return {
@@ -118,6 +120,29 @@ test("generated host limits IPC to the settings main frame and runs only the bun
   assert.equal(prompts, 2);
   assert.deepEqual(sent.at(-1), { op: "relayStart", endpoint: chosen });
   assert.ok(!shown.includes(chosen.secret) && !shown.includes(chosen.route));
+
+  const direct = { id: "d".repeat(32), online: true, profileLease: "e".repeat(32) };
+  Object.assign(status.lan, { relayActive: true, devices: [direct] });
+  const profile = { dialSecret: "f".repeat(64) };
+  const pickup = () => command({ op: "shareRelayProfile", id: direct.id, lease: "fake", profile: { fake: true } });
+  for (const change of ["lease", "frame", "ok"]) {
+    next = Promise.withResolvers();
+    const original = sent.length;
+    const attempt = pickup();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.throws(pickup, /unavailable/);
+    const frame = sender.mainFrame;
+    if (change === "frame") sender.mainFrame = { ...frame };
+    if (change === "lease") direct.profileLease = "a".repeat(32);
+    next.resolve(profile);
+    const view = JSON.stringify(await attempt);
+    sender.mainFrame = frame;
+    assert.ok(!view.includes(profile.dialSecret) && !view.includes(direct.profileLease));
+    assert.equal(sent.length, original + Number(change === "ok"));
+  }
+  assert.deepEqual(sent.at(-1), { op: "shareRelayProfile", id: direct.id, lease: direct.profileLease, profile });
+  command({ op: "cancelRelayProfile", id: direct.id });
+  assert.deepEqual(sent.at(-1), { op: "cancelRelayProfile", id: direct.id });
 
   next = Promise.withResolvers();
   const scoped = command({ op: "relayStart" });

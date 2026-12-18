@@ -21,6 +21,8 @@ function connectRelay({ hostname = host, port, ca, fingerprint, route, role, sec
   }
   return new Promise((resolve, reject) => {
     const request = https.request({ hostname, port, ca, agent: false, signal, rejectUnauthorized: true, minVersion: "TLSv1.2",
+      // Electron's BoringSSL needs an explicit trust anchor for a pinned self-signed leaf.
+      allowPartialTrustChain: Boolean(ca && fingerprint),
       checkServerIdentity(name, cert) {
         const error = tls.checkServerIdentity(name, cert);
         if (error) return error;

@@ -253,6 +253,14 @@
       const connection = relayOnly ? (core.state.snapshot?.lang === "zh" ? "中继在线" : "Online via relay") : active ? online : offline;
       const item = row(device.name + " · " + device.code + " · " + connection, scope);
       const id = device.id;
+      if (active && lan.relayActive && (device.profilePending || !lan.devices.some(d => d.profilePending))) {
+        const zh = core.state.snapshot?.lang === "zh";
+        const pending = device.profilePending;
+        const label = pending ? (zh ? "等待手机领取" : "Awaiting pickup") : (zh ? "中继配置" : "Relay setup");
+        button(row(label + " · " + device.code),
+          pending ? (zh ? "取消分享" : "Cancel sharing") : (zh ? "分享中继配置" : "Share relay setup"),
+          "relay-profile-" + id, () => act({ op: pending ? "cancelRelayProfile" : "shareRelayProfile", id }));
+      }
       if (lan.running) button(item, device.allowed ? unshare : share, "grant-" + id,
         () => act({ op: "grant", id, allowed: !device.allowed }));
       if (lan.running && device.allowed) {

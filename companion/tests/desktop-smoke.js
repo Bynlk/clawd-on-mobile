@@ -47,6 +47,66 @@ async function waitFor(label, predicate) {
   throw Error("Timeout waiting for " + label);
 }
 
+async function verifyHandoff({ click, read, paired, phone, pin }) {
+  const dir = path.join(profile, "handoff");
+  const { relay, fingerprint } = await require("../relay/private-start").startPrivate(phoneHost, 48494, pin, dir);
+  const oldOpen = dialog.showOpenDialog, oldReview = dialog.showMessageBox;
+  try {
+    const { connectRelay } = require("../relay/client");
+    const config = require("../relay/desktop-config").readDesktopRelay(path.join(dir, "desktop.json"));
+    const bad = (fingerprint.startsWith("0") ? "1" : "0") + fingerprint.slice(1);
+    await assert.rejects(connectRelay({ ...config, role: "offer", fingerprint: bad }), /certificate changed/);
+    await assert.rejects(connectRelay({ ...config, role: "offer", ca: require("../relay/private-start").certificate(phoneHost).cert }),
+      error => /CERT|SIGNATURE|ISSUER/.test(error.code));
+    const { createRelay } = require("../relay/server");
+    const other = require("../relay/private-start").certificate(phoneHost);
+    const local = createRelay(other);
+    try {
+      const port = await local.listen();
+      const wrongHost = { ...config, port, hostname: "127.0.0.1", ca: other.cert, role: "offer",
+        fingerprint: new (require("node:crypto").X509Certificate)(other.cert).fingerprint256.replaceAll(":", "").toLowerCase() };
+      await assert.rejects(connectRelay(wrongHost), { code: "ERR_TLS_CERT_ALTNAME_INVALID" });
+    } finally { await local.close(); }
+    const files = ["desktop.json", "android.json", "android.json"];
+    const result = [1, 0, 1, 1];
+    dialog.showOpenDialog = async (_win, options) => {
+      assert.deepEqual(options.properties, ["openFile"]);
+      return { canceled: false, filePaths: [path.join(dir, files.shift())] };
+    };
+    dialog.showMessageBox = async (_win, options) => {
+      assert.equal(options.defaultId, 0);
+      if (result.length <= 2) {
+        assert.ok(options.detail.includes(phone.code) && options.detail.includes(fingerprint));
+      }
+      return { response: result.shift(), checkboxChecked: false };
+    };
+    const setup = "[data-settings-focus-key=lan-relay-profile-" + phone.id + "]";
+    await click("[data-settings-focus-key=lan-relay]");
+    await waitFor("relay start", async () => (await read()).lan.relayActive);
+    await click(setup);
+    await waitFor("pending profile", async () => (await paired()).profilePending);
+    await click(setup);
+    await waitFor("profile cancelled", async () => !(await paired()).profilePending);
+    await click(setup);
+    await waitFor("second offer", async () => (await paired()).profilePending);
+    assert.equal(files.length + result.length, 0);
+    const visible = JSON.stringify(await read());
+    const phoneConfig = JSON.parse(fs.readFileSync(path.join(dir, "android.json")));
+    assert.ok(!visible.includes(phoneConfig.dialSecret) && !visible.includes(phoneConfig.route) && !visible.includes("profileLease"));
+    fs.writeFileSync(path.join(profile, "ready"), fingerprint, { flag: "wx" });
+    await waitFor("one-time pickup", async () => !(await paired()).profilePending);
+    await waitFor("relay confirmed", () => fs.existsSync(path.join(profile, "received")));
+    await click("[data-settings-focus-key=lan-relay]");
+    await waitFor("relay stopped", async () => !(await read()).lan.relayActive);
+    console.log("Verified relay setup on the full desktop and emulator");
+  } finally {
+    dialog.showOpenDialog = oldOpen;
+    dialog.showMessageBox = oldReview;
+    await relay.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function smoke() {
   await app.whenReady();
   const settings = await waitFor("complete settings window", () => BrowserWindow.getAllWindows()
@@ -86,6 +146,9 @@ async function smoke() {
       const phone = await paired();
       assert.equal(phone.code, fs.readFileSync(confirmation, "utf8").trim());
       assert.equal(phone.allowed, false);
+      if (app.commandLine.hasSwitch("clawd-check-handoff")) {
+        await verifyHandoff({ click, read, paired, phone, pin: state.lan.pin });
+      }
       await click("[data-settings-focus-key=lan-grant-" + phone.id + "]");
       await waitFor("summary grant", async () => (await paired()).allowed);
       const encrypted = fs.readFileSync(path.join(profile, "companion/android/lan.json"), "utf8");

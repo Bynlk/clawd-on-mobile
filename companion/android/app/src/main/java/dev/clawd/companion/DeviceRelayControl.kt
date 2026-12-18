@@ -71,6 +71,7 @@ internal fun DeviceRelayControl(lan: LanController, device: LanDevice, label: St
     var reading by remember(lan, id) { mutableStateOf<Any?>(null) }
     var proposal by remember(lan, id) { mutableStateOf<RelayProposal?>(null) }
     var rejected by remember(lan, id) { mutableStateOf(false) }
+    var pickupFailed by remember(lan, id) { mutableStateOf(false) }
     DisposableEffect(lifecycle, id) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
@@ -114,11 +115,36 @@ internal fun DeviceRelayControl(lan: LanController, device: LanDevice, label: St
             Text(stringResource(R.string.device_relay_stop))
         }
     } else if (target != null && device.status != LanStatus.Revoked) {
+        if (device.status == LanStatus.Online && !device.relayed) {
+            OutlinedButton(onClick = {
+                if (pageActive() && lifecycle.currentState == Lifecycle.State.RESUMED && lan.relayTarget(id) === target &&
+                    reading == null && pickerTarget == null && proposal == null
+                ) {
+                    rejected = false
+                    pickupFailed = false
+                    val operation = Any()
+                    reading = operation
+                    scope.launch {
+                        val imported = lan.takeRelayProfile(id, target)
+                        if (reading !== operation) return@launch
+                        reading = null
+                        if (pageActive() && lan.relayTarget(id) === target && lifecycle.currentState == Lifecycle.State.RESUMED) {
+                            if (imported != null) proposal = RelayProposal(target, imported)
+                            else pickupFailed = true
+                        }
+                    }
+                }
+            }, enabled = reading == null && pickerTarget == null && proposal == null, modifier = Modifier.testTag("device-relay-pickup")) {
+                Text(stringResource(R.string.device_relay_pickup))
+            }
+            if (pickupFailed) Text(stringResource(R.string.device_relay_pickup_failed), color = MaterialTheme.colorScheme.error)
+        }
         OutlinedButton(onClick = {
             if (pageActive() && lifecycle.currentState == Lifecycle.State.RESUMED && lan.relayTarget(id) === target &&
                 reading == null && pickerTarget == null && proposal == null
             ) {
                 rejected = false
+                pickupFailed = false
                 pickerTarget = target
                 runCatching { launcher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
                     .onFailure { pickerTarget = null; rejected = true }

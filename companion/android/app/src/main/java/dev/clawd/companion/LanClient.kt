@@ -202,6 +202,12 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
 
     fun sync(peer: LanCredentials) = exchange(peer, "sync")
 
+    fun takeRelayProfile(peer: LanCredentials): RelayImport {
+        val response = transmit(peer, directRequest(peer, "takeRelayProfile"))
+        require(response.keySet() == setOf("v", "ok", "profile"))
+        return parseRelayImport(response.getAsJsonObject("profile").toString()).also { require(it.desktopPin == peer.pin) }
+    }
+
     internal fun syncThroughRelay(peer: LanCredentials, relay: RelayEndpoint): LanDevice {
         validateSaved(listOf(peer))
         for (operation in listOf("syncInteractive", "syncHistory")) {
@@ -253,10 +259,10 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
             } catch (error: LanFailure) {
                 if (route != null || error.reason != "invalid") throw error
                 try {
-                    parsePhoneQuestions(transmit(peer, questionRequest(peer, "questionsV2")), varied = true)
+                    parsePhoneQuestions(transmit(peer, directRequest(peer, "questionsV2")), varied = true)
                 } catch (legacy: LanFailure) {
                     if (legacy.reason != "invalid") throw legacy
-                    parsePhoneQuestions(transmit(peer, questionRequest(peer, "questions")))
+                    parsePhoneQuestions(transmit(peer, directRequest(peer, "questions")))
                 }
             }
         }
@@ -308,7 +314,7 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
 
     private fun decision(peer: LanCredentials, operation: String, route: DecisionRoute?,
         populate: JsonObject.() -> Unit = {}): JsonObject {
-        val request = questionRequest(peer, operation).apply(populate)
+        val request = directRequest(peer, operation).apply(populate)
         if (route != null) {
             require(operation in setOf("questionForms", "answerQuestion", "answerQuestionText", "answerQuestionForm",
                 "commandApprovals", "answerCommandApproval"))
@@ -320,7 +326,7 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
     private fun decisionStatus(response: JsonObject) =
         if (response.get("status")?.toString() == "\"accepted\"") QuestionAnswer.Accepted else QuestionAnswer.Unknown
 
-    private fun questionRequest(peer: LanCredentials, operation: String) = JsonObject().apply {
+    private fun directRequest(peer: LanCredentials, operation: String) = JsonObject().apply {
         addProperty("v", 1)
         addProperty("op", operation)
         addProperty("key", peer.key)

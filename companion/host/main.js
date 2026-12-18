@@ -97,6 +97,30 @@ async function chooseDesktopRelay(win, current) {
       ...(review.response >= 3 && review.checkboxChecked === true ? { writeChat: true } : {}) } : null;
 }
 
+async function choosePhoneRelay(win, device, pin, current) {
+  const { app, dialog } = require("electron");
+  const { readPhoneRelay } = require("./relay/desktop-config");
+  const zh = app.getLocale().startsWith("zh");
+  const choice = await dialog.showOpenDialog(win, {
+    title: zh ? "选择手机中继配置 android.json" : "Choose the phone configuration android.json",
+    filters: [{ name: "JSON", extensions: ["json"] }], properties: ["openFile"],
+  });
+  if (choice.canceled || choice.filePaths.length !== 1 || !current()) return null;
+  let profile;
+  try { profile = readPhoneRelay(choice.filePaths[0]); }
+  catch { throw Error("Invalid phone configuration"); }
+  if (profile.desktopPin !== pin) throw Error("Computer identity mismatch");
+  const answer = await dialog.showMessageBox(win, {
+    type: "warning", cancelId: 0, defaultId: 0,
+    buttons: zh ? ["取消", "允许领取一次"] : ["Cancel", "Allow one pickup"],
+    message: zh ? "将中继配置分享给此手机？" : "Share the relay configuration with this phone?",
+    detail: [device.name + " · " + device.code, profile.host + ":" + profile.port, "SHA-256 · " + profile.fingerprint,
+      zh ? "领取期限为两分钟。手机可保存配置。领取后需在中继服务器撤销路由才能使此配置失效。"
+        : "Available for two minutes. The phone can save this configuration. Revoke the route on the server to invalidate it after pickup."].join("\n"),
+  });
+  return answer.response === 1 && current() ? profile : null;
+}
+
 async function chooseManagedCodex(win, current) {
   const { dialog, app } = require("electron");
   const zh = app.getLocale().startsWith("zh");
@@ -127,7 +151,7 @@ async function chooseManagedCodex(win, current) {
 
 function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessions, readRuntime, pending,
   isPermissionEntryLive, chatOptions, confirmReply = replies.ask, reviewQuestion = confirmQuestion,
-  chooseRelay = chooseDesktopRelay, chooseCodex = chooseManagedCodex }, factory = createRuntime) {
+  chooseRelay = chooseDesktopRelay, choosePhoneProfile = choosePhoneRelay, chooseCodex = chooseManagedCodex }, factory = createRuntime) {
   let revision = 0;
   let closed = false;
   const installed = [];
@@ -149,6 +173,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   let stopped = false;
   let relayGeneration = Symbol();
   let choosingRelay = false;
+  let choosingProfile = false;
   let questions;
   let approvals;
   let managed;
@@ -278,10 +303,10 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   }
   function view({ enabled, status, error, version, lan, failed, chatError }) {
     let visibleLan = lan;
-    if (lan?.devices && (lan.decisionRoute || lan.devices.some(d => Object.hasOwn(d, "relayLease") || managedBackground.has(d.id)))) {
+    if (lan?.devices && (lan.decisionRoute || lan.devices.some(d => d.profileLease || Object.hasOwn(d, "relayLease") || managedBackground.has(d.id)))) {
       const { decisionRoute: hidden, ...publicLan } = lan;
       visibleLan = { ...publicLan, ...(activeRelay(lan) ? { relayDecisions: true } : {}),
-        devices: lan.devices.map(({ relayLease, ...device }) => {
+        devices: lan.devices.map(({ relayLease, profileLease, ...device }) => {
           const relay = decisionRecipient(device.id, undefined, true);
           return { ...device, ...(decisionRecipient(device.id)?.background ? { decisionAlerts: true } : {}),
             ...(relay ? { relayDecision: true, relayDecisionAlerts: Boolean(relay.background) } : {}) };
@@ -475,6 +500,28 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
             }
             return runtime.snapshot();
           }).finally(() => { choosingRelay = false; });
+      }
+      if (command.op === "shareRelayProfile") {
+        const owner = target();
+        const frame = owner.mainFrame;
+        const generation = relayGeneration;
+        const find = () => {
+          const lan = runtime.snapshot().lan;
+          return !closed && !stopped && generation === relayGeneration && lan?.running && lan.relayActive &&
+            target() === owner && owner.mainFrame === frame && !lan.devices.some(d => d.profilePending) &&
+            lan.devices.find(d => d.online && d.id === command.id && d.profileLease);
+        };
+        const device = find();
+        if (!device || choosingProfile || choosingRelay) throw Error("Relay share unavailable");
+        const lease = device.profileLease;
+        const current = () => find()?.profileLease === lease;
+        const pin = runtime.snapshot().lan.pin;
+        choosingProfile = true;
+        return Promise.resolve().then(() => current() ? choosePhoneProfile(getSettingsWindow(), device, pin, current) : null)
+          .then(profile => {
+            if (profile && current()) runtime.android({ op: command.op, id: device.id, lease, profile });
+            return runtime.snapshot();
+          }).finally(() => { choosingProfile = false; });
       }
       if (command.op === "relayStop") {
         relayGeneration = Symbol();

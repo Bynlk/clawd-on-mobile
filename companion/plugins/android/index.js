@@ -70,13 +70,17 @@ serve((message, send) => {
       const allowReads = message.endpoint?.readHistory === true;
       const allowWrites = allowReads && message.endpoint?.writeChat === true;
       decisionRoute = message.decisionRoute ?? null;
-      relayAcceptor = lan.relayAcceptor(notices, allowReads, allowWrites, decisionRoute);
+      relayAcceptor = lan.relayAcceptor(notices, allowReads, allowWrites, decisionRoute, message.endpoint);
       try { stopRelay = require("../../relay/desktop").offerSummaries(message.endpoint, relayAcceptor); }
       catch (error) { closeRelay(); throw error; }
       relayNotices = notices;
       relayReads = allowReads;
       relayWrites = allowWrites;
       emit(lan.snapshot());
+    } else if (op === "shareRelayProfile") {
+      relayAcceptor.shareProfile(id, message.lease, message.profile);
+    } else if (op === "cancelRelayProfile") {
+      relayAcceptor?.cancelProfile(id);
     } else if (op === "relayStop") {
       closeRelay();
       emit(lan?.snapshot());

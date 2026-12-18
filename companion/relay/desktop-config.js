@@ -31,4 +31,16 @@ function readDesktopRelay(file) {
   return endpoint;
 }
 
-module.exports = { readDesktopRelay, validDesktopRelay };
+function validPhoneRelay(profile) {
+  return profile?.version === 1 && Object.keys(profile).length === 7 &&
+    validHost(profile.host) && validPort(profile.port) && hexadecimal(profile.route, 32) &&
+    [profile.desktopPin, profile.fingerprint, profile.dialSecret].every(value => hexadecimal(value, 64));
+}
+
+function readPhoneRelay(file) {
+  const profile = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(readRegular(file, 4096)));
+  if (!validPhoneRelay(profile)) throw Error("Invalid phone profile");
+  return profile;
+}
+
+module.exports = { readDesktopRelay, validDesktopRelay, readPhoneRelay, validPhoneRelay };

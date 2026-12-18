@@ -217,10 +217,10 @@ async function main(address) {
       sessionId = nativeFixture.target.rawSessionId;
     }
     const desktop = await lan.start(address);
-    const accept = lan.relayAcceptor(false, true, true);
     const started = await startRoute(address, desktop.pin, file, privatePort);
     relay = started.relay;
     const { endpoint, port } = started;
+    const accept = lan.relayAcceptor(false, true, true, null, endpoint);
     const connect = () => offerSummaries(endpoint,
       socket => { counts.tunnels++; return accept(socket); });
     stop = connect();
@@ -244,6 +244,10 @@ async function main(address) {
         fs.unlinkSync(file("action"));
         if (action === "stop") break;
         if (action === "renew") await renew();
+        if (action === "shareProfile" && current?.online && stop) {
+          accept.shareProfile(current.id, current.profileLease, require("../relay/desktop-config").readPhoneRelay(file("route.json")));
+        }
+        if (action === "cancelProfile" && current) accept.cancelProfile(current.id);
         if (action === "down") { stop?.(); stop = null; }
         if (action === "up" && !stop) stop = connect();
         if (action === "grant" && current) {
@@ -264,7 +268,7 @@ async function main(address) {
         if (action === "withdraw" && phone) lan.shareRelayHistory(phone, sessionId, false);
       }
       const status = JSON.stringify({ ...counts, ...(nativeAnswerDigest ? { answerDigest: nativeAnswerDigest } : {}),
-        paired: !!current, granted: !!current?.allowed,
+        paired: !!current, granted: !!current?.allowed, profilePending: !!current?.profilePending,
         lastDirect: current?.lastSeen || 0, interactive: !!current?.relayInteractive,
         reading: !!current?.relayReads?.length, writing: !!current?.relayWrites?.length });
       if (previous !== status) {

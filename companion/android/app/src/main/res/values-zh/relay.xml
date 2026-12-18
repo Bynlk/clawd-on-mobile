@@ -1,5 +1,7 @@
 <resources>
     <string name="device_relay_import">导入中继配置</string>
+    <string name="device_relay_pickup">从电脑获取中继配置</string>
+    <string name="device_relay_pickup_failed">没有可领取的配置，请在电脑上为此手机重新分享。</string>
     <string name="device_relay_active">本次运行期间通过中继连接。</string>
     <string name="device_relay_remember">在此手机上记住中继</string>
     <string name="device_relay_remembered">已保存这台电脑的中继配置。</string>

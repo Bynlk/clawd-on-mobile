@@ -141,6 +141,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   const sockets = new Set();
   const presence = new Map();
   let relayHistory;
+  let profileShare;
   // The persistent device record and all desktop snapshots must remain body-free.
   const replies = new Map();
   const chats = new Map();
@@ -346,6 +347,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
         const visit = relayHistory?.current(device);
         return {
           id, name, allowed, activity, pairedAt, code: hash.slice(0, 12),
+          ...(profileShare && presence.has(id) ? profileShare.status(id) : {}),
           chats: Object.fromEntries(Array.from(chats.get(id) ?? [], ([sid, grant]) => [sid, grant.mode])),
           ...(relayHistory ? {
             relayOnline: Boolean(visit), relayLease: visit?.lease, relayInteractive: visit?.interactive === true,
@@ -372,6 +374,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   }
 
   function offline(id) {
+    profileShare?.offline(id);
     chats.delete(id);
     rates.delete(id);
     dropReply(id);
@@ -624,6 +627,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     }
     if (["history", "send", "result"].includes(req.op)) return handleChat(req, device);
     if (Object.keys(req).length !== (pair ? 5 : 3)) return failure("invalid");
+    if (req.op === "takeRelayProfile") return profileShare?.take(device) ?? failure("denied");
     if (req.op === "pet") return handlePet(device);
     if (req.op === "noticeState") return handleNoticeState(device);
     if (req.op === "decisionNoticeState") return handleDecisionNotice(device);
@@ -728,10 +732,63 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     socket.once("close", () => { clearTimeout(deadline); sockets.delete(socket); });
   }
 
-  function relayAcceptor(backgroundNotices = false, allowHistory = false, allowWrites = false, decisionRoute = null) {
+  function createProfileShare(endpoint) {
+    const { validPhoneRelay } = require("../../relay/desktop-config");
+    const leases = new Map();
+    let pending;
+    function clear() {
+      clearTimeout(pending?.timer);
+      pending = null;
+    }
+    function expire() {
+      if (pending && now() >= pending.until) clear();
+    }
+    return {
+      status(id) {
+        expire();
+        if (!leases.has(id)) leases.set(id, random(16));
+        return { profileLease: leases.get(id), profilePending: pending?.id === id };
+      },
+      offline(id) {
+        leases.delete(id);
+        if (pending?.id === id) clear();
+      },
+      share(id, lease, profile) {
+        expire();
+        const device = state.devices.find(d => d.id === id);
+        if (profileShare !== this || pending || !online(device) || !lease || leases.get(id) !== lease ||
+            !validPhoneRelay(profile) || profile.desktopPin !== pin || profile.host !== endpoint.hostname ||
+            profile.port !== endpoint.port || profile.route !== endpoint.route || profile.fingerprint !== endpoint.fingerprint ||
+            profile.dialSecret === endpoint.secret) throw Error("Relay share unavailable");
+        pending = { id, lease, profile: { ...profile }, until: now() + 120000,
+          timer: setTimeout(() => { clear(); publish(); }, 120000).unref() };
+        publish();
+      },
+      cancel(id) {
+        if (pending?.id === id) { clear(); publish(); }
+      },
+      take(device) {
+        expire();
+        if (!pending || !online(device) || pending.id !== device.id || pending.lease !== leases.get(device.id)) {
+          return failure("denied");
+        }
+        const { profile } = pending;
+        clear();
+        publish();
+        return { v: 1, ok: true, profile };
+      },
+      close: clear,
+    };
+  }
+
+  function relayAcceptor(backgroundNotices = false, allowHistory = false, allowWrites = false, decisionRoute = null,
+    endpoint = null) {
     const owner = server;
     if (!owner) throw new Error("LAN inactive");
     const stateEpochs = backgroundNotices === true ? new WeakMap() : null;
+    profileShare?.close();
+    const handoff = endpoint ? createProfileShare(endpoint) : null;
+    profileShare = handoff;
     relayHistory?.close();
     const decisions = typeof decisionRoute === "string" && /^[a-f0-9]{32}$/.test(decisionRoute) ? decisionRoute : null;
     const historyRoute = allowHistory === true || decisions
@@ -745,7 +802,13 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       inner.emit("connection", tunnel);
       return true;
     };
+    if (handoff) {
+      acceptTunnel.shareProfile = (id, lease, profile) => handoff.share(id, lease, profile);
+      acceptTunnel.cancelProfile = id => handoff.cancel(id);
+    }
     acceptTunnel.close = () => {
+      handoff?.close();
+      if (profileShare === handoff) profileShare = null;
       historyRoute?.close();
       if (relayHistory === historyRoute) relayHistory = null;
     };
@@ -754,6 +817,8 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
 
   async function close() {
     clearInvite();
+    profileShare?.close();
+    profileShare = null;
     petRequests.clear();
     noticeRequests.clear();
     decisionNoticeRequests.clear();

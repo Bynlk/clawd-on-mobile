@@ -38,7 +38,7 @@ function control(input) {
         typeof input.requestId === "string" && /^[a-f0-9]{32}$/.test(input.requestId)) {
       return { op, id, requestId: input.requestId };
     }
-    if (op === "revoke" || op === "clearReply") return { op, id };
+    if (["revoke", "clearReply", "shareRelayProfile", "cancelRelayProfile"].includes(op)) return { op, id };
     if (op === "chat" && [null, "read", "write"].includes(input.mode) &&
         typeof input.sessionId === "string" && /^[a-f0-9]{64}$/.test(input.sessionId)) {
       return { op, id, sessionId: input.sessionId, mode: input.mode };

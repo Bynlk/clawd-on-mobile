@@ -151,6 +151,66 @@ test("a healthy idle desktop stays reachable across offer renewal", { timeout: 6
   phone.destroy();
 });
 
+test("relay setup can only be claimed once by the selected direct phone during its original visit", async t => {
+  let clock = Date.now();
+  const peer = await desktop(t, { now: () => clock });
+  const { add, port } = await fixture(t);
+  const route = add();
+  const phone = random(32), second = random(32);
+  for (const key of [phone, second]) {
+    const { token } = JSON.parse((await peer.lan.invite()).invite.text);
+    assert.ok((await request(peer, { v: 1, op: "pair", name: "Phone", key, token })).ok);
+  }
+  const endpoint = { hostname: host, port, ca: certificate.cert, fingerprint, route: route.id, secret: route.offer };
+  const profile = { version: 1, host, port, fingerprint, route: route.id, dialSecret: route.dial, desktopPin: peer.pin };
+  const accept = peer.lan.relayAcceptor(false, false, false, null, endpoint);
+  const stop = offerSummaries(endpoint, accept);
+  t.after(stop);
+  const device = () => peer.lan.snapshot().devices[0];
+  const { id, profileLease } = device();
+  assert.ok(profileLease);
+  const grant = (values = {}, lease = profileLease) => accept.shareProfile(id, lease, { ...profile, ...values });
+  const take = (key = phone) => request(peer, { v: 1, op: "takeRelayProfile", key });
+  const sync = () => request(peer, { v: 1, op: "sync", key: phone });
+  assert.equal((await take()).ok, false);
+  for (const bad of [{ desktopPin: random(32) }, { route: random(16) }, { host: "localhost" }, { port: 0 },
+    { dialSecret: route.offer }, { fingerprint: random(32) }, { offerSecret: route.offer }, { version: 2 }]) {
+    assert.throws(() => grant(bad));
+  }
+  grant();
+  assert.equal(device().profilePending, true);
+  assert.throws(() => grant());
+  assert.ok(!JSON.stringify(peer.lan.snapshot()).includes(profile.dialSecret));
+  assert.ok(!JSON.stringify(await sync()).includes(profile.dialSecret));
+  assert.equal((await request(peer, { v: 1, key: phone, op: "takeRelayProfile" }, await dialOffered(route))).ok, false);
+  assert.equal((await take(second)).ok, false);
+  assert.equal((await take(random(32))).ok, false);
+  const replies = await Promise.all([take(), take()]);
+  assert.deepEqual(replies.filter(item => item.ok), [{ v: 1, ok: true, profile }]);
+  assert.equal((await take()).ok, false);
+  assert.ok(!device().allowed && !device().profilePending);
+  grant();
+  accept.cancelProfile(id);
+  assert.equal((await take()).ok, false);
+  grant();
+  for (let i = 0; i < 12; i++) { clock += 10000; await sync(); }
+  assert.equal((await take()).ok, false);
+  grant();
+  clock += 17000;
+  await sync();
+  assert.equal((await take()).ok, false);
+  assert.throws(() => grant());
+  grant({}, device().profileLease);
+  accept.close();
+  assert.equal((await take()).ok, false);
+  assert.throws(() => grant({}, device().profileLease));
+  const next = peer.lan.relayAcceptor(false, false, false, null, endpoint);
+  next.shareProfile(id, device().profileLease, profile);
+  peer.lan.revoke(id);
+  assert.equal((await take()).ok, false);
+  next.close();
+});
+
 test("desktop offers only the existing identity and authorized summaries through nested TLS", { timeout: 8000 }, async t => {
   const { add, port } = await fixture(t);
   const route = add();

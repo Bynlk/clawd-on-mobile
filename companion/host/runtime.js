@@ -135,7 +135,7 @@ function createRuntime({ onChange = () => {}, profile, onRequest, fork = launch,
     const child = run.child;
     const value = { ...command, type: "android:control" };
     const { op, allowed, mode } = command;
-    const withdrawal = op === "stop" || op === "relayStop" || op === "revoke" || op === "clearReply" ||
+    const withdrawal = op === "stop" || op === "relayStop" || op === "cancelRelayProfile" || op === "revoke" || op === "clearReply" ||
       ((op === "grant" || op === "activity" || op === "relayHistory") && allowed === false) ||
       (op === "chat" && (mode === null || mode === "read")) ||
       (op === "relayHistory" && allowed === true && mode !== "write");

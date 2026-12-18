@@ -176,6 +176,15 @@ internal class LanController(
         return peers.singleOrNull { it.pin == id }
     }
 
+    suspend fun takeRelayProfile(id: String, target: Any): RelayImport? {
+        val peer = target as? LanCredentials ?: return null
+        fun current() = foreground && relayTarget(id) === peer && !usesRelay(id) &&
+            devices.singleOrNull { it.id == id }?.let { !it.relayed && it.status == LanStatus.Online } == true
+        if (!current()) return null
+        val profile = withContext(Dispatchers.IO) { runCatching { client.takeRelayProfile(peer) }.getOrNull() }
+        return profile?.takeIf { current() && it.desktopPin == id }
+    }
+
     fun enableRelay(id: String, target: Any, profile: RelayImport, remember: Boolean = false): Boolean {
         val peer = relayTarget(id) as? LanCredentials ?: return false
         if (!foreground || usesRelay(id) || peer !== target || profile.desktopPin != peer.pin ||

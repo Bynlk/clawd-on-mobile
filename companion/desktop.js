@@ -87,6 +87,8 @@ if (require.main === module) {
   const mode = process.argv[2];
   if (process.platform !== "win32" || !["--open", "--smoke", "--prepare"].includes(mode)) throw Error("Expected Windows desktop mode");
   const phoneHost = process.argv[3];
+  const checkHandoff = process.argv[4] === "--handoff";
+  if (checkHandoff && !phoneHost) throw Error("Expected a private phone verification address");
   if (phoneHost && (mode !== "--smoke" || !require("./host/mobile").interfaces().includes(phoneHost))) {
     throw Error("Expected a local private IPv4 address for phone verification");
   }
@@ -104,6 +106,7 @@ if (require.main === module) {
     for (let index = 0; index < (smoke ? 2 : 1); index++) {
       const { args, env } = launchOptions(root, profile, process.env, smoke);
       if (phoneHost) args.push("--clawd-check-phone=" + phoneHost);
+      if (checkHandoff) args.push("--clawd-check-handoff");
       const child = spawnSync(executable, args, { env, cwd: root, windowsHide: true, stdio: "inherit",
         timeout: phoneHost ? 260000 : smoke ? 65000 : 0 });
       if (phoneHost) fs.rmSync(path.join(profile, "pair.gif"), { force: true });
