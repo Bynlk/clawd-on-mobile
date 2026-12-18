@@ -16,6 +16,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class BackgroundAlertsSmoke {
+    @Test fun decisionAlertIsOptInAnonymousAndDoesNotOpenARequest() {
+        val context = RuntimeEnvironment.getApplication()
+        assertFalse(BackgroundAlertsRuntime.decisions.value)
+        val note = backgroundAlertNotification(context, running = false, decision = true)
+        assertEquals(BACKGROUND_ALERT_CHANNEL, note.channelId)
+        assertEquals(Notification.VISIBILITY_SECRET, note.visibility)
+        assertEquals(context.getString(R.string.background_decision_event), note.extras.getCharSequence(Notification.EXTRA_TITLE))
+        assertEquals(context.getString(R.string.background_decision_event_body), note.extras.getCharSequence(Notification.EXTRA_TEXT))
+        assertNull(note.actions)
+        assertNull(shadowOf(note.contentIntent).savedIntent.extras)
+        assertTrue(note.contentIntent.isImmutable)
+    }
     @Test fun notificationHasSeparateChannelNoSensitivePayloadAndOnlyOpensTheApp() {
         val context = RuntimeEnvironment.getApplication()
         val note = backgroundAlertNotification(context, running = false)
@@ -56,7 +68,7 @@ class BackgroundAlertsSmoke {
         }
         assertEquals(BackgroundAlertRun.Off, BackgroundAlertsRuntime.run.value)
         assertFalse(app.getSystemService(NotificationManager::class.java)!!.activeNotifications.any {
-            it.id == BACKGROUND_ALERT_ID || it.id == BACKGROUND_STATUS_ID
+            it.id == BACKGROUND_ALERT_ID || it.id == BACKGROUND_STATUS_ID || it.id == BACKGROUND_DECISION_ID
         })
     }
 

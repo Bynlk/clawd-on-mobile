@@ -118,7 +118,7 @@ function summaries(rows, withActivity = false) {
   return result;
 }
 
-function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date.now, codec, requestChat, requestPet,
+function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date.now, codec, requestChat, requestPet, requestDecisionNotice,
   requestNoticeState, requestQuestion }) {
   const file = path.join(dir, "lan.json");
   const name = label(os.hostname()) ? os.hostname() : "Clawd";
@@ -131,6 +131,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   const rates = new Map();
   const petRequests = new Map();
   const noticeRequests = new Map();
+  const decisionNoticeRequests = new Map();
   let noticeEpochs = new WeakMap();
   let state, server, invitation, timer;
   let unsavedRevocation = false;
@@ -466,6 +467,14 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     });
   }
 
+  function handleDecisionNotice(device) {
+    return readWorkState(device, decisionNoticeRequests, requestDecisionNotice, response => {
+      if (response?.ok !== true || !(response.pending === null || typeof response.pending === "string" &&
+          /^[0-9a-f]{32}$/.test(response.pending))) return failure("unavailable");
+      return { v: 1, ok: true, pending: response.pending };
+    });
+  }
+
   function questionDisplay(item, varied) {
     const { question, options, multiple, freeText } = item ?? {};
     if (!labelText(question, 400) || !Array.isArray(options) || options.length < 2 || options.length > 8
@@ -589,6 +598,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     if (Object.keys(req).length !== (pair ? 5 : 3)) return failure("invalid");
     if (req.op === "pet") return handlePet(device);
     if (req.op === "noticeState") return handleNoticeState(device);
+    if (req.op === "decisionNoticeState") return handleDecisionNotice(device);
     const response = { v: 1, ok: true, name, sessions: [] };
     if (pair) {
       if (!label(req.name) || !secret(req.token)) return failure("invalid");
@@ -702,6 +712,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     clearInvite();
     petRequests.clear();
     noticeRequests.clear();
+    decisionNoticeRequests.clear();
     noticeEpochs = new WeakMap();
     relayHistory?.close();
     relayHistory = null;

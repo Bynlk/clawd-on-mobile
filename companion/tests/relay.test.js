@@ -191,6 +191,36 @@ test("desktop relay verifies the outer certificate fingerprint before the upgrad
   await assert.rejects(route.open("dial"), /503/);
 });
 
+test("decision notices are anonymous, direct, and restricted to an authorized paired phone", { timeout: 12000 }, async t => {
+  let now = Date.now();
+  let nominated;
+  const token = "0".repeat(32);
+  const peer = await desktop(t, { now: () => now, requestDecisionNotice: id =>
+    ({ ok: true, pending: id === nominated ? token : null, title: "Private title" }) });
+  const phone = random(32), other = random(32);
+  for (const key of [phone, other]) {
+    const { token } = JSON.parse((await peer.lan.invite()).invite.text);
+    await request(peer, { v: 1, op: "pair", name: "Fixture", key, token });
+  }
+  const [a, b] = peer.lan.snapshot().devices;
+  nominated = a.id;
+  const packet = { v: 1, op: "decisionNoticeState", key: phone };
+  assert.equal((await request(peer, packet)).error, "denied");
+  for (const id of [a.id, b.id]) { peer.lan.grant(id, true); peer.lan.activity(id, true); }
+  now += 16001;
+  assert.deepEqual(await request(peer, packet), { v: 1, ok: true, pending: token });
+  assert.deepEqual(await request(peer, { ...packet, key: other }), { v: 1, ok: true, pending: null });
+  assert.equal(peer.lan.snapshot().devices[0].online, false);
+  const { add, port } = await fixture(t);
+  const route = add();
+  const accept = peer.lan.relayAcceptor(true, true);
+  const stop = offerSummaries({ hostname: host, port, ca: certificate.cert, fingerprint, route: route.id, secret: route.offer }, accept);
+  t.after(() => { stop(); accept.close(); });
+  assert.equal((await request(peer, packet, await dialOffered(route))).error, "denied");
+  peer.lan.activity(a.id, false);
+  assert.equal((await request(peer, packet)).error, "denied");
+});
+
 test("relay history needs a foreground relay lease and a fresh read-only grant for the exact phone and session", { timeout: 12000 }, async t => {
   let now = Date.now();
   let wait;

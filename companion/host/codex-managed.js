@@ -233,8 +233,8 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
       options: item.options, cwd: item.cwd,
       ...(item.prompts?.length > 1 ? { prompts: item.prompts.map(({ question, options, freeText }) => ({ question, options, freeText })) } : {}) };
     if (await confirm({ device, request }) !== true || current(token) !== item || item.device || !ownerStillCurrent() ||
-        recipient(deviceId)?.lease !== device.lease) return false;
-    item.device = { id: deviceId, lease: device.lease };
+        recipient(deviceId, device.lease)?.lease !== device.lease) return false;
+    item.device = { id: deviceId, lease: device.lease, notice: device.background ? randomBytes(16).toString("hex") : null };
     notify();
     return true;
   }
@@ -265,8 +265,9 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
     } catch { return false; }
   }
 
-  function revoke(deviceId) {
-    if (!question?.device || deviceId !== undefined && question.device.id !== deviceId) return;
+  function revoke(deviceId, lease) {
+    if (!question?.device || deviceId !== undefined && question.device.id !== deviceId ||
+        lease !== undefined && question.device.lease !== lease) return;
     // A revoked share never becomes shareable again under the old request ticket.
     question.device = undefined;
     question.token = randomBytes(16).toString("hex");
@@ -275,7 +276,7 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
 
   function request(input) {
     const item = question && current(question.token);
-    if (!item?.device || input.deviceId !== item.device.id || recipient(input.deviceId)?.lease !== item.device.lease) return null;
+    if (!item?.device || input.deviceId !== item.device.id || recipient(input.deviceId, item.device.lease)?.lease !== item.device.lease) return null;
     const command = item.kind === "command";
     const grouped = item.prompts?.length > 1;
     if (inboxOps.has(input.op) && (input.op === "commandApprovals") === command && Object.keys(input).length === 2)
@@ -293,6 +294,10 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
   const local = () => question && current(question.token);
   return { start, prompt, share, revoke, request, stop: () => { if (run) retire(run, false); },
     owns: token => current(token)?.kind === "question", answer: (token, index) => decide(current(token), index),
+    notice(id, lease) {
+      const item = local();
+      return item?.device && item.device.id === id && item.device.lease === lease ? item.device.notice : null;
+    },
     snapshot() {
       const item = local();
       return { state: run ? (run.opening ? "opening" : run.turn || run.starting ? "busy" : "ready") : failure ? "failed" : "stopped",

@@ -266,12 +266,13 @@
         button(row(title + " · " + device.code + " · Claude Code " + item.sessionCode, item.question), shareQuestion,
           "question-" + id + "-" + item.id, () => act({ op: "shareQuestion", id, requestId: item.id }));
       }
-      if (active && device.allowed && managedQuestion && !managedQuestion.shared &&
+      if ((active || device.decisionAlerts) && device.allowed && managedQuestion && !managedQuestion.shared &&
           (managedQuestion.kind === "command" || state.questionsEnabled)) {
         const command = managedQuestion.kind === "command";
         const title = managedQuestion.prompts ? (zh ? "Codex 问卷 · " + managedQuestion.prompts.length + " 道题"
           : "Codex questionnaire · " + managedQuestion.prompts.length + " questions") : "Codex";
-        button(row(title + " · " + device.code, managedQuestion.question), command ? shareApproval : shareQuestion, "codex-share-" + id,
+        button(row(title + " · " + device.code + (device.decisionAlerts ? (zh ? " · 可提醒" : " · reminders enabled") : ""),
+          managedQuestion.question), command ? shareApproval : shareQuestion, "codex-share-" + id,
           () => act({ op: command ? "shareManagedCommand" : "shareQuestion", id, requestId: managedQuestion.id }));
       }
       if (active && device.allowed && state.approvalsEnabled) for (const item of state.approvalRows ?? []) {

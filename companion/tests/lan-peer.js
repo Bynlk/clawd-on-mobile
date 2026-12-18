@@ -22,6 +22,7 @@ async function main() {
   let formAvailable = false;
   const peer = createLan({ dir, allowLoopback: true, requestNoticeState: () => ({ ok: true,
     items: [{ id: "one", activity: "attention" }] }),
+    requestDecisionNotice: () => ({ ok: true, pending: "b".repeat(32), title: "Never expose this" }),
     requestQuestion(command) {
       if (command.op === "questions") return { ok: true, items: answered ? [] : [card] };
       if (command.op === "questionForms" && formAvailable) return { ok: true, items: [

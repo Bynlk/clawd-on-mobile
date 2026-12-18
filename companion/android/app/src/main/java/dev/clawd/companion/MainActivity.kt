@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         BackgroundAlertsRuntime.visible(visibilityToken, true)
         NotificationManagerCompat.from(this).cancel(BACKGROUND_ALERT_ID)
+        NotificationManagerCompat.from(this).cancel(BACKGROUND_DECISION_ID)
         networkMonitor.start()
         model.lan.start()
     }

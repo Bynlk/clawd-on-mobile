@@ -50,6 +50,20 @@ private class LanPeer : AutoCloseable {
 class LanClientTest {
     private val client = LanClient(allowLoopback = true)
 
+    @Test(timeout = 60_000) fun decisionNoticeIsOnlyReadableWithAuthorizedPairedActivity() {
+        LanPeer().use { fixture ->
+            val invite = client.parse(fixture.decode())
+            val phone = invite.credentials()
+            client.pair(phone, invite, "Test phone")
+            fixture.command("grant")
+            assertEquals("denied", assertThrows(LanFailure::class.java) { client.decisionNoticeState(phone) }.reason)
+            fixture.command("activity")
+            assertEquals("b".repeat(32), client.decisionNoticeState(phone))
+            fixture.command("disableActivity")
+            assertEquals("denied", assertThrows(LanFailure::class.java) { client.decisionNoticeState(phone) }.reason)
+        }
+    }
+
     @Test(timeout = 60_000) fun sharedQuestionRequiresAnAuthorizedPinnedPhoneAndSingleAnswer() {
         LanPeer().use { fixture ->
             val invite = client.parse(fixture.decode())

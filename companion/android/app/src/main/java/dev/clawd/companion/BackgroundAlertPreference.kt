@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -37,6 +40,7 @@ internal fun BackgroundAlertPreference(hasPeers: Boolean) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val run by BackgroundAlertsRuntime.run.collectAsState()
+    val decisions by BackgroundAlertsRuntime.decisions.collectAsState()
     var permission by remember(context) { mutableStateOf(backgroundAlertPermission(context)) }
     var channels by remember(context) { mutableStateOf(backgroundAlertChannels(context)) }
     var askable by remember(context) { mutableStateOf(permissionMissing(context)) }
@@ -68,6 +72,12 @@ internal fun BackgroundAlertPreference(hasPeers: Boolean) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(heading), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.background_alert_explanation), style = MaterialTheme.typography.bodySmall)
+            val decisionLabel = stringResource(R.string.background_decision_preference)
+            Text(decisionLabel, style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.background_decision_explanation), style = MaterialTheme.typography.bodySmall)
+            Switch(checked = decisions, onCheckedChange = { enabled ->
+                if (lifecycle.currentState == Lifecycle.State.RESUMED) BackgroundAlertsRuntime.setDecisions(enabled)
+            }, modifier = Modifier.testTag("background-decision-toggle").semantics { contentDescription = decisionLabel })
             if (status != null) Text(stringResource(status), style = MaterialTheme.typography.bodySmall)
             OutlinedButton(
                 onClick = {

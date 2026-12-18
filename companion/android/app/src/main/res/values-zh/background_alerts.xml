@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="background_decision_preference">Codex 共享请求提醒</string>
+    <string name="background_decision_explanation">后台提醒开启时，获授权的局域网电脑可向此手机分享请求，并发送匿名提醒。</string>
+    <string name="background_decision_event">有共享请求待处理</string>
+    <string name="background_decision_event_body">打开 Clawd，在设备页查看。</string>
     <string name="background_alert_title">后台会话提醒</string>
     <string name="background_alert_explanation">离开 Clawd 后，在线时约每 30 秒检查已授权的电脑。使用中继时，还需在电脑上为中继启用后台提醒。提醒不展示电脑名称或会话内容。</string>
     <string name="background_alert_running">后台会话提醒已开启</string>

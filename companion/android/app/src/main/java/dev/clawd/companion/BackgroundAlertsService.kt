@@ -41,6 +41,7 @@ internal const val BACKGROUND_STATUS_CHANNEL = "session-background-service"
 internal const val BACKGROUND_ALERT_CHANNEL = "session-background-alerts"
 internal const val BACKGROUND_STATUS_ID = 6401
 internal const val BACKGROUND_ALERT_ID = 6402
+internal const val BACKGROUND_DECISION_ID = 6403
 private const val STOP_BACKGROUND_ALERTS = "dev.clawd.companion.STOP_BACKGROUND_ALERTS"
 
 internal enum class BackgroundAlertRun { Off, Starting, On, Failed }
@@ -53,6 +54,8 @@ internal object BackgroundAlertsRuntime {
     val visibility: StateFlow<Visibility> = mutableVisibility
     private val mutableRun = MutableStateFlow(BackgroundAlertRun.Off)
     val run: StateFlow<BackgroundAlertRun> = mutableRun
+    private val mutableDecisions = MutableStateFlow(false)
+    val decisions: StateFlow<Boolean> = mutableDecisions
     val relayRoutes = RelayRoutes()
 
     fun visible(token: Any, open: Boolean) {
@@ -64,6 +67,7 @@ internal object BackgroundAlertsRuntime {
     }
 
     fun setRun(value: BackgroundAlertRun) { mutableRun.value = value }
+    fun setDecisions(value: Boolean) { mutableDecisions.value = value }
 }
 
 internal fun backgroundAlertPermission(context: Context): Boolean = runCatching {
@@ -92,6 +96,7 @@ internal fun startBackgroundAlerts(context: Context) {
 
 internal fun stopBackgroundAlerts(context: Context) {
     NotificationManagerCompat.from(context).cancel(BACKGROUND_ALERT_ID)
+    NotificationManagerCompat.from(context).cancel(BACKGROUND_DECISION_ID)
     if (!context.stopService(Intent(context, BackgroundAlertsService::class.java))) {
         BackgroundAlertsRuntime.setRun(BackgroundAlertRun.Off)
     }
@@ -106,15 +111,23 @@ private fun noticeTextContext(context: Context): Context {
     return context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(locale) })
 }
 
-internal fun backgroundAlertNotification(context: Context, running: Boolean): Notification {
+internal fun backgroundAlertNotification(context: Context, running: Boolean, decision: Boolean = false): Notification {
     val words = noticeTextContext(context)
     val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     val builder = NotificationCompat.Builder(context, if (running) BACKGROUND_STATUS_CHANNEL else BACKGROUND_ALERT_CHANNEL)
         .setSmallIcon(android.R.drawable.ic_dialog_info)
-        .setContentTitle(words.getString(if (running) R.string.background_alert_running else R.string.background_alert_event))
-        .setContentText(words.getString(if (running) R.string.background_alert_running_body else R.string.background_alert_event_body))
+        .setContentTitle(words.getString(when {
+            running -> R.string.background_alert_running
+            decision -> R.string.background_decision_event
+            else -> R.string.background_alert_event
+        }))
+        .setContentText(words.getString(when {
+            running -> R.string.background_alert_running_body
+            decision -> R.string.background_decision_event_body
+            else -> R.string.background_alert_event_body
+        }))
         .setContentIntent(open)
         .setVisibility(NotificationCompat.VISIBILITY_SECRET)
         .setOnlyAlertOnce(true)
@@ -134,6 +147,16 @@ class BackgroundAlertsService : Service() {
     private var monitor: Job? = null
     private var keepFailure = false
     private val notices by lazy { NotificationManagerCompat.from(this) }
+    private val decisionNotices = DecisionNotices()
+
+    private data class PollAccess(val revision: Long, val visibility: BackgroundAlertsRuntime.Visibility,
+        val routes: Map<String, RelayPath>, val decisions: Boolean)
+
+    private fun cancelAlerts() {
+        notices.cancel(BACKGROUND_ALERT_ID)
+        notices.cancel(BACKGROUND_DECISION_ID)
+        decisionNotices.hide()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -149,7 +172,7 @@ class BackgroundAlertsService : Service() {
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(BACKGROUND_STATUS_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             } else startForeground(BACKGROUND_STATUS_ID, notification)
-            notices.cancel(BACKGROUND_ALERT_ID)
+            cancelAlerts()
             if (!canNotify()) stopSelf()
             else {
                 BackgroundAlertsRuntime.setRun(BackgroundAlertRun.On)
@@ -179,7 +202,7 @@ class BackgroundAlertsService : Service() {
 
     private fun stopMonitoring() {
         scope.cancel()
-        notices.cancel(BACKGROUND_ALERT_ID)
+        cancelAlerts()
         stopSelf()
     }
 
@@ -194,14 +217,12 @@ class BackgroundAlertsService : Service() {
         val slots = Semaphore(4)
         val vault = LanVault(application)
         val relayRoutes = BackgroundAlertsRuntime.relayRoutes
-        combine(LanVault.revisions, BackgroundAlertsRuntime.visibility, relayRoutes.changes) { revision, visibility, routes ->
-            Triple(revision, visibility, routes)
-        }
-            .onEach { notices.cancel(BACKGROUND_ALERT_ID) }
-            .collectLatest { (revision, visibility, routes) ->
+        combine(LanVault.revisions, BackgroundAlertsRuntime.visibility, relayRoutes.changes, BackgroundAlertsRuntime.decisions, ::PollAccess)
+            .onEach { cancelAlerts() }
+            .collectLatest { (revision, visibility, routes, decisions) ->
                 if (visibility.open) return@collectLatest
                 fun current() = LanVault.revisions.value == revision && BackgroundAlertsRuntime.visibility.value == visibility &&
-                    relayRoutes.current === routes
+                    relayRoutes.current === routes && BackgroundAlertsRuntime.decisions.value == decisions
                 fun allowed(): Boolean {
                     if (canNotify()) return true
                     stopMonitoring()
@@ -227,12 +248,22 @@ class BackgroundAlertsService : Service() {
                                 if (!current() || !allowed()) return@launch
                                 withContext(Dispatchers.IO) { runCatching { client.noticeState(peer, relay) } }
                             }
+                            val decision = if (decisions && relay == null) slots.withPermit {
+                                if (!current() || !allowed()) return@launch
+                                withContext(Dispatchers.IO) { runCatching { client.decisionNoticeState(peer) }.getOrNull() }
+                            } else null
                             LanVault.withStableRevision {
                                 if (isActive && current() && allowed()) {
                                     when (tracker.update(peer.pin, result.getOrNull())) {
                                         BackgroundAlertChange.Show -> notices.notify(BACKGROUND_ALERT_ID,
                                             backgroundAlertNotification(this@BackgroundAlertsService, running = false))
                                         BackgroundAlertChange.Clear -> notices.cancel(BACKGROUND_ALERT_ID)
+                                        BackgroundAlertChange.None -> Unit
+                                    }
+                                    when (decisionNotices.update(peer.pin, decision)) {
+                                        BackgroundAlertChange.Show -> notices.notify(BACKGROUND_DECISION_ID,
+                                            backgroundAlertNotification(this@BackgroundAlertsService, running = false, decision = true))
+                                        BackgroundAlertChange.Clear -> notices.cancel(BACKGROUND_DECISION_ID)
                                         BackgroundAlertChange.None -> Unit
                                     }
                                 }
@@ -249,7 +280,7 @@ class BackgroundAlertsService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
-        notices.cancel(BACKGROUND_ALERT_ID)
+        cancelAlerts()
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE)
         else @Suppress("DEPRECATION") stopForeground(true)
         if (!keepFailure) BackgroundAlertsRuntime.setRun(BackgroundAlertRun.Off)

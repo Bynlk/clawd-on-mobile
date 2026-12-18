@@ -52,7 +52,9 @@ async function confirmQuestion(win, { device, request }) {
       ? (zh ? "让这台手机一次性批准或拒绝该命令？" : "Share this exact command for a one-time decision on this phone?") : approval
       ? (zh ? "让指定手机审批这次文件读取？" : "Share this file-read approval with this phone?")
       : (zh ? "把提问分享给指定手机？" : "Share the questions with this phone?"),
-    detail: [device.name + " · " + device.code, (request.agent ?? "Claude Code") + " · " + request.target.slice(0, 8), ...details].join("\n\n"),
+    detail: [device.name + " · " + device.code, (request.agent ?? "Claude Code") + " · " + request.target.slice(0, 8),
+      ...(device.background ? [zh ? "这台手机已开启匿名后台提醒。" : "This phone has enabled anonymous background reminders."] : []),
+      ...details].join("\n\n"),
   });
   return result.response === 1;
 }
@@ -135,14 +137,54 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   let questions;
   let approvals;
   let managed;
+  const managedBackground = new Map();
   let choosingCodex = false;
   let codexGeneration = Symbol();
   let questionError = false;
   let approvalError = false;
+  function decisionRecipient(id, expected) {
+    const lan = runtime.snapshot().lan;
+    const device = lan?.running && lan.devices.find(row => row.id === id);
+    if (closed || !device || !canShare(device)) return null;
+    const background = managedBackground.get(id);
+    if (device.activity && background && performance.now() < background.until && (expected === undefined || expected === background.lease)) {
+      return { name: device.name, code: device.code, lease: background.lease, background: true };
+    }
+    const lease = recipients.get(id);
+    return device.online && lease && (expected === undefined || expected === lease)
+      ? { name: device.name, code: device.code, lease } : null;
+  }
+  function publishManaged() {
+    revision++;
+    try { target()?.send(CHANGE, view(runtime.snapshot())); } catch { /* Settings may have closed. */ }
+  }
+  function dropBackground(id) {
+    const entry = managedBackground.get(id);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    managedBackground.delete(id);
+    managed?.revoke(id, entry.lease);
+  }
+  function decisionNotice(id) {
+    const lan = runtime.snapshot().lan;
+    const device = lan?.running && lan.devices.find(row => row.id === id);
+    if (!device || !canShare(device) || !device.activity || activityBlocked.has(id)) return { ok: false, error: "denied" };
+    let entry = managedBackground.get(id);
+    if (entry && performance.now() >= entry.until) { dropBackground(id); entry = null; }
+    const appeared = !entry;
+    entry ??= { lease: Symbol() };
+    clearTimeout(entry.timer);
+    entry.until = performance.now() + 50_000;
+    entry.timer = setTimeout(() => { dropBackground(id); publishManaged(); }, 50_000).unref();
+    managedBackground.set(id, entry);
+    if (appeared) publishManaged();
+    return { ok: true, pending: managed?.notice(id, entry.lease) ?? null };
+  }
   function freeze(id) {
     if (id === undefined) {
       stopped = true;
       relayGeneration = Symbol();
+      for (const id of managedBackground.keys()) dropBackground(id);
       recipients.clear();
       reopening.clear();
       questions?.enable(false);
@@ -151,6 +193,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       managed?.stop();
     } else {
       blocked.add(id);
+      dropBackground(id);
       reopening.delete(id);
       recipients.delete(id);
       questions?.revoke(id);
@@ -171,17 +214,23 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
         if (d.allowed && d.online && !blocked.has(d.id)) online.add(d.id);
       }
     }
-    for (const id of recipients.keys()) if (!online.has(id)) {
+    for (const [id, lease] of recipients) if (!online.has(id)) {
       recipients.delete(id);
       questions?.revoke(id);
       approvals?.revoke(id);
-      managed?.revoke(id);
+      managed?.revoke(id, lease);
     }
     for (const id of online) if (!recipients.has(id)) recipients.set(id, Symbol());
+    for (const id of managedBackground.keys()) {
+      const device = lan?.running && lan.devices.find(d => d.id === id);
+      if (!device || !canShare(device) || !device.activity) dropBackground(id);
+    }
   }
   function view({ enabled, status, error, version, lan, failed, chatError }) {
-    const visibleLan = lan?.devices?.some(device => Object.hasOwn(device, "relayLease"))
-      ? { ...lan, devices: lan.devices.map(({ relayLease, ...device }) => device) } : lan;
+    const visibleLan = lan?.devices?.some(device => Object.hasOwn(device, "relayLease") || managedBackground.has(device.id))
+      ? { ...lan, devices: lan.devices.map(({ relayLease, ...device }) => ({ ...device,
+        ...(decisionRecipient(device.id)?.background ? { decisionAlerts: true } : {}),
+      })) } : lan;
     return { enabled, status, error, version, revision, lan: visibleLan, failed, chatError, choices, targets,
       questionsAvailable: Boolean(questions), questionsEnabled: questions?.enabled() === true,
       questionRows: questions?.local() ?? [], questionError,
@@ -233,11 +282,12 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
     };
     questions = createMobileQuestions(context);
     approvals = createMobileQuestions({ ...context, approval: true });
-    managed = createManagedCodex({ recipient: context.recipient, onChange: context.onChange });
+    managed = createManagedCodex({ recipient: decisionRecipient, onChange: context.onChange });
   }
   function onRequest(request) {
     const denied = { ok: false, error: "denied" };
     if (closed) return denied;
+    if (request?.op === "decisionNoticeState") return Object.keys(request).length === 2 ? decisionNotice(request.deviceId) : denied;
     if (request?.op === "commandApprovals") {
       const item = managed?.request(request);
       return { ok: true, items: item ? [item] : [] };
@@ -388,14 +438,20 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
         if (approval) approvalError = false; else questionError = false;
         return runtime.snapshot();
       }
-      if (command.op === "activity" && !command.allowed) activityBlocked.add(command.id);
+      if (command.op === "activity" && !command.allowed) {
+        activityBlocked.add(command.id);
+        dropBackground(command.id);
+      }
       if (command.op === "revoke" || (command.op === "grant" && !command.allowed)) freeze(command.id);
       const token = recipients.get(command.id);
       const owner = target();
-      const current = () => !closed && token && recipients.get(command.id) === token && target() === owner;
+      const frame = owner.mainFrame;
+      const sameFrame = () => !closed && target() === owner && owner.mainFrame === frame;
+      const current = () => token && recipients.get(command.id) === token && sameFrame();
       if (command.op === "shareManagedCommand") {
-        if (!managed || !current()) throw Error("Unavailable");
-        return managed.share(command.requestId, command.id, item => reviewQuestion(getSettingsWindow(), item), current, "command")
+        if (!managed || !decisionRecipient(command.id)) throw Error("Unavailable");
+        return managed.share(command.requestId, command.id, item => reviewQuestion(getSettingsWindow(), item),
+          sameFrame, "command")
           .catch(() => false).then(shared => {
             approvalError = !shared;
             return runtime.snapshot();
@@ -404,9 +460,11 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       if (command.op === "shareQuestion" || command.op === "shareApproval") {
         const approval = command.op === "shareApproval";
         if (!approval && !questions?.enabled()) throw Error("Unavailable");
-        const inbox = approval ? approvals : managed?.owns(command.requestId) ? managed : questions;
-        if (!inbox || !current()) throw Error("Unavailable");
-        return inbox.share(command.requestId, command.id, item => reviewQuestion(getSettingsWindow(), item), current)
+        const native = !approval && managed?.owns(command.requestId);
+        const inbox = approval ? approvals : native ? managed : questions;
+        const valid = native ? () => sameFrame() && Boolean(decisionRecipient(command.id)) : current;
+        if (!inbox || !valid()) throw Error("Unavailable");
+        return inbox.share(command.requestId, command.id, item => reviewQuestion(getSettingsWindow(), item), valid)
           .catch(() => false)
           .then(shared => {
             if (approval) approvalError = !shared; else questionError = !shared;

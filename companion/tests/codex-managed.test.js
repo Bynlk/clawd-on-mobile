@@ -12,7 +12,7 @@ const thread = "07ac6344-38f5-4f22-8b48-f3d5e1151dc9";
 const turn = "15a8c1b8-076e-4139-a2c2-32ec13a831f6";
 const phone = "a".repeat(32);
 
-function fixture(t) {
+function fixture(t, background = false) {
   const outgoing = [];
   const child = new EventEmitter();
   child.stdin = new PassThrough();
@@ -40,7 +40,7 @@ function fixture(t) {
   });
   const config = { executable: path.resolve("codex.exe"), cwd: path.resolve("isolated-workspace"), home: path.resolve("isolated-profile"), env: {} };
   let lease = Symbol();
-  const codex = createManagedCodex({ recipient: id => id === phone ? { lease, code: "Fixture" } : null,
+  const codex = createManagedCodex({ recipient: id => id === phone ? { lease, code: "Fixture", background } : null,
     launch(exe, args, options) {
       assert.equal(exe, config.executable);
       assert.deepEqual(args, ["app-server", "--stdio"]);
@@ -53,7 +53,7 @@ function fixture(t) {
     params: { threadId, turnId: turn, questions: [{ id: "choice", question: "Fixture question", options: [
       { label: "First", description: "First option" }, { label: "Second", description: "Second option" },
     ] }] } });
-  return { codex, config, question, signal, outgoing, rotate: () => { lease = Symbol(); } };
+  return { codex, config, question, signal, outgoing, lease: () => lease, rotate: () => { lease = Symbol(); } };
 }
 
 test("managed Codex answers the exact question once on its original native connection", async t => {
@@ -176,4 +176,23 @@ test("managed questions and forms only accept bounded custom text on a native Ot
   assert.deepEqual(f.codex.request({ ...answer, choice: 1 }), { ok: false, error: "denied" });
   assert.deepEqual(f.codex.request(answer), { ok: true, status: "accepted" });
   assert.equal(f.codex.request(answer), null);
+});
+
+test("decision notices only reveal a distinct token for the nominated background lease", async t => {
+  const f = fixture(t, true);
+  await f.codex.start(f.config);
+  await f.codex.prompt("Plan a fixture");
+  f.question();
+  const id = f.codex.snapshot().question.id;
+  assert.equal(f.codex.notice(phone, f.lease()), null);
+  await f.codex.share(id, phone, async () => true, () => true);
+  const notice = f.codex.notice(phone, f.lease());
+  assert.match(notice, /^[0-9a-f]{32}$/);
+  assert.notEqual(notice, id);
+  assert.equal(f.codex.notice("b".repeat(32), f.lease()), null);
+  assert.equal(f.codex.notice(phone, Symbol()), null);
+  f.codex.revoke(phone, Symbol());
+  assert.equal(f.codex.notice(phone, f.lease()), notice);
+  f.codex.revoke(phone, f.lease());
+  assert.equal(f.codex.notice(phone, f.lease()), null);
 });

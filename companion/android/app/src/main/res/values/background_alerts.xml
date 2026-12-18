@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="background_decision_preference">Shared Codex requests</string>
+    <string name="background_decision_explanation">When background alerts are on, this phone can receive an anonymous reminder for a request shared by an authorized local computer.</string>
+    <string name="background_decision_event">A shared request needs attention</string>
+    <string name="background_decision_event_body">Open Clawd and go to Devices.</string>
     <string name="background_alert_title">Background session alerts</string>
     <string name="background_alert_explanation">When you leave Clawd, check enabled computers about every 30 seconds when connected. If you use a relay, enable background alerts for it on the computer. Alerts never include computer names or session content.</string>
     <string name="background_alert_running">Background alerts are running</string>
