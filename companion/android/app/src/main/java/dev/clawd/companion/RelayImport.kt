@@ -38,7 +38,7 @@ internal fun parseRelayImport(text: String): RelayImport {
         strings.getValue("fingerprint"), strings.getValue("route"), strings.getValue("dialSecret")))
 }
 
-internal fun validateRelaySummary(result: JsonObject) {
+internal fun validateRelaySummary(result: JsonObject, history: Boolean = false) {
     require(result.keySet() == setOf("v", "ok", "name", "sessions", "allowed"))
     val allowed = result.getAsJsonPrimitive("allowed")
     require(allowed.isBoolean)
@@ -46,7 +46,9 @@ internal fun validateRelaySummary(result: JsonObject) {
     require(allowed.asBoolean || sessions.isEmpty)
     val required = setOf("id", "agent", "project", "title", "updatedAtMillis")
     require(sessions.all {
-        val keys = it.asJsonObject.keySet()
-        keys == required || keys == required + "activity"
+        val row = it.asJsonObject
+        val keys = row.keySet() - "activity"
+        keys == required || (history && keys == required + setOf("chat", "chatEpoch") &&
+            row.string("chat", 4) == "read" && messageId.matches(row.string("chatEpoch", 32)))
     })
 }

@@ -14,7 +14,9 @@ async function main() {
   const base = path.join(__dirname, "../.work");
   fs.mkdirSync(base, { recursive: true });
   const dir = fs.mkdtempSync(path.join(base, "relay-peer-"));
-  const lan = createLan({ dir, allowLoopback: true, requestNoticeState: () =>
+  const lan = createLan({ dir, allowLoopback: true, requestChat: input => ({ ok: true, before: null, messages: [{
+    id: "a".repeat(32), role: "assistant", text: input.relay === true ? "Relay history" : "Direct history", at: 42, truncated: false,
+  }] }), requestNoticeState: () =>
     ({ ok: true, items: [{ id: "one", activity: "attention" }] }) });
   const cert = relayCertificate();
   const relay = createRelay(cert);
@@ -26,11 +28,13 @@ async function main() {
     await lan.start(host);
     const accept = lan.relayAcceptor();
     const acceptNotices = lan.relayAcceptor(true);
+    let acceptHistory;
     const pin = new crypto.X509Certificate(cert.cert).fingerprint256.replaceAll(":", "").toLowerCase();
     const { text } = (await lan.invite()).invite;
     console.log(JSON.stringify({ port, pin, route, secret: dial, invite: text }));
     for await (const action of readline.createInterface({ input: process.stdin })) {
-      const phone = lan.snapshot().devices[0]?.id;
+      const current = lan.snapshot().devices[0];
+      const phone = current?.id;
       switch (action) {
       case "grant":
         lan.setSessions([{ id: "relay-one", title: "Isolated relay summary", project: "Synthetic", agent: "Codex",
@@ -46,14 +50,22 @@ async function main() {
       case "denyActivity":
         lan.activity(phone, false);
         break;
+      case "grantHistory":
+      case "denyHistory":
+        lan.shareRelayHistory(phone, "relay-one", action === "grantHistory", current?.relayLease);
+        break;
       case "arm":
       case "armNotices":
+      case "armHistory": {
+        const use = action === "arm" ? accept : action === "armNotices" ? acceptNotices :
+          (acceptHistory ??= lan.relayAcceptor(false, true));
         connectRelay({ port, route, role: "offer", secret: offer, ca: cert.cert, fingerprint: pin })
           .then(socket => {
-            if (!(action === "arm" ? accept : acceptNotices)(socket)) socket.destroy();
+            if (!use(socket)) socket.destroy();
           }).catch(() => {});
         await delay(100);
         break;
+      }
       case "revoke":
         relay.revoke(route);
         break;

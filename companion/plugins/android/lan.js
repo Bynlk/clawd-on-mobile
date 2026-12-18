@@ -7,6 +7,7 @@ const os = require("node:os");
 const tls = require("node:tls");
 const net = require("node:net");
 const { forge, qr } = require("./lan-deps");
+const { createRelayHistory } = require("./relay-history");
 
 const LIMIT = 65536;
 const CHAT_EPOCH_BYTES = 16;
@@ -123,6 +124,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   const name = label(os.hostname()) ? os.hostname() : "Clawd";
   const sockets = new Set();
   const presence = new Map();
+  let relayHistory;
   // The persistent device record and all desktop snapshots must remain body-free.
   const replies = new Map();
   const chats = new Map();
@@ -217,6 +219,16 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     return publish();
   }
 
+  function shareRelayHistory(id, sessionId, allowed, lease) {
+    const device = state?.devices.find(d => d.id === id);
+    if (typeof allowed !== "boolean") throw Error("Invalid relay history permission");
+    if (allowed && (!relayHistory || !rowsFor(device).some(row => row.id === sessionId))) {
+      throw Error("Relay history unavailable");
+    }
+    relayHistory?.grant(device, sessionId, allowed, lease);
+    return publish();
+  }
+
   function pruneChats() {
     let changed = false;
     for (const [id, grants] of chats) {
@@ -230,19 +242,25 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     return changed;
   }
 
-  async function handleChat(req, device) {
+  async function handleChat(req, device, historyRoute = null) {
     const command = chatRequest(req, device?.id);
     if (!command) return failure("invalid");
     if (!device) return failure("revoked");
     const { id } = device;
-    if (!online(device)) return failure("offline");
-    const grant = chats.get(id)?.get(command.sessionId);
+    const visit = historyRoute?.current(device);
+    if (!(historyRoute ? visit : online(device))) return failure("offline");
+    const grant = (visit?.grants ?? chats.get(id))?.get(command.sessionId);
     if (!grant || (command.op !== "history" && grant.mode !== "write")) return failure("denied");
     // Legacy clients omit the field. Reject stale requests before host dispatch.
     if (Object.hasOwn(req, "chatEpoch") && req.chatEpoch !== grant.epoch) return failure("denied");
+    if (visit) {
+      command.relay = true;
+      command.lease = visit.lease;
+    }
     if (!requestChat) return failure("unavailable");
-    const rate = rates.get(id) ?? { start: now(), count: 0, pending: 0 };
-    rates.set(id, rate);
+    const rate = (visit ? visit.rate : rates.get(id)) ?? { start: now(), count: 0, pending: 0 };
+    if (visit) visit.rate = rate;
+    else rates.set(id, rate);
     if (now() - rate.start >= 1000) { rate.start = now(); rate.count = 0; }
     if (rate.pending >= 2 || rate.count >= 8) return failure("busy");
     rate.pending++;
@@ -264,8 +282,8 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     // The CLI may have accepted a send before the grant disappeared.
     const lost = reason => command.op === "send" ? { v: 1, ok: true, status: "unknown" } : failure(reason);
     if (!current) return lost("revoked");
-    if (!online(current)) return lost("offline");
-    if (chats.get(id)?.get(command.sessionId) !== grant) return lost("denied");
+    if (!(historyRoute ? historyRoute.current(current) === visit : online(current))) return lost("offline");
+    if ((visit?.grants ?? chats.get(id))?.get(command.sessionId) !== grant) return lost("denied");
     return result;
   }
 
@@ -300,15 +318,23 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     for (const device of state?.devices ?? []) {
       if (presence.has(device.id) && !online(device)) offline(device.id);
     }
+    relayHistory?.prune(state?.devices ?? [], (device, sessionId) => rowsFor(device).some(row => row.id === sessionId));
     const address = server?.address();
     return {
       running: !!address, host: address?.address || "", port: address?.port || 0, pin, name, unsavedRevocation,
-      devices: (state?.devices || []).map(({ id, name, allowed, activity, pairedAt, hash, lastSeen }) => ({
-        id, name, allowed, activity, pairedAt, code: hash.slice(0, 12),
-        chats: Object.fromEntries(Array.from(chats.get(id) ?? [], ([sid, grant]) => [sid, grant.mode])),
-        replySessionId: currentReply({ id, lastSeen })?.sessionId ?? null,
-        online: presence.has(id), lastSeen: presence.has(id) ? lastSeen : 0
-      })),
+      devices: (state?.devices || []).map(device => {
+        const { id, name, allowed, activity, pairedAt, hash, lastSeen } = device;
+        const visit = relayHistory?.current(device);
+        return {
+          id, name, allowed, activity, pairedAt, code: hash.slice(0, 12),
+          chats: Object.fromEntries(Array.from(chats.get(id) ?? [], ([sid, grant]) => [sid, grant.mode])),
+          ...(relayHistory ? {
+            relayOnline: Boolean(visit), relayLease: visit?.lease, relayReads: Array.from(visit?.grants.keys() ?? []),
+          } : {}),
+          replySessionId: currentReply({ id, lastSeen })?.sessionId ?? null,
+          online: presence.has(id), lastSeen: presence.has(id) ? lastSeen : 0,
+        };
+      }),
       invite: invitation && now() < invitation.expires ? { ...invitation.display } : null
     };
   }
@@ -582,19 +608,30 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     return response;
   }
 
-  function relayRead(req, stateEpochs) {
-    if (req?.v !== 1 || !secret(req.key) || Object.keys(req).length !== 3
-      || (req.op !== "sync" && !(stateEpochs && req.op === "noticeState"))) {
+  function relayRead(req, stateEpochs, historyRoute) {
+    const history = historyRoute && req?.op === "history" && Object.hasOwn(req, "chatEpoch");
+    if (req?.v !== 1 || !secret(req.key) || (!history && (Object.keys(req).length !== 3
+      || !["sync", "syncHistory"].includes(req.op) && !(stateEpochs && req.op === "noticeState")))) {
       return failure("denied");
     }
     const hash = digest(req.key);
     const device = state.devices.find(d => d.hash === hash);
     if (!device) return failure("revoked");
     if (req.op === "noticeState") return handleNoticeState(device, stateEpochs);
-    return { v: 1, ok: true, name, sessions: rowsFor(device), allowed: device.allowed };
+    if (history) return handleChat(req, device, historyRoute);
+    let sessions = rowsFor(device);
+    if (req.op === "syncHistory" && historyRoute) {
+      if (historyRoute.mark(device)) publish();
+      const grants = historyRoute.current(device)?.grants;
+      sessions = sessions.map(row => {
+        const grant = grants?.get(row.id);
+        return grant ? { ...row, chat: "read", chatEpoch: grant.epoch } : row;
+      });
+    }
+    return { v: 1, ok: true, name, sessions, allowed: device.allowed };
   }
 
-  function accept(socket, relayOwner = null, stateEpochs = null) {
+  function accept(socket, relayOwner = null, stateEpochs = null, historyRoute = null) {
     const buffer = Buffer.alloc(LIMIT);
     let length = 0;
     socket.on("error", () => socket.destroy());
@@ -611,7 +648,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       let response;
       try {
         if (relayOwner && relayOwner !== server) return socket.destroy();
-        response = await (relayOwner ? relayRead(request, stateEpochs) : handle(request));
+        response = await (relayOwner ? relayRead(request, stateEpochs, historyRoute) : handle(request));
       } catch {
         response = request?.op === "send" ? { v: 1, ok: true, status: "unknown" } : failure("busy");
       }
@@ -632,18 +669,26 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     socket.once("close", () => { clearTimeout(deadline); sockets.delete(socket); });
   }
 
-  function relayAcceptor(backgroundNotices = false) {
+  function relayAcceptor(backgroundNotices = false, allowHistory = false) {
     const owner = server;
     if (!owner) throw new Error("LAN inactive");
     const stateEpochs = backgroundNotices === true ? new WeakMap() : null;
+    relayHistory?.close();
+    const historyRoute = allowHistory === true ? createRelayHistory(now, publish) : null;
+    relayHistory = historyRoute;
     const inner = tls.createServer({ key: state.key, cert: state.cert, minVersion: "TLSv1.2", handshakeTimeout: 5000 },
-      socket => accept(socket, owner, stateEpochs));
-    return tunnel => {
+      socket => accept(socket, owner, stateEpochs, historyRoute));
+    const acceptTunnel = tunnel => {
       if (server !== owner || tunnel.destroyed || sockets.size >= 32) return false;
       trackSocket(tunnel);
       inner.emit("connection", tunnel);
       return true;
     };
+    acceptTunnel.close = () => {
+      historyRoute?.close();
+      if (relayHistory === historyRoute) relayHistory = null;
+    };
+    return acceptTunnel;
   }
 
   async function close() {
@@ -651,6 +696,8 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     petRequests.clear();
     noticeRequests.clear();
     noticeEpochs = new WeakMap();
+    relayHistory?.close();
+    relayHistory = null;
     for (const id of presence.keys()) offline(id);
     sessions = [];
     sessionsWithActivity = [];
@@ -693,7 +740,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   return {
     start: (host, port = 0) => enqueue(() => listen(host, port)),
     stop: () => enqueue(close),
-    invite, snapshot, shareReply, chat, relayAcceptor,
+    invite, snapshot, shareReply, chat, relayAcceptor, shareRelayHistory,
     clearReply(id) {
       dropReply(id);
       return publish();
@@ -716,7 +763,8 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       sessions = summaries(rows);
       sessionsWithActivity = summaries(rows, true);
       const changed = pruneChats();
-      if (pruneReplies() || changed) publish();
+      const routeChanged = relayHistory?.prune(state.devices, (device, id) => rowsFor(device).some(row => row.id === id));
+      if (pruneReplies() || changed || routeChanged) publish();
     }
   };
 }

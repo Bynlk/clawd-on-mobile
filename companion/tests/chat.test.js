@@ -29,8 +29,10 @@ function fixture(t, claude = false) {
     readRuntime: id => id === session.id ? runtime : sessions.find(s => s.id === id),
     pending: () => approvals,
     confirm: async item => { confirmations.push(item); return true; },
-    dispatch({ id, sessionId, mode }) {
-      devices.find(d => d.id === id).chats[sessionId] = mode;
+    dispatch({ op, id, sessionId, mode, allowed }) {
+      const device = devices.find(d => d.id === id);
+      if (op === "relayHistory") device.relayReads = allowed ? [sessionId] : [];
+      else device.chats[sessionId] = mode;
       chat.reconcile(lan);
     },
     history: {
@@ -51,8 +53,8 @@ function fixture(t, claude = false) {
   };
   let chat = createChat(options);
   const sessionId = chat.listed({ sessions })[0].id;
-  function authorize(mode) {
-    return chat.authorize({ id: devices[0].id, sessionId, mode }, () => true);
+  function authorize(mode, relay = false) {
+    return chat.authorize({ id: devices[0].id, sessionId, mode, relay }, () => true);
   }
   function request(op = "history", extra = {}) {
     return chat.request({ deviceId: devices[0].id, sessionId, op,
@@ -60,8 +62,33 @@ function fixture(t, claude = false) {
       ...(op === "send" ? { text: "private prompt" } : {}), ...extra });
   }
   return { options, file, session, runtime, sessions, devices, approvals, confirmations, deliveries,
-    pages, proof, authorize, request, restart() { chat = createChat(options); }, reconcile() { chat.reconcile(lan); } };
+    pages, proof, authorize, request, restart() { chat = createChat(options); }, reconcile() { chat.reconcile(lan); },
+    relay(active, lease) {
+      lan.relayReads = active;
+      Object.assign(devices[0], { relayOnline: active, relayLease: lease });
+      chat.reconcile(lan);
+    } };
 }
+
+test("host keeps relay history leases independent of local chat even across a late page", async t => {
+  const f = fixture(t);
+  const lease = "a".repeat(32);
+  const relay = { relay: true, lease };
+  await f.authorize("read");
+  assert.deepEqual(await f.request("history", relay), denied);
+  f.relay(true, lease);
+  await f.authorize("read", true);
+  assert.deepEqual(await f.request("send", relay), denied);
+  assert.equal((await f.request("history", relay)).messages.length, 1);
+  const gate = Promise.withResolvers();
+  f.options.history.page = () => gate.promise;
+  const late = f.request("history", relay);
+  f.relay(true, "b".repeat(32));
+  gate.resolve({ messages: [{ text: "sensitive" }], before: null });
+  assert.deepEqual(await late, denied);
+  assert.deepEqual(await f.request("history", { relay: true, lease: "b".repeat(32) }), denied);
+  assert.equal((await f.request()).ok, true);
+});
 
 test("one read grant covers refresh and pagination only for the chosen phone, then expires offline", async t => {
   const f = fixture(t);

@@ -100,6 +100,8 @@ internal class ChatDrafts {
 
 internal interface ChatTransport {
     fun history(peer: LanCredentials, sessionId: String, chatEpoch: String?, before: String? = null): LanHistory
+    fun historyThroughRelay(peer: LanCredentials, sessionId: String, chatEpoch: String, before: String?,
+        relay: RelayEndpoint): LanHistory = throw LanFailure("denied")
     fun send(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String, text: String): String
     fun result(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String): String
 }
@@ -144,6 +146,7 @@ internal class ReceiptLedger(private val store: ReceiptStore) {
 internal class LanChat(
     private val client: ChatTransport,
     private val ledger: ReceiptLedger,
+    private val relayFor: (LanCredentials) -> RelayPath? = { null },
     private val authorize: (SessionRow, Boolean) -> LanCredentials?
 ) {
     val drafts = ChatDrafts()
@@ -158,8 +161,20 @@ internal class LanChat(
         return response
     }
 
-    suspend fun history(row: SessionRow, before: String?) =
-        call(row, false) { client.history(it, row.id, row.chatEpoch, before) }
+    suspend fun history(row: SessionRow, before: String?): LanHistory {
+        val peer = authorize(row, false) ?: throw LanFailure("denied")
+        val route = relayFor(peer)
+        val result = withContext(Dispatchers.IO) {
+            if (route == null) client.history(peer, row.id, row.chatEpoch, before)
+            else {
+                val epoch = row.chatEpoch?.takeIf(messageId::matches) ?: throw LanFailure("denied")
+                if (row.chat != "read") throw LanFailure("denied")
+                client.historyThroughRelay(peer, row.id, epoch, before, route.endpointFor(peer))
+            }
+        }
+        if (authorize(row, false) !== peer || relayFor(peer) !== route) throw LanFailure("denied")
+        return result
+    }
 
     fun pending(row: SessionRow) = ledger.pending(row)
 

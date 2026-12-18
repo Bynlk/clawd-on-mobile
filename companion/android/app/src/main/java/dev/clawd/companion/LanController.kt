@@ -406,9 +406,10 @@ internal class LanController(
         takeForegroundNotice(notice)
     }
     private var expiry: Job? = null
-    val chat = LanChat(client, receiptLedger) { row, write ->
+    val chat = LanChat(client, receiptLedger, { relayPath(it.pin) }) { row, write ->
         val current = visibleSessions(devices).find { it.stableKey == row.stableKey }
-        if (!foreground || busy || usesRelay(row.deviceId) || current?.chat == null || current.chatEpoch != row.chatEpoch || current.chat != row.chat ||
+        if (!foreground || busy || current?.chat == null || current.chatEpoch != row.chatEpoch || current.chat != row.chat ||
+            (usesRelay(row.deviceId) && (write || current.chat != "read" || current.chatEpoch == null)) ||
             (write && (current.chat != "write" || current.activity == "attention"))) null
         else peers.singleOrNull { it.pin == row.deviceId }
     }
@@ -528,7 +529,8 @@ internal class LanController(
                                     val routed = syncRelay?.invoke(peer, endpoint)
                                         ?: client.syncThroughRelay(peer, endpoint)
                                     routed.copy(sessions = routed.sessions.map {
-                                        it.copy(chat = null, chatEpoch = null, reply = null)
+                                        if (it.chat == "read" && it.chatEpoch?.let(messageId::matches) == true) it.copy(reply = null)
+                                        else it.copy(chat = null, chatEpoch = null, reply = null)
                                     })
                                 }
                                 if (result.id != peer.pin || result.host != peer.host) throw LanFailure("untrusted")

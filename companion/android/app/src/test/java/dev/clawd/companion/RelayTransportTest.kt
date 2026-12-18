@@ -45,6 +45,30 @@ private class RelayPeer : AutoCloseable {
 }
 
 class RelayTransportTest {
+    @Test(timeout = 40_000) fun historyUsesOnlyThePairedRelayAndCurrentReadGrant() {
+        RelayPeer().use { desktop ->
+            val client = LanClient(allowLoopback = true)
+            val invite = client.parse(desktop.invite)
+            val phone = invite.credentials()
+            client.pair(phone, invite, "Fixture")
+            desktop.command("grant")
+            val route = desktop.route()
+            desktop.command("armHistory")
+            assertNull(client.syncThroughRelay(phone, route).sessions.single().chat)
+            desktop.command("grantHistory")
+            desktop.command("armHistory")
+            val row = client.syncThroughRelay(phone, route).sessions.single()
+            assertEquals("read", row.chat)
+            val epoch = checkNotNull(row.chatEpoch)
+            desktop.command("armHistory")
+            assertEquals("Relay history", client.historyThroughRelay(phone, row.id, epoch, null, route).messages.single().text)
+            desktop.command("denyHistory")
+            desktop.command("armHistory")
+            assertEquals("denied", assertThrows(LanFailure::class.java) {
+                client.historyThroughRelay(phone, row.id, epoch, null, route)
+            }.reason)
+        }
+    }
     @Test(timeout = 40_000) fun anonymousBackgroundRouteRequiresTheSamePairingAndBothSettings() {
         RelayPeer().use { desktop ->
             val client = LanClient(allowLoopback = true)

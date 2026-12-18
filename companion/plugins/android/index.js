@@ -21,11 +21,16 @@ async function requestHost(send, request, signal) {
 // Loading the extension does not open a socket or read a profile.
 let lan;
 let stopRelay;
+let relayAcceptor;
 let relayNotices = false;
+let relayReads = false;
 function closeRelay() {
   stopRelay?.();
+  relayAcceptor?.close();
+  relayAcceptor = undefined;
   stopRelay = undefined;
   relayNotices = false;
+  relayReads = false;
 }
 let queue = Promise.resolve();
 serve((message, send) => {
@@ -33,7 +38,7 @@ serve((message, send) => {
   const { op, host, id, allowed, rows } = message;
   const emit = (value, failed = false) => {
     if (!value?.running) closeRelay();
-    send({ type: "android:state", value: value ? { ...value, relayActive: Boolean(stopRelay), relayNotices } : null, failed });
+    send({ type: "android:state", value: value ? { ...value, relayActive: Boolean(stopRelay), relayNotices, relayReads } : null, failed });
   };
   queue = queue.then(async () => {
     if (op === "response") {
@@ -55,8 +60,12 @@ serve((message, send) => {
     } else if (op === "relayStart") {
       closeRelay();
       const notices = message.endpoint?.backgroundNotices === true;
-      stopRelay = require("../../relay/desktop").offerSummaries(message.endpoint, lan.relayAcceptor(notices));
+      const allowReads = message.endpoint?.readHistory === true;
+      relayAcceptor = lan.relayAcceptor(notices, allowReads);
+      try { stopRelay = require("../../relay/desktop").offerSummaries(message.endpoint, relayAcceptor); }
+      catch (error) { closeRelay(); throw error; }
       relayNotices = notices;
+      relayReads = allowReads;
       emit(lan.snapshot());
     } else if (op === "relayStop") {
       closeRelay();
@@ -68,6 +77,7 @@ serve((message, send) => {
     else if (op === "grant") lan.grant(id, allowed);
     else if (op === "activity") lan.activity(id, allowed);
     else if (op === "chat") lan.chat(id, message.sessionId, message.mode);
+    else if (op === "relayHistory") lan.shareRelayHistory(id, message.sessionId, allowed, message.lease);
     else if (op === "shareReply") lan.shareReply(id, message.reply);
     else if (op === "clearReply") lan.clearReply(id);
     else if (op === "sessions") lan?.setSessions(rows);

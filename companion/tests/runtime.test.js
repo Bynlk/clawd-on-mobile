@@ -210,6 +210,7 @@ function runningLan(t) {
 for (const command of [
   { op: "stop" }, { op: "revoke" }, { op: "clearReply" }, { op: "grant", allowed: false },
   { op: "activity", allowed: false }, { op: "chat", mode: null }, { op: "chat", mode: "read" },
+  { op: "relayHistory", allowed: false },
 ]) {
   test("withdrawal IPC failure retires the Electron handle: " + JSON.stringify(command), t => {
     const { runtime, child, states, stale } = runningLan(t);

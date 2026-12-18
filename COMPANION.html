@@ -5,12 +5,17 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.76</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 76 次更新 · 可直接移除中继电脑　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.77</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 77 次更新 · 中继只读会话历史　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l77">2026-12-18 · 77 · 中继只读会话历史</h3>
+<ul>
+<li>电脑可为自部署中继开启只读历史能力，再向指定手机分享指定会话。手机在原安全窗口查看历史、翻页和新回复。</li>
+<li>中继授权与局域网授权独立。失去前台心跳、撤权、停用中继或会话失效后结束。中继不接收发送、查回执、提问或审批。</li>
+</ul>
 <h3 id="l76">2026-12-18 · 76 · 可直接移除中继电脑</h3>
 <ul>
 <li>中继断开时，设备页提示检查中继服务器和电脑端启用状态。用户可以直接移除手机保存的配对和中继配置。</li>
@@ -425,7 +430,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.76 · 2026-12-18 · 可直接移除中继电脑 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.77 · 2026-12-18 · 中继只读会话历史 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -641,6 +646,7 @@
 <p><strong>0.68 项目内文件读取审批。</strong> 在电脑独立启用并逐条分享本机 Claude Code 文件读取请求。指定手机在安全窗口核对相对路径，再决定允许一次或拒绝。启用免打扰会撤销已有手机卡片。隔离真实 Claude Code CLI 的允许与拒绝分别产生一次读取与零读取，使用本地模型替身及测试登记与手机端。其他工具、真实桌面自动识别及实体手机待验。见 <a href="PLAN-mobile-read-approval.md">读取审批规格</a>。</p>
 <p><strong>0.72 单道多选提问。</strong> 电脑可见原选项与多选类型并逐条授权。手机在原安全窗口勾选和确认，电脑核对索引并向原问题交回所选标签。旧手机继续走单选协议。隔离验证覆盖上游裁决、TLS 传输及 Android 安全界面。自由回答、多道问卷与真实设备待验。见 <a href="PLAN-mobile-multi-choice.md">多选规格</a>。</p>
 <p><strong>0.73 提问的自定义回答。</strong> 仅当原题提供自定义项时，指定手机才可输入有界单行文本。单选切换时清除原选择，多选可追加文字，确认后沿原提问回包。过期、撤权和退出清理输入。已验证上游裁决和隔离 TLS，多道问卷与实体设备待验。见 <a href="PLAN-mobile-free-answer.md">自定义回答规格</a>。</p>
+<p><strong>0.77 中继只读历史。</strong> 电脑开启中继历史能力后，向指定手机明确分享指定会话的只读历史。Android 复用安全聊天和分页。失去前台租约、停路由、撤权或会话失效后清除。见 <a href="PLAN-relay-history.md">中继历史规格</a>。</p>
 <p><strong>0.76 中继电脑移除。</strong> 设备页支持直接删除指定电脑的手机配对与中继配置，失败保留原状态。中继断开时提示检查中继，电脑端撤权仍从电脑操作。见 <a href="PLAN-relay-local-removal.md">本地移除规格</a>。</p>
 <p><strong>0.75 中继实测。</strong> MuMu 1 安全导入中继，本地双层 TLS 读取摘要，暂停后不回退直连，恢复后重启仍使用相同路由。应用退后台后收到系统匿名提醒。见 <a href="PLAN-relay-mumu-journey.md">MuMu 实测</a>。</p>
 <p><strong>0.74 逐题回答问卷。</strong> 同一 Claude Code 请求的两到四道原题可以逐题作答、回退修改及一次确认。答案集合按原序校验，缺题和旧协议无法提交。已验证隔离上游裁决、TLS 和 Android 步骤交互。见 <a href="PLAN-mobile-questionnaire.md">问卷规格</a>。</p>
@@ -1100,8 +1106,8 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A04 自部署中继</td>
-<td data-field="当前证据">0.65 独立服务预检和重启撤路由，0.66–0.70 两端只读路由、生成配置和获准的匿名状态读取，0.71 手机可加密记住路由，0.75 MuMu 1 实测导入、断开和恢复，0.76 可直接移除手机配对</td>
-<td data-field="剩余与下一步验收">真机 Keystore 和跨网及 VPN、聊天接入、SSH/单命令/Docker 部署、Web 管理、证书续期、邀请、持久撤权及备份回滚</td>
+<td data-field="当前证据">0.65 独立服务预检和重启撤路由，0.66–0.70 两端只读路由、生成配置和获准的匿名状态读取，0.71 手机可加密记住路由，0.75 MuMu 1 实测导入、断开和恢复，0.76 可直接移除手机配对，0.77 可逐会话授权中继只读历史</td>
+<td data-field="剩余与下一步验收">真机 Keystore 和跨网及 VPN、中继发送和回执、SSH/单命令/Docker 部署、Web 管理、证书续期、邀请、持久撤权及备份回滚</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A05 Branch 导航</td>

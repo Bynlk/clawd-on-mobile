@@ -50,6 +50,7 @@ class RelayRouteSmoke {
         val directA = AtomicInteger(0)
         val relayRuns = AtomicInteger(0)
         val network = AtomicBoolean(true)
+        val historyEnabled = AtomicBoolean(false)
         val writable = AtomicBoolean(true)
         val persisted = AtomicReference(listOf(a, b))
         fun controller() = LanController(activity.application, activity.lifecycleScope, loadPeers = persisted::get,
@@ -68,7 +69,8 @@ class RelayRouteSmoke {
                 relayRuns.incrementAndGet()
                 if (!network.get()) throw IOException("simulated relay disconnected")
                 peer.device(LanStatus.Online).copy(allowed = true, sessions = listOf(
-                    LanSession("one", "Codex", "Project", "Routed", 100, chat = "write", chatEpoch = "b".repeat(32))))
+                    LanSession("one", "Codex", "Project", "Routed", 100,
+                        chat = if (historyEnabled.get()) "read" else "write", chatEpoch = "b".repeat(32))))
             })
         val lan = controller()
         val registry = Registry(activity.lifecycle)
@@ -126,6 +128,10 @@ class RelayRouteSmoke {
                 assertFalse(lan.canReadQuestions(a.pin))
                 assertTrue(lan.canReadQuestions(b.pin))
             }
+            historyEnabled.set(true)
+            compose.runOnIdle { lan.refresh() }
+            awaitSnapshot { lan.devices.firstOrNull()?.sessions?.singleOrNull()?.chat == "read" }
+            assertEquals("b".repeat(32), lan.devices.first().sessions.single().chatEpoch)
 
             val count = directA.get()
             network.set(false)

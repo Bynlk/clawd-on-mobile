@@ -90,6 +90,33 @@ class LanChatTest {
         peer.takeIf { allowed && (!write || row.chat == "write") }
     }
 
+    @Test fun aRelayHistoryPageCannotSurviveRouteReplacementOrFallBackToLan() = runBlocking {
+        val read = a.copy(chat = "read", chatEpoch = "a".repeat(32))
+        val endpoint = RelayEndpoint("relay.example", 443, "b".repeat(64), "c".repeat(32), "d".repeat(64))
+        val routes = RelayRoutes()
+        val routedReads = java.util.concurrent.atomic.AtomicInteger(0)
+        var changed = false
+        val wire = object : ChatTransport by transport {
+            override fun historyThroughRelay(peer: LanCredentials, sessionId: String, chatEpoch: String, before: String?,
+                relay: RelayEndpoint): LanHistory {
+                assertEquals(read.chatEpoch, chatEpoch)
+                assertSame(endpoint, relay)
+                routedReads.incrementAndGet()
+                if (changed) routes.enable(peer, endpoint)
+                return LanHistory(emptyList(), null)
+            }
+        }
+        routes.enable(peer, endpoint)
+        val chat = LanChat(wire, ReceiptLedger(store), { routes.current[it.pin] }) { row, write ->
+            peer.takeIf { row == read && !write }
+        }
+        assertTrue(chat.history(read, null).messages.isEmpty())
+        changed = true
+        assertEquals("denied", (runCatching { chat.history(read, null) }.exceptionOrNull() as LanFailure).reason)
+        assertEquals(2, routedReads.get())
+        assertEquals(0, sends)
+    }
+
     @Test fun epochIsOmittedForLegacyAndValidatedForNewHosts() {
         val legacy = com.google.gson.JsonObject().apply { addChatEpoch(null) }
         assertFalse(legacy.has("chatEpoch"))

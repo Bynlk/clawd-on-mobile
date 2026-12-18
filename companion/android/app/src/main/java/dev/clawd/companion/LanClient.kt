@@ -81,7 +81,7 @@ private val sessionId = Regex("[A-Za-z0-9_-]{1,64}")
 private const val LIMIT = 65536
 private val deadline = Timer("lan-deadline", true)
 
-private fun JsonObject.string(field: String, max: Int): String {
+internal fun JsonObject.string(field: String, max: Int): String {
     val value = getAsJsonPrimitive(field)
     require(value.isString)
     return value.asString.also { require(it.isNotBlank() && it.length <= max && !unsafe.containsMatchIn(it)) }
@@ -201,7 +201,12 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
 
     internal fun syncThroughRelay(peer: LanCredentials, relay: RelayEndpoint): LanDevice {
         validateSaved(listOf(peer))
-        return exchange(peer, "sync", relay = relay)
+        return try {
+            exchange(peer, "syncHistory", relay = relay)
+        } catch (e: LanFailure) {
+            if (e.reason != "denied") throw e
+            exchange(peer, "sync", relay = relay)
+        }
     }
 
     // This operation neither reads sessions nor refreshes the foreground chat lease.
@@ -305,7 +310,7 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
             }
         }
         val result = transmit(peer, request, relay)
-        if (relay != null) validateRelaySummary(result)
+        if (relay != null) validateRelaySummary(result, history = op == "syncHistory")
         return response(peer, op, result)
     }
 
@@ -366,7 +371,8 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
         return obj
     }
 
-    private fun chat(peer: LanCredentials, op: String, id: String, chatEpoch: String?, fields: JsonObject.() -> Unit): JsonObject {
+    private fun chat(peer: LanCredentials, op: String, id: String, chatEpoch: String?, relay: RelayEndpoint? = null,
+        fields: JsonObject.() -> Unit): JsonObject {
         require(sessionId.matches(id))
         return transmit(peer, JsonObject().apply {
             addProperty("v", 1)
@@ -375,11 +381,19 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
             addProperty("sessionId", id)
             addChatEpoch(chatEpoch)
             fields()
-        })
+        }, relay)
     }
 
     override fun history(peer: LanCredentials, sessionId: String, chatEpoch: String?, before: String?): LanHistory {
-        val obj = chat(peer, "history", sessionId, chatEpoch) {
+        return readHistory(peer, sessionId, chatEpoch, before, null)
+    }
+
+    override fun historyThroughRelay(peer: LanCredentials, sessionId: String, chatEpoch: String, before: String?,
+        relay: RelayEndpoint): LanHistory = readHistory(peer, sessionId, chatEpoch, before, relay)
+
+    private fun readHistory(peer: LanCredentials, sessionId: String, chatEpoch: String?, before: String?,
+        relay: RelayEndpoint?): LanHistory {
+        val obj = chat(peer, "history", sessionId, chatEpoch, relay) {
             if (before != null) {
                 require(cursor.matches(before))
                 addProperty("before", before)
@@ -407,7 +421,7 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
 
     private fun response(peer: LanCredentials, op: String, obj: JsonObject): LanDevice {
         val online = peer.device(LanStatus.Online)
-        if (op != "sync") return online
+        if (op != "sync" && op != "syncHistory") return online
         val allowed = obj.get("allowed")
         if (allowed == null || !allowed.isJsonPrimitive || !allowed.asJsonPrimitive.isBoolean || !allowed.asBoolean)
             return online

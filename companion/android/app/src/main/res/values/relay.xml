@@ -8,7 +8,7 @@
     <string name="device_relay_forget">Remove this computer’s pairing and relay configuration from this phone? To also revoke access on the computer, remove this phone in Clawd on that computer.</string>
     <string name="device_relay_invalid">Check that this relay file is for the selected paired computer.</string>
     <string name="device_relay_confirm">Review the relay connection</string>
-    <string name="device_relay_explanation">Confirm that the relay address and certificate match your server. Only summaries and authorized activity use this route.</string>
+    <string name="device_relay_explanation">Confirm that the relay address and certificate match your server. The relay can read summaries and authorized activity. History requires separate approval for each session on the computer.</string>
     <string name="device_relay_enable">Use relay</string>
     <string name="device_relay_cancel">Cancel</string>
 </resources>

@@ -24,6 +24,10 @@ function control(input) {
         typeof input.sessionId === "string" && /^[a-f0-9]{64}$/.test(input.sessionId)) {
       return { op, id, sessionId: input.sessionId, mode: input.mode };
     }
+    if (op === "relayHistory" && typeof allowed === "boolean" &&
+        typeof input.sessionId === "string" && /^[a-f0-9]{64}$/.test(input.sessionId)) {
+      return { op, id, sessionId: input.sessionId, allowed };
+    }
     if (op === "reviewReply" && typeof input.sessionId === "string" && /^[a-f0-9]{64}$/.test(input.sessionId)) {
       return { op, id, sessionId: input.sessionId };
     }

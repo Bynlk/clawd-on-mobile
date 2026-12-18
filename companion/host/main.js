@@ -16,12 +16,13 @@ const CHANGE = "companion-plugins:changed";
 const settingsURL = pathToFileURL(path.join(__dirname, "..", "settings.html")).href;
 let dispose;
 
-async function confirmChat(win, { name, code, row, mode }) {
+async function confirmChat(win, { name, code, row, mode, relay }) {
   const { dialog, app } = require("electron");
   const zh = app.getLocale().startsWith("zh");
   const send = mode === "write";
-  const message = zh ? (send ? "允许读取历史、持续查看回复并发送消息？" : "允许读取历史并持续查看回复？")
-    : (send ? "Allow history, live replies and sending?" : "Allow history and live replies?");
+  const message = relay ? (zh ? "允许此手机通过中继只读此会话？" : "Allow this phone to read this session through the relay?")
+    : zh ? (send ? "允许读取历史、持续查看回复并发送消息？" : "允许读取历史并持续查看回复？")
+      : (send ? "Allow history, live replies and sending?" : "Allow history and live replies?");
   const detail = zh ? "只授权这台手机上的这个会话。历史可能包含隐私。无需逐条确认，断开或撤销后结束。"
     : "This phone and session only. History may contain private data. No per-message confirmation until disconnect or revocation.";
   const result = await dialog.showMessageBox(win, {
@@ -66,12 +67,13 @@ async function chooseDesktopRelay(win, current) {
   catch { throw new Error("Invalid relay configuration"); }
   const review = await dialog.showMessageBox(win, {
     type: "warning", cancelId: 0, defaultId: 0,
-    buttons: zh ? ["取消", "仅摘要", "摘要与后台提醒"] : ["Cancel", "Summaries only", "Summaries and background alerts"],
+    buttons: zh ? ["取消", "仅摘要", "摘要和提醒", "摘要和只读历史", "摘要、提醒和只读历史"]
+      : ["Cancel", "Summaries", "Summaries and alerts", "Summaries and read-only history", "Summaries, alerts and read-only history"],
     message: zh ? "通过此中继向获准手机提供哪些信息？" : "What may paired, authorized phones read through this relay?",
     detail: endpoint.hostname + ":" + endpoint.port + "\nSHA-256 · " + endpoint.fingerprint,
   });
-  return [1, 2].includes(review.response) && current()
-    ? { ...endpoint, backgroundNotices: review.response === 2 } : null;
+  return [1, 2, 3, 4].includes(review.response) && current()
+    ? { ...endpoint, backgroundNotices: [2, 4].includes(review.response), readHistory: review.response >= 3 } : null;
 }
 
 function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessions, readRuntime, pending,
@@ -139,7 +141,9 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
     for (const id of online) if (!recipients.has(id)) recipients.set(id, Symbol());
   }
   function view({ enabled, status, error, version, lan, failed, chatError }) {
-    return { enabled, status, error, version, revision, lan, failed, chatError, choices, targets,
+    const visibleLan = lan?.devices?.some(device => Object.hasOwn(device, "relayLease"))
+      ? { ...lan, devices: lan.devices.map(({ relayLease, ...device }) => device) } : lan;
+    return { enabled, status, error, version, revision, lan: visibleLan, failed, chatError, choices, targets,
       questionsAvailable: Boolean(questions), questionsEnabled: questions?.enabled() === true,
       questionRows: questions?.local() ?? [], questionError,
       approvalsEnabled: approvals?.enabled() === true, approvalRows: approvals?.local() ?? [], approvalError,
@@ -286,11 +290,18 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
           !stopped && runtime.snapshot().lan?.running === true;
         return Promise.resolve().then(() => current() ? chooseRelay(getSettingsWindow(), current) : null)
           .then(endpoint => {
-            if (endpoint && current()) runtime.android({ op: "relayStart", endpoint });
+            if (endpoint && current()) {
+              relayGeneration = Symbol();
+              chat?.invalidateRelay();
+              runtime.android({ op: "relayStart", endpoint });
+            }
             return runtime.snapshot();
           }).finally(() => { choosingRelay = false; });
       }
-      if (command.op === "relayStop") relayGeneration = Symbol();
+      if (command.op === "relayStop") {
+        relayGeneration = Symbol();
+        chat?.invalidateRelay();
+      }
       if (command.op === "questionsEnabled" || command.op === "approvalsEnabled") {
         const approval = command.op === "approvalsEnabled";
         const inbox = approval ? approvals : questions;
@@ -318,6 +329,22 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       if (command.op === "chat") {
         if (!chat || (command.mode !== null && !current())) throw Error("Unavailable");
         return chat.authorize(command, current)
+          .then(() => runtime.snapshot())
+          .catch(() => ({ ...runtime.snapshot(), chatError: true }));
+      }
+      if (command.op === "relayHistory") {
+        const findDevice = () => {
+          const lan = runtime.snapshot().lan;
+          return lan?.relayActive && lan.relayReads ? lan.devices.find(d => d.id === command.id) : null;
+        };
+        const lease = findDevice()?.relayLease;
+        const generation = relayGeneration;
+        const live = () => {
+          const device = findDevice();
+          return !closed && target() === owner && generation === relayGeneration && lease && device?.relayLease === lease && canShare(device);
+        };
+        if (!chat || (command.allowed && !live())) throw Error("Unavailable");
+        return chat.authorize({ ...command, mode: command.allowed ? "read" : null, relay: true }, live)
           .then(() => runtime.snapshot())
           .catch(() => ({ ...runtime.snapshot(), chatError: true }));
       }

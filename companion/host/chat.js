@@ -10,7 +10,7 @@ const digest = fields => createHash("sha256").update(JSON.stringify(fields)).dig
 const unavailable = { ok: false, error: "unavailable" };
 const denied = { ok: false, error: "denied" };
 const uuid = /^(?:codex:)?[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
-const key = (device, session) => device + ":" + session;
+const key = (device, session, relay) => (relay ? "relay:" : "") + device + ":" + session;
 
 // A receipt contains neither prompt nor reply. Claim the operation before crossing the CLI boundary.
 // A crash after claiming remains unknown, never a signal to dispatch again.
@@ -68,9 +68,10 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
   const busy = new Set();
   const ledger = receipts(profile);
   let confirming = null;
-  function device(id) {
+  function device(id, relay) {
     const lan = getLan();
-    return lan?.running && lan.devices.find(d => d.id === id && d.online && d.allowed);
+    return lan?.running && lan.devices.find(d => d.id === id && d.allowed &&
+      (relay ? lan.relayReads && d.relayOnline : d.online));
   }
   function target(sessionId, snapshot = readSessions()) {
     const list = candidates(snapshot).filter(x => x.row.id === sessionId);
@@ -87,48 +88,53 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
     for (const grant of grants.values()) if (grant.active) access(grant);
     return candidates(snapshot).map(({ row: { id, project, title } }) => ({ id, project, title }));
   }
-  function invalidate(id, sessionId) {
+  function invalidate(id, sessionId, relay) {
     const matches = grant => (id === undefined || grant.deviceId === id) &&
-      (sessionId === undefined || grant.sessionId === sessionId);
+      (sessionId === undefined || grant.sessionId === sessionId) && (relay === undefined || grant.relay === relay);
     if (confirming && matches(confirming)) confirming.cancelled = true;
     for (const [k, grant] of grants) if (matches(grant)) grants.delete(k);
   }
-  function revoke(id, sessionId) {
-    invalidate(id, sessionId);
-    dispatch({ op: "chat", id, sessionId, mode: null });
+  function revoke(id, sessionId, relay) {
+    invalidate(id, sessionId, relay);
+    dispatch(relay ? { op: "relayHistory", id, sessionId, allowed: false } : { op: "chat", id, sessionId, mode: null });
+  }
+  function published(device, grant) {
+    return grant.relay ? device?.relayLease === grant.lease && device?.relayReads?.includes(grant.sessionId)
+      : device?.chats?.[grant.sessionId] === grant.mode;
   }
   function reconcile(lan) {
     for (const [k, grant] of grants) {
       const d = lan?.devices.find(x => x.id === grant.deviceId);
-      if (!lan?.running || !d?.allowed || !d.online || (grant.active && d.chats?.[grant.sessionId] !== grant.mode)) {
+      if (!lan?.running || !d?.allowed || !(grant.relay ? lan.relayReads && d.relayOnline && d.relayLease === grant.lease : d.online) ||
+          (grant.active && !published(d, grant))) {
         grants.delete(k);
-      } else if (d.chats?.[grant.sessionId] === grant.mode) grant.active = true;
+      } else if (published(d, grant)) grant.active = true;
     }
   }
   function access(grant, snapshot) {
-    if (!grant || grants.get(key(grant.deviceId, grant.sessionId)) !== grant ||
-        device(grant.deviceId)?.chats?.[grant.sessionId] !== grant.mode) return null;
+    if (!grant || grants.get(key(grant.deviceId, grant.sessionId, grant.relay)) !== grant ||
+        !published(device(grant.deviceId, grant.relay), grant)) return null;
     const item = target(grant.sessionId, snapshot);
     try {
       if (item && identity(item.t) === grant.identity && fileKey(grant.file) === grant.fileKey)
         return { ...item.t, transcriptPath: grant.file };
     } catch { /* Removed or replaced transcript. */ }
-    revoke(grant.deviceId, grant.sessionId);
+    revoke(grant.deviceId, grant.sessionId, grant.relay);
     return null;
   }
   function peers() {
     return readSessions().sessions.map(s => ({ ...s, agentPid: readRuntime(s.id)?.agentPid }));
   }
-  async function authorize({ id, sessionId, mode }, stillValid) {
-    if (mode === null) return revoke(id, sessionId);
+  async function authorize({ id, sessionId, mode, relay = false }, stillValid) {
+    if (mode === null) return revoke(id, sessionId, relay);
     const item = target(sessionId);
-    const d = device(id);
-    if (!item || !d || confirming || !["read", "write"].includes(mode)) throw Error("Unavailable");
-    confirming = { deviceId: id, sessionId, cancelled: false };
+    const d = device(id, relay);
+    if (!item || !d || confirming || !(relay ? mode === "read" && d.relayLease : ["read", "write"].includes(mode))) throw Error("Unavailable");
+    confirming = { deviceId: id, sessionId, relay, cancelled: false };
     try {
       const name = identity(item.t);
       const deadline = Date.now() + 90000;
-      if (!await confirm({ name: d.name, code: d.code, row: item.row, mode })) return;
+      if (!await confirm({ name: d.name, code: d.code, row: item.row, mode, ...(relay ? { relay } : {}) })) return;
       if (confirming.cancelled || Date.now() > deadline || !stillValid()) throw Error("Expired");
       const file = await history.resolve(item.t);
       const original = fileKey(file);
@@ -136,19 +142,20 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
       const proof = mode === "write" ? await delivery.bind(pinned, peers()) : null;
       if (mode === "write" && !proof) throw Error("Read only");
       const latest = target(sessionId);
-      if (fileKey(file) !== original || confirming.cancelled || !latest || identity(latest.t) !== name || !device(id) || !stillValid()) throw Error("Changed");
-      grants.set(key(id, sessionId), { deviceId: id, sessionId, identity: name, mode, file,
+      if (fileKey(file) !== original || confirming.cancelled || !latest || identity(latest.t) !== name || !device(id, relay) || !stillValid()) throw Error("Changed");
+      grants.set(key(id, sessionId, relay), { deviceId: id, sessionId, identity: name, mode, relay, file, lease: d.relayLease,
         proof, fileKey: original, active: false });
-      try { dispatch({ op: "chat", id, sessionId, mode }); }
+      try { dispatch(relay ? { op: "relayHistory", id, sessionId, allowed: true, lease: d.relayLease } : { op: "chat", id, sessionId, mode }); }
       catch (error) {
-        invalidate(id, sessionId);
+        invalidate(id, sessionId, relay);
         throw error;
       }
     } finally { confirming = null; }
   }
   async function request(r) {
-    const grant = grants.get(key(r.deviceId, r.sessionId));
+    const grant = grants.get(key(r.deviceId, r.sessionId, r.relay === true));
     try {
+      if (r.relay === true && (r.op !== "history" || !r.lease || grant?.lease !== r.lease)) return denied;
       const t = access(grant);
       if (!t) return denied;
       if (r.op === "history") {
@@ -184,7 +191,7 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
       return { ok: true, status };
     } catch { return unavailable; }
   }
-  return { listed, reconcile, authorize, request, invalidate };
+  return { listed, reconcile, authorize, request, invalidate, invalidateRelay: () => invalidate(undefined, undefined, true) };
 }
 
 module.exports = { createChat };

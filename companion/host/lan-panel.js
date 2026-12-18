@@ -47,11 +47,12 @@
       "Disable approvals", "Send to this phone", "Approval was not shared. Check the request on the computer."],
   };
   const relayLabels = {
-    zh: ["自部署中继", "本次运行提供获准会话摘要。", "导入配置并启用", "停止中继", "本次运行提供获准摘要和匿名后台状态。"],
+    zh: ["自部署中继", "本次运行提供获准会话摘要。", "导入配置并启用", "停止中继", "本次运行提供获准摘要和匿名后台状态。", "可逐会话授权中继只读历史。"],
     en: ["Self-hosted relay", "Authorized summaries for this run.", "Import configuration and enable", "Stop relay",
-      "Authorized summaries and anonymous background status for this run."],
+      "Authorized summaries and anonymous background status for this run.", "You can grant read-only history through the relay for individual sessions."],
   };
   let chatDevice;
+  let relayDevice;
   let choosing;
   let confirmId;
   globalThis.renderCompanionLan = (panel, core, state, act) => {
@@ -99,9 +100,10 @@
       }
     } else {
       button(row(lan.name, lan.host + ":" + lan.port), stop, "stop", () => act({ op: "stop" }));
-      const [relay, relayDescription, startRelay, stopRelay, relayNotices] =
+      const [relay, relayDescription, startRelay, stopRelay, relayNotices, relayHistory] =
         relayLabels[core.state.snapshot?.lang] || relayLabels.en;
-      button(row(relay, lan.relayActive ? (lan.relayNotices ? relayNotices : relayDescription) : ""),
+      button(row(relay, lan.relayActive ? [lan.relayNotices ? relayNotices : relayDescription,
+        ...(lan.relayReads ? [relayHistory] : [])].join(" ") : ""),
         lan.relayActive ? stopRelay : startRelay, "relay",
         () => act({ op: lan.relayActive ? "relayStop" : "relayStart" }));
       const pairing = row(invite, instructions);
@@ -127,7 +129,9 @@
     }
     for (const device of lan?.devices || []) {
       const active = lan.running && device.online;
-      const item = row(device.name + " · " + device.code + " · " + (active ? online : offline), scope);
+      const relayOnly = lan.relayReads && device.relayOnline && !active;
+      const connection = relayOnly ? (core.state.snapshot?.lang === "zh" ? "中继在线" : "Online via relay") : active ? online : offline;
+      const item = row(device.name + " · " + device.code + " · " + connection, scope);
       const id = device.id;
       if (lan.running) button(item, device.allowed ? unshare : share, "grant-" + id,
         () => act({ op: "grant", id, allowed: !device.allowed }));
@@ -161,6 +165,22 @@
           if (mode !== "read") button(line, read, "read-" + id + "-" + target.id, () => grant("read"));
           if (mode !== "write") button(line, write, "write-" + id + "-" + target.id, () => grant("write"));
           if (mode) button(line, disconnect, "end-" + id + "-" + target.id, () => grant(null));
+        }
+      }
+      if (lan.relayReads && device.relayOnline && device.allowed && state.targets?.length) {
+        const zh = core.state.snapshot?.lang === "zh";
+        const expanded = relayDevice === id;
+        const title = zh ? "中继只读历史" : "Relay history (read-only)";
+        button(row(title + " · " + device.code), expanded ? hideChat : select, "relay-read-device-" + id, () => {
+          relayDevice = expanded ? null : id;
+          core.ops.requestRender({ content: true, preserveScroll: true });
+        });
+        for (const target of state.targets) {
+          const reading = device.relayReads?.includes(target.id);
+          if (!expanded && !reading) continue;
+          const line = row(target.project, target.title + (reading ? " · " + title : ""));
+          button(line, reading ? disconnect : read, "relay-read-" + id + "-" + target.id,
+            () => act({ op: "relayHistory", id, sessionId: target.id, allowed: !reading }));
         }
       }
       if (lan.running && device.online && device.allowed && (state.choices?.length || device.replySessionId)) {
