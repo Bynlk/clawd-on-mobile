@@ -10,6 +10,7 @@
   ],
   "permissions": [
     "network.lan",
+    "network.relay",
     "storage.devices",
     "sessions.summary",
     "sessions.reply.once",
@@ -17,5 +18,5 @@
     "sessions.send"
   ],
   "source": "builtin",
-  "integrity": "sha256-lf:99450787242ba18664a20f0394be96ed17eb70f1e60ebdca999ee04debcd4427"
+  "integrity": "sha256-lf:49ba8aa54ac2af652a6439f9aac10d4a0bd1a589ed530e1fe3b7a6dadcc7ef89"
 }

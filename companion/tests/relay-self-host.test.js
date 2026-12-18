@@ -12,6 +12,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { createRelay, digest, host } = require("../relay/server");
 const { connectRelay } = require("../relay/client");
 const { relayFromConfig } = require("../relay/self-host");
+const { readDesktopRelay } = require("../relay/desktop-config");
 const { relayCertificate } = require("./relay-certificate");
 
 const { key, cert } = relayCertificate();
@@ -28,7 +29,7 @@ function route() {
 async function configuration(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clawd-relay-config-"));
   t.after(() => {
-    for (const file of ["tls.key", "tls.crt", "relay.json"]) fs.rmSync(path.join(dir, file), { force: true });
+    for (const file of ["tls.key", "tls.crt", "relay.json", "desktop.json"]) fs.rmSync(path.join(dir, file), { force: true });
     fs.rmdirSync(dir);
   });
   const reservation = createRelay({ key, cert });
@@ -142,4 +143,23 @@ test("the standalone serve command starts an actual TLS listener", { timeout: 50
   assert.deepEqual(stderr, []);
   offer.destroy();
   dial.destroy();
+});
+
+test("only a local desktop role file can supply the configured offer endpoint", async t => {
+  const { dir, a, port } = await configuration(t);
+  const profile = path.join(dir, "desktop.json");
+  const config = { version: 1, host, port, fingerprint: "d".repeat(64), route: a.row.id,
+    offerSecret: a.offer, caFile: "tls.crt" };
+  const write = value => fs.writeFileSync(profile, JSON.stringify(value));
+  write(config);
+  assert.deepEqual(readDesktopRelay(profile), { hostname: host, port, fingerprint: config.fingerprint,
+    route: a.row.id, secret: a.offer, ca: cert });
+  for (const invalid of [
+    { ...config, role: "dial" }, { ...config, host: "relay.example/path" }, { ...config, host: "server\r\nInjected" },
+    { ...config, offerSecret: undefined, dialSecret: a.dial }, { ...config, fingerprint: "" },
+    { ...config, caFile: "tls.key" },
+  ]) {
+    write(invalid);
+    assert.throws(() => readDesktopRelay(profile));
+  }
 });

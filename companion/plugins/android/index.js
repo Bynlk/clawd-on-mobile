@@ -20,15 +20,24 @@ async function requestHost(send, request, signal) {
 
 // Loading the extension does not open a socket or read a profile.
 let lan;
+let stopRelay;
+function closeRelay() {
+  stopRelay?.();
+  stopRelay = undefined;
+}
 let queue = Promise.resolve();
 serve((message, send) => {
   if (message?.type !== "android:control") return false;
   const { op, host, id, allowed, rows } = message;
-  const emit = value => send({ type: "android:state", value });
+  const emit = (value, failed = false) => {
+    if (!value?.running) closeRelay();
+    send({ type: "android:state", value: value ? { ...value, relayActive: Boolean(stopRelay) } : null, failed });
+  };
   queue = queue.then(async () => {
     if (op === "response") {
       pending.get(message.requestId)?.(message.response);
     } else if (op === "start") {
+      closeRelay();
       const dir = process.argv[2];
       if (!dir || !path.isAbsolute(dir)) throw Error("Missing profile");
       lan ??= require("./lan").createLan({ dir, onChange: emit,
@@ -38,7 +47,17 @@ serve((message, send) => {
         requestQuestion: (request, signal) => requestHost(send, request, signal),
         codec: require("./codec").profileCodec(message.profileKey) });
       await lan.start(host, 39847);
-    } else if (op === "stop") await lan.stop();
+    } else if (op === "stop") {
+      closeRelay();
+      await lan.stop();
+    } else if (op === "relayStart") {
+      closeRelay();
+      stopRelay = require("../../relay/desktop").offerSummaries(message.endpoint, lan.relayAcceptor());
+      emit(lan.snapshot());
+    } else if (op === "relayStop") {
+      closeRelay();
+      emit(lan?.snapshot());
+    }
     else if (op === "invite") await lan.invite();
     else if (op === "revoke") lan.revoke(id);
     else if (op === "retrySave") lan.retrySave();
@@ -49,6 +68,6 @@ serve((message, send) => {
     else if (op === "clearReply") lan.clearReply(id);
     else if (op === "sessions") lan?.setSessions(rows);
     else throw Error("Unknown command");
-  }).catch(() => send({ type: "android:state", value: lan?.snapshot() ?? null, failed: true }));
+  }).catch(() => emit(lan?.snapshot(), true));
   return true;
 });

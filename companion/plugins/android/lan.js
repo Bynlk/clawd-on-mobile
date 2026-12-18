@@ -530,7 +530,17 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     return response;
   }
 
-  function accept(socket) {
+  function relaySummary(req) {
+    if (req?.v !== 1 || req.op !== "sync" || !secret(req.key) || Object.keys(req).length !== 3) {
+      return failure("denied");
+    }
+    const hash = digest(req.key);
+    const device = state.devices.find(d => d.hash === hash);
+    if (!device) return failure("revoked");
+    return { v: 1, ok: true, name, sessions: rowsFor(device), allowed: device.allowed };
+  }
+
+  function accept(socket, relayOwner = null) {
     const buffer = Buffer.alloc(LIMIT);
     let length = 0;
     socket.on("error", () => socket.destroy());
@@ -545,10 +555,13 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       try { request = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, length))); }
       catch { return socket.destroy(); }
       let response;
-      try { response = await handle(request); } catch {
+      try {
+        if (relayOwner && relayOwner !== server) return socket.destroy();
+        response = relayOwner ? relaySummary(request) : await handle(request);
+      } catch {
         response = request?.op === "send" ? { v: 1, ok: true, status: "unknown" } : failure("busy");
       }
-      if (request?.op === "pair" && !response.ok && invitation && --invitation.attempts === 0) {
+      if (!relayOwner && request?.op === "pair" && !response.ok && invitation && --invitation.attempts === 0) {
         clearInvite();
         publish();
         response = failure("busy");
@@ -556,6 +569,26 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       const line = JSON.stringify(response) + "\n";
       if (!socket.destroyed) socket.end(Buffer.byteLength(line) <= LIMIT ? line : JSON.stringify(failure("unavailable")) + "\n");
     });
+  }
+
+  function trackSocket(socket) {
+    sockets.add(socket);
+    const deadline = setTimeout(() => socket.destroy(), 10000);
+    deadline.unref();
+    socket.once("close", () => { clearTimeout(deadline); sockets.delete(socket); });
+  }
+
+  function relayAcceptor() {
+    const owner = server;
+    if (!owner) throw new Error("LAN inactive");
+    const inner = tls.createServer({ key: state.key, cert: state.cert, minVersion: "TLSv1.2", handshakeTimeout: 5000 },
+      socket => accept(socket, owner));
+    return tunnel => {
+      if (server !== owner || tunnel.destroyed || sockets.size >= 32) return false;
+      trackSocket(tunnel);
+      inner.emit("connection", tunnel);
+      return true;
+    };
   }
 
   async function close() {
@@ -580,14 +613,10 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error("Invalid port");
     if (server) await close();
     load();
-    const next = tls.createServer({ key: state.key, cert: state.cert, minVersion: "TLSv1.2", handshakeTimeout: 5000 }, accept);
+    const next = tls.createServer({ key: state.key, cert: state.cert, minVersion: "TLSv1.2", handshakeTimeout: 5000 },
+      socket => accept(socket));
     next.maxConnections = 32;
-    next.on("connection", socket => {
-      sockets.add(socket);
-      const deadline = setTimeout(() => socket.destroy(), 10000);
-      deadline.unref();
-      socket.once("close", () => { clearTimeout(deadline); sockets.delete(socket); });
-    });
+    next.on("connection", trackSocket);
     await new Promise((resolve, reject) => {
       next.once("error", reject);
       next.listen({ host, port, exclusive: true }, () => {
@@ -609,7 +638,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   return {
     start: (host, port = 0) => enqueue(() => listen(host, port)),
     stop: () => enqueue(close),
-    invite, snapshot, shareReply, chat,
+    invite, snapshot, shareReply, chat, relayAcceptor,
     clearReply(id) {
       dropReply(id);
       return publish();

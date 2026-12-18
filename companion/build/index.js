@@ -11,6 +11,7 @@ const FILES = ["src/main.js", "src/preload-settings.js", "src/settings-renderer.
 const project = path.resolve(__dirname, "../..");
 const read = file => fs.readFileSync(file, "utf8");
 const hostFiles = ["host/runtime.js", "host/chat.js", "host/history.js", "host/claude.js", "host/delivery.js", "host/mobile.js", "host/replies.js", "host/profile.js", "host/mobile-questions.js", "host/approval-binding.js", "host/approval-inbox.js", "plugins/android/codec.js", "plugins/android/lan.js", "plugins/android/lan-deps.js", "sdk/lifecycle.js", "plugins/android/manifest.json", "plugins/android/index.js"];
+hostFiles.push("relay/server.js", "relay/client.js", "relay/files.js", "relay/desktop-config.js", "relay/desktop.js");
 
 function transform(sources, sha = SHA, host = false) {
   const entry = file => read(path.join(__dirname, host ? "../host" : "probes", file));

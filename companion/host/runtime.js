@@ -18,8 +18,8 @@ function validPlugin() {
   return manifest.id === "android" && manifest.version === version && manifest.api === 1
     && manifest.source === "builtin" && manifest.entry === "index.js"
     && Array.isArray(manifest.platforms) && manifest.platforms.includes(process.platform)
-    && Array.isArray(manifest.permissions) && manifest.permissions.length === 6
-    && manifest.permissions.join(",") === "network.lan,storage.devices,sessions.summary,sessions.reply.once,sessions.history,sessions.send"
+    && Array.isArray(manifest.permissions) && manifest.permissions.length === 7
+    && manifest.permissions.join(",") === "network.lan,network.relay,storage.devices,sessions.summary,sessions.reply.once,sessions.history,sessions.send"
     && manifest.integrity === "sha256-lf:" + digest;
 }
 
@@ -135,7 +135,7 @@ function createRuntime({ onChange = () => {}, profile, onRequest, fork = launch,
     const child = run.child;
     const value = { ...command, type: "android:control" };
     const { op, allowed, mode } = command;
-    const withdrawal = op === "stop" || op === "revoke" || op === "clearReply" ||
+    const withdrawal = op === "stop" || op === "relayStop" || op === "revoke" || op === "clearReply" ||
       ((op === "grant" || op === "activity") && allowed === false) ||
       (op === "chat" && (mode === null || mode === "read"));
     // The plugin serves cached data independently. Losing a withdrawal must

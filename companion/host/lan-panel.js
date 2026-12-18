@@ -41,6 +41,10 @@
     en: ["Single-choice questions", "Collect supported questions from local Claude Code. Confirm each question and phone separately. Turns off on quit.",
       "Enable sharing", "Disable sharing", "Share to this phone", "Not shared. The question or receiving phone may be unavailable."],
   };
+  const relayLabels = {
+    zh: ["自部署中继", "已开启，等待已配对手机连接。本次运行有效。", "导入配置并启用", "停止中继"],
+    en: ["Self-hosted relay", "Enabled for this run, waiting for a paired phone.", "Import configuration and enable", "Stop relay"],
+  };
   let chatDevice;
   let choosing;
   let confirmId;
@@ -86,6 +90,11 @@
       }
     } else {
       button(row(lan.name, lan.host + ":" + lan.port), stop, "stop", () => act({ op: "stop" }));
+      const [relay, relayDescription, startRelay, stopRelay] =
+        relayLabels[core.state.snapshot?.lang] || relayLabels.en;
+      button(row(relay, lan.relayActive ? relayDescription : ""),
+        lan.relayActive ? stopRelay : startRelay, "relay",
+        () => act({ op: lan.relayActive ? "relayStop" : "relayStart" }));
       const pairing = row(invite, instructions);
       button(pairing, lan.invite ? renew : invite, "invite", () => act({ op: "invite" }));
       if (lan.invite) {

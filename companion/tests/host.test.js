@@ -80,4 +80,38 @@ test("generated host limits IPC to the settings main frame and runs only the bun
   close();
   assert.equal(handlers.size, 0);
   assert.throws(() => write(event, true), /sender/);
+
+  const status = { enabled: true, status: "running", lan: { running: true, devices: [] } };
+  const sent = [];
+  const chosen = { hostname: "relay.example", port: 443, fingerprint: "f".repeat(64),
+    secret: "1".repeat(64), route: "2".repeat(32) };
+  let next = Promise.withResolvers();
+  let prompts = 0;
+  const closeRelay = attach({ ipcMain, getSettingsWindow: () => ({
+    webContents: sender, isDestroyed: () => false,
+  }), chooseRelay() {
+    prompts++;
+    return next.promise;
+  } }, () => ({
+    snapshot: () => status,
+    android(command) { sent.push(command); return status; },
+    stop() {},
+  }));
+  t.after(closeRelay);
+  const command = action => handlers.get("companion-plugins:android")(event, action);
+  const old = command({ op: "relayStart", endpoint: { secret: "renderer-injected" } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(prompts, 1);
+  command({ op: "relayStop" });
+  next.resolve(chosen);
+  await old;
+  assert.deepEqual(sent, [{ op: "relayStop" }]);
+  next = Promise.withResolvers();
+  const fresh = command({ op: "relayStart" });
+  await new Promise(resolve => setImmediate(resolve));
+  next.resolve(chosen);
+  const shown = JSON.stringify(await fresh);
+  assert.equal(prompts, 2);
+  assert.deepEqual(sent.at(-1), { op: "relayStart", endpoint: chosen });
+  assert.ok(!shown.includes(chosen.secret) && !shown.includes(chosen.route));
 });

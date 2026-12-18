@@ -44,8 +44,30 @@ async function confirmQuestion(win, { device, request }) {
   return result.response === 1;
 }
 
+async function chooseDesktopRelay(win, current) {
+  const { dialog, app } = require("electron");
+  const { readDesktopRelay } = require("./relay/desktop-config");
+  const zh = app.getLocale().startsWith("zh");
+  const result = await dialog.showOpenDialog(win, {
+    title: zh ? "选择电脑中继配置" : "Choose a desktop relay configuration",
+    filters: [{ name: "JSON", extensions: ["json"] }], properties: ["openFile"],
+  });
+  if (result.canceled || result.filePaths.length !== 1 || !current()) return null;
+  let endpoint;
+  try { endpoint = readDesktopRelay(result.filePaths[0]); }
+  catch { throw new Error("Invalid relay configuration"); }
+  const review = await dialog.showMessageBox(win, {
+    type: "warning", cancelId: 0, defaultId: 0,
+    buttons: zh ? ["取消", "启用"] : ["Cancel", "Enable"],
+    message: zh ? "通过此中继提供获准手机的会话摘要？" : "Use this relay for summaries on paired, authorized phones?",
+    detail: endpoint.hostname + ":" + endpoint.port + "\nSHA-256 · " + endpoint.fingerprint,
+  });
+  return review.response === 1 && current() ? endpoint : null;
+}
+
 function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessions, readRuntime, pending,
-  isPermissionEntryLive, chatOptions, confirmReply = replies.ask, reviewQuestion = confirmQuestion }, factory = createRuntime) {
+  isPermissionEntryLive, chatOptions, confirmReply = replies.ask, reviewQuestion = confirmQuestion,
+  chooseRelay = chooseDesktopRelay }, factory = createRuntime) {
   let revision = 0;
   let closed = false;
   const installed = [];
@@ -65,11 +87,14 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   const activityBlocked = new Set();
   const reopening = new Set();
   let stopped = false;
+  let relayGeneration = Symbol();
+  let choosingRelay = false;
   let questions;
   let questionError = false;
   function freeze(id) {
     if (id === undefined) {
       stopped = true;
+      relayGeneration = Symbol();
       recipients.clear();
       reopening.clear();
       questions?.enable(false);
@@ -225,6 +250,21 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       if (args.length !== 1) throw Error("Expected one Android action");
       const command = control(args[0]);
       if (command.op === "stop") freeze();
+      if (command.op === "relayStart") {
+        if (choosingRelay || stopped || !runtime.snapshot().lan?.running) throw Error("Relay unavailable");
+        choosingRelay = true;
+        const owner = target();
+        const frame = owner.mainFrame;
+        const generation = relayGeneration;
+        const current = () => !closed && target() === owner && owner.mainFrame === frame && generation === relayGeneration &&
+          !stopped && runtime.snapshot().lan?.running === true;
+        return Promise.resolve().then(() => current() ? chooseRelay(getSettingsWindow(), current) : null)
+          .then(endpoint => {
+            if (endpoint && current()) runtime.android({ op: "relayStart", endpoint });
+            return runtime.snapshot();
+          }).finally(() => { choosingRelay = false; });
+      }
+      if (command.op === "relayStop") relayGeneration = Symbol();
       if (command.op === "questionsEnabled") {
         if (!questions || (command.allowed && !runtime.snapshot().lan?.running)) throw Error("Unavailable");
         questions.enable(command.allowed);
@@ -265,6 +305,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       if (command.op === "start") {
         if (runtime.snapshot().status !== "running") throw Error("Plugin not running");
         command.profileKey = profileKey(profile, secureStorage);
+        relayGeneration = Symbol();
       }
       if (command.op === "grant" && command.allowed && blocked.has(command.id)) reopening.add(command.id);
       if (command.op === "start") stopped = false;

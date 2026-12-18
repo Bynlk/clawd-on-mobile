@@ -11,11 +11,13 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { createLan } = require("../plugins/android/lan");
 const { createRelay, digest, host, protocol } = require("../relay/server");
 const { connectRelay, attachLocalService } = require("../relay/client");
+const { offerSummaries } = require("../relay/desktop");
 const { relayCertificate } = require("./relay-certificate");
 
 const random = size => crypto.randomBytes(size).toString("hex");
 
 const certificate = relayCertificate();
+const fingerprint = new crypto.X509Certificate(certificate.cert).fingerprint256.replaceAll(":", "").toLowerCase();
 
 async function fixture(t, limits) {
   const relay = createRelay({ ...certificate, ...limits });
@@ -35,19 +37,18 @@ async function fixture(t, limits) {
 }
 
 async function channel(route) {
-  const offer = route.open("offer");
-  // A dial may arrive before the independently initiated offer.
-  const dial = (async () => {
-    for (let attempt = 0; attempt < 20; attempt++) {
-      try { return await route.open("dial"); }
-      catch (error) {
-        if (!error.message.includes("(503)")) throw error;
-        await delay(15);
-      }
+  return Promise.all([route.open("offer"), dialOffered(route)]);
+}
+
+async function dialOffered(route) {
+  for (let attempt = 0; attempt < 25; attempt++) {
+    try { return await route.open("dial"); }
+    catch (error) {
+      if (!error.message.includes("(503)")) throw error;
+      await delay(20);
     }
-    throw new Error("Companion offer did not arrive");
-  })();
-  return Promise.all([offer, dial]);
+  }
+  throw new Error("No companion offer");
 }
 
 async function desktop(t) {
@@ -80,6 +81,58 @@ async function request({ port, pin }, message, tunnel) {
     tunnel?.destroy();
   }
 }
+
+test("desktop offers only the existing identity and authorized summaries through nested TLS", { timeout: 8000 }, async t => {
+  const { add, port } = await fixture(t);
+  const route = add();
+  const peer = await desktop(t);
+  const phone = random(32);
+  const other = random(32);
+  for (const key of [phone, other]) {
+    const { token } = JSON.parse((await peer.lan.invite()).invite.text);
+    assert.equal((await request(peer, { v: 1, op: "pair", name: "Fixture phone", key, token })).ok, true);
+  }
+  const [authorized] = peer.lan.snapshot().devices;
+  const summary = { id: "one", title: "Fixture", agent: "Codex", project: "Project", updatedAtMillis: 42, activity: "running" };
+  peer.lan.setSessions([summary]);
+  peer.lan.grant(authorized.id, true);
+  peer.lan.activity(authorized.id, true);
+  peer.lan.chat(authorized.id, summary.id, "write");
+  peer.lan.shareReply(authorized.id, { sessionId: summary.id, text: "only on the LAN", truncated: false, updatedAtMillis: 42 });
+  const seen = peer.lan.snapshot().devices[0].lastSeen;
+  const stop = offerSummaries({ hostname: host, port, ca: certificate.cert, fingerprint, route: route.id,
+    secret: route.offer }, peer.lan.relayAcceptor());
+  t.after(stop);
+
+  const sync = (key, extra) => ({ v: 1, op: "sync", key, ...extra });
+  const through = async message => request(peer, message, await dialOffered(route));
+  assert.deepEqual((await through(sync(phone))).sessions, [summary]);
+  assert.deepEqual((await through(sync(other))).sessions, []);
+  assert.equal((await through(sync(random(32)))).error, "revoked");
+  assert.equal((await through(sync(phone, { op: "forget" }))).error, "denied");
+  assert.equal((await through(sync(phone, { op: "history" }))).error, "denied");
+  assert.equal((await through(sync(phone, { op: "pair", token: random(32), name: "Unknown" }))).error, "denied");
+  assert.equal(peer.lan.snapshot().devices[0].lastSeen, seen);
+  const direct = await request(peer, sync(phone));
+  assert.equal(direct.sessions[0].chat, "write");
+  assert.equal(direct.reply.text, "only on the LAN");
+  peer.lan.grant(authorized.id, false);
+  assert.equal((await through(sync(phone))).allowed, false);
+
+  const waiting = await dialOffered(route);
+  const ended = once(waiting, "close");
+  stop();
+  await ended;
+  await assert.rejects(route.open("dial"), /503/);
+});
+
+test("desktop relay verifies the outer certificate fingerprint before the upgrade", async t => {
+  const { add, port } = await fixture(t);
+  const route = add();
+  await assert.rejects(connectRelay({ hostname: host, port, ca: certificate.cert, fingerprint: "0".repeat(64),
+    route: route.id, role: "offer", secret: route.offer }), /certificate changed/);
+  await assert.rejects(route.open("dial"), /503/);
+});
 
 test("an existing pairing and its desktop pin work through two outgoing TLS connections", { timeout: 6000 }, async t => {
   const { add } = await fixture(t);
