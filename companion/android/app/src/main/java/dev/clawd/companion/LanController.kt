@@ -168,7 +168,8 @@ internal class LanController(
     private val saveRemembered: ((LanCredentials, RelayEndpoint?, Long) -> List<LanCredentials>)? = null,
 ) {
     val relayChanges get() = relayRoutes.changes
-    fun usesRelay(id: String): Boolean = id in relayRoutes.current
+    fun relayPath(id: String): RelayPath? = relayRoutes.current[id]
+    fun usesRelay(id: String): Boolean = relayPath(id) != null
 
     fun relayTarget(id: String): Any? {
         if (busy || !ready) return null
@@ -644,9 +645,10 @@ internal class LanController(
         }
     }
 
-    fun forget(id: String) {
-        if (usesRelay(id)) return
-        val peer = peers.find { it.pin == id } ?: return
+    fun forget(id: String, target: Any? = relayTarget(id)) {
+        val peer = relayTarget(id) as? LanCredentials ?: return
+        if (peer !== target) return
+        val localOnly = usesRelay(id)
         change {
             val next = peers - peer
             val saved = withContext(Dispatchers.IO) {
@@ -656,9 +658,11 @@ internal class LanController(
             }
             if (!saved) { error = "storage"; return@change }
             peers = next
+            relayRoutes.disable(id)
             devices = devices.filterNot { it.id == id }
             marks.clearDevice(id)
             clearReceipts(id)
+            if (localOnly) return@change
             val failure = withContext(Dispatchers.IO) {
                 runCatching {
                     if (removal == null) client.forget(peer) else removal.forget(id)

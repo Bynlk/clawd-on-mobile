@@ -4,6 +4,8 @@
     <string name="device_relay_remember">Remember this relay on this phone</string>
     <string name="device_relay_remembered">This relay is saved for this computer.</string>
     <string name="device_relay_stop">Return to local connection</string>
+    <string name="device_relay_offline">Relay connection unavailable. Check that your relay server is running and the computer has enabled it.</string>
+    <string name="device_relay_forget">Remove this computer’s pairing and relay configuration from this phone? To also revoke access on the computer, remove this phone in Clawd on that computer.</string>
     <string name="device_relay_invalid">Check that this relay file is for the selected paired computer.</string>
     <string name="device_relay_confirm">Review the relay connection</string>
     <string name="device_relay_explanation">Confirm that the relay address and certificate match your server. Only summaries and authorized activity use this route.</string>

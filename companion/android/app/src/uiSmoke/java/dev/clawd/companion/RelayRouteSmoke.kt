@@ -132,6 +132,11 @@ class RelayRouteSmoke {
             compose.runOnIdle { lan.refresh() }
             awaitSnapshot { lan.devices.firstOrNull()?.status == LanStatus.Offline }
             assertEquals(count, directA.get())
+            compose.onNodeWithText(activity.getString(R.string.device_relay_offline)).performScrollTo().assertIsDisplayed()
+            compose.onAllNodesWithTag("device-remove")[0].performScrollTo().performClick()
+            compose.onNodeWithText(activity.getString(R.string.device_relay_forget)).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("device-remove-cancel").performClick()
+            assertTrue(lan.usesRelay(a.pin))
             compose.onNodeWithTag("device-relay-stop").performScrollTo().performClick()
             awaitSnapshot { lan.devices.firstOrNull()?.sessions?.singleOrNull()?.title == "Direct" }
             assertFalse(lan.usesRelay(a.pin))

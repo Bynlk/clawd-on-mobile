@@ -145,7 +145,7 @@ private fun DeviceCard(modifier: Modifier = Modifier, content: @Composable Colum
     }
 }
 
-private class DeviceRemovalRequest(val deviceId: String)
+private class DeviceRemovalRequest(val deviceId: String, val target: Any, val route: RelayPath?)
 
 @Composable
 internal fun DevicesPage(
@@ -167,7 +167,10 @@ internal fun DevicesPage(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lan, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) questionTarget = null
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                forgetting = null
+                questionTarget = null
+            }
         }
         lifecycle.addObserver(observer)
         onDispose {
@@ -184,16 +187,15 @@ internal fun DevicesPage(
                 val route = relayRoutes[device.id]
                 val relayed = route != null
                 DeviceCard(Modifier.testTag("device-card")) {
-                    DeviceStatus(device, labels.getValue(device.id))
+                    DeviceStatus(device, labels.getValue(device.id), relayed)
                     DeviceActions(
                         status = device.status,
                         enabled = !lan.busy,
-                        allowRemove = !relayed,
                         refresh = { if (!lan.busy) lan.refresh() },
                         remove = {
-                            if (!lan.busy && !lan.usesRelay(device.id) && lan.pairingLoad == PairingLoad.Ready) {
-                                forgetting = DeviceRemovalRequest(device.id)
-                            }
+                            val target = lan.relayTarget(device.id)
+                            if (active() && lifecycle.currentState == Lifecycle.State.RESUMED && target != null)
+                                forgetting = DeviceRemovalRequest(device.id, target, lan.relayPath(device.id))
                         },
                     )
                     DeviceRelayControl(lan, device, labels.getValue(device.id), route, active = {
@@ -247,21 +249,22 @@ internal fun DevicesPage(
     }
     forgetting?.let { request ->
         val device = lan.devices.singleOrNull { it.id == request.deviceId }
-        if (device == null) {
+        fun current() = active() && lifecycle.currentState == Lifecycle.State.RESUMED &&
+            lan.relayTarget(request.deviceId) === request.target && lan.relayPath(request.deviceId) === request.route
+        if (device == null || !current()) {
             SideEffect { if (forgetting === request) forgetting = null }
         } else {
             val label = labels.getValue(device.id)
             val target = if (label == device.name) "$label · ${device.host}" else label
             ForgetDeviceDialog(
                 target = target,
+                localOnly = request.route != null,
                 enabled = !lan.busy,
                 cancel = { if (forgetting === request) forgetting = null },
                 confirm = {
-                    if (forgetting === request && !lan.busy && lan.pairingLoad == PairingLoad.Ready &&
-                        lan.devices.count { it.id == request.deviceId } == 1
-                    ) {
+                    if (forgetting === request && current() && lan.devices.count { it.id == request.deviceId } == 1) {
                         forgetting = null
-                        lan.forget(request.deviceId)
+                        lan.forget(request.deviceId, request.target)
                     }
                 },
             )
@@ -343,7 +346,7 @@ private fun PairingRetry(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DeviceActions(
-    status: LanStatus, enabled: Boolean, allowRemove: Boolean, refresh: () -> Unit, remove: () -> Unit,
+    status: LanStatus, enabled: Boolean, refresh: () -> Unit, remove: () -> Unit,
 ) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (status == LanStatus.Offline || status == LanStatus.Online) {
@@ -355,21 +358,19 @@ private fun DeviceActions(
                 Text(stringResource(if (retry) R.string.link_retry else R.string.link_refresh))
             }
         }
-        if (allowRemove) {
-            TextButton(
-                onClick = remove, enabled = enabled,
-                modifier = Modifier.testTag("device-remove").heightIn(min = 48.dp),
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) {
-                Text(stringResource(R.string.link_remove))
-            }
+        TextButton(
+            onClick = remove, enabled = enabled,
+            modifier = Modifier.testTag("device-remove").heightIn(min = 48.dp),
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        ) {
+            Text(stringResource(R.string.link_remove))
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ForgetDeviceDialog(target: String, enabled: Boolean, cancel: () -> Unit, confirm: () -> Unit) {
+private fun ForgetDeviceDialog(target: String, localOnly: Boolean, enabled: Boolean, cancel: () -> Unit, confirm: () -> Unit) {
     SuppressForegroundNotices()
     Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         DeviceCard(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 12.dp)
@@ -381,7 +382,7 @@ private fun ForgetDeviceDialog(target: String, enabled: Boolean, cancel: () -> U
             ) {
                 Text(stringResource(R.string.link_remove), style = MaterialTheme.typography.titleLarge)
                 Text(target, Modifier.testTag("device-remove-target"), style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.link_forget))
+                Text(stringResource(if (localOnly) R.string.device_relay_forget else R.string.link_forget))
             }
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 TextButton(onClick = cancel, modifier = Modifier.testTag("device-remove-cancel").heightIn(min = 48.dp)) {
@@ -400,7 +401,7 @@ private fun ForgetDeviceDialog(target: String, enabled: Boolean, cancel: () -> U
 }
 
 @Composable
-internal fun DeviceStatus(device: LanDevice, label: String = device.name) {
+internal fun DeviceStatus(device: LanDevice, label: String = device.name, relayed: Boolean = false) {
     Text(label, style = MaterialTheme.typography.titleMedium)
     if (label == device.name) Text(device.host, style = MaterialTheme.typography.bodySmall)
     if (device.code.isNotBlank()) {
@@ -410,7 +411,7 @@ internal fun DeviceStatus(device: LanDevice, label: String = device.name) {
         LanStatus.Online -> if (device.allowed) stringResource(R.string.link_online, device.sessions.size)
             else stringResource(R.string.link_await)
         LanStatus.Connecting -> stringResource(R.string.link_connecting)
-        LanStatus.Offline -> stringResource(R.string.link_offline)
+        LanStatus.Offline -> stringResource(if (relayed) R.string.device_relay_offline else R.string.link_offline)
         LanStatus.Revoked -> stringResource(R.string.link_revoked)
         LanStatus.Untrusted -> stringResource(R.string.link_untrusted)
     }, color = MaterialTheme.colorScheme.primary)
