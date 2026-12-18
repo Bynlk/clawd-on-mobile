@@ -5,12 +5,16 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.49</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 49 次更新 · 系统桌宠窗口回归　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.50</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 50 次更新 · 系统桌宠长时隔离回归　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l50">2026-12-18 · 50 · 系统桌宠长时隔离回归</h3>
+<ul>
+<li>同一签名体验包通过 MuMu 60 分钟桌宠回归，覆盖亮屏跨应用、息屏停查、亮屏恢复、停用清理并记录 PSS。</li>
+</ul>
 <h3 id="l49">2026-12-18 · 49 · 系统桌宠窗口回归</h3>
 <ul>
 <li>复用 0.48 体验包完成 MuMu 系统桌宠窗口回归，覆盖拖开选源遮挡、四边四角、横竖屏互转及两种方向的透明首击。</li>
@@ -301,7 +305,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.49 · 2026-12-18 · 系统桌宠窗口回归 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.50 · 2026-12-18 · 系统桌宠长时隔离回归 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -642,6 +646,10 @@
 <p>验收依次录制 128 dp 遮住选源文字，从可见实体拖开后两个同名来源及配对编号完整可读、可实际选择。在本地测试页覆盖四边与角落，尝试拖出屏幕后仍能从可见实体拖回。近边缘执行竖转横与横转竖，记录方向与分辨率，确认窗口仍在可用范围且可拖。在两种方向中用静止画面和窗口边界证明测试点处于窗内透明区，从零开始单击一次，让浏览器探针记录可信事件及计数 0 到 1。</p>
 <p>交互会话独占 MuMu 和隔离来源，采集原片、触摸记录及坐标时间线，结束后恢复实例测试设置并停止服务。后端核对 APK 哈希、自动化基线、证据与三文档，固定审查与独立盲审分开。此轮只补回归证据，若发现实测故障，先记录复现并交独立修复。范围为隔离模拟器的实际系统窗口。</p>
 <p>0.49 隔离系统窗口回归完成。MuMu 1 Android 15 使用 0.48 同一签名包，128 dp 桌宠拖开后可读并实选同名 #5/#6。横屏四边与四角拖出后仍可拉回，近边缘横竖互转后仍可拖。横竖屏透明区分别从零首击，探针均记录可信按钮事件且计数到 1。原片、窗口边界、时间线和触摸记录见 companion/.work/mumu-49。旧隔离身份已销毁，使用新测试配对。已停止隔离端并还原模拟器测试设置。两位独立盲审通过，右缘仍可能挡住部分设置。实体设备仍待验证。</p>
+<p>0.50 · A16 系统桌宠长时隔离回归。复用 0.48 签名体验包、独占 MuMu 1 Android 15 和隔离 LAN 来源。0.25 仅有短时 PSS 样本。本轮用同一尺寸和角色保持桌宠运行 60 分钟，前后台及息屏每个阶段记录时间和状态。</p>
+<p>前台确认桌宠及隔离请求正常，再切离应用保持亮屏至少 40 分钟。随后熄屏至少 10 分钟，核对稳定期无新增有效工作状态请求。亮屏后恢复工作动画与请求，直至总时长满 60 分钟。亮屏允许目标端计数按工作态至少间隔 1.5 秒、空闲至少间隔 2.5 秒增加，采样边界可相差一笔，非目标端在指定模式稳定期间应无新增。息屏与停止允许此前已有的一笔完成，过渡后连续至少 10 秒零增长，息屏余下期间保持零增长。亮屏后在已知网络正常条件下 30 秒内恢复请求及对应动作。每分钟采集应用 PSS，记录窗口、服务与请求计数，检查进程异常退出、持续不可恢复增长和恢复异常。手动停止后核对窗口和服务移除，等待至少一个轮询间隔确认请求停止。</p>
+<p>交互会话独占 MuMu，使用合成来源和应用正式控制，采集原片关键片段、脱敏时间线和 PSS 样本，保留带采样时间的 PSS 曲线，禁止换算为耗电。出现异常保留现场记录，先结束该轮并控制性停止桌宠；恢复后另起完整一轮，保留失败记录。结束清理本轮新隔离端、临时凭据和探针，恢复实例测试设置。后端复核 APK 哈希、实测边界及三文档，固定审查和盲审分别完成。结论仅覆盖模拟器所见运行和内存，实体电量及旧系统另验。</p>
+<p>0.50 隔离长时回归完成。MuMu 1 Android 15 使用 0.48 同一签名包与新隔离来源，运行 60 分 0.73 秒。亮屏跨应用 40 分 0.30 秒，A 从 5 到 1600，B 保持 0。息屏 10 分 0.74 秒，过渡采样时 A 已到 1601，随后零增长。亮屏后 0.85 秒观测到查询恢复，关键录屏可见工作动画。手动停止后窗口数为 0、服务关闭，14.42 秒连续采样中 A 保持 1998、B 保持 0。62 个 PSS 样本来自同一进程，起始 101477 KiB、峰值 109786 KiB、停后 100055 KiB。曲线、计数、时间线和原片见 companion/.work/mumu-50。本轮两条配对已从应用移除，隔离端已停止，临时凭据和探针已清理。固定独立复核和两人视频盲审通过。视频仅支持抽样画面，恢复延迟和时长依据时间线。记录限于模拟器及隔离端，PSS 不作耗电或实体设备结论。</p>
 <h3>P2 · 实时会话工作台</h3>
 <p>按第 07 章继续。复用已授权的会话摘要渠道，限定为工作状态、需关注提示和更新时间，拒绝正文与命令。新增状态必须按设备显式授权，不自动扩展旧授权。上游状态只能证明最近事件，不能当作仍有效的审批。Android 近期列表与树形优先展示中断、提示，支持筛选和一键定位；保留同名电脑隔离及无数据回退。</p>
 <p>修改 host 的摘要适配与授权面板、插件白名单、Android 会话模型与浏览页、测试。验收旧版字段缺失、未知状态、取消授权、更新重排、搜索、无结果与设备断线，检查真实插件到 JVM 的状态变化。风险为状态过时、越权及动态列表误触。禁止启动真实终端。</p>
@@ -1046,4 +1054,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.49</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.50</footer></main></div></body></html>
