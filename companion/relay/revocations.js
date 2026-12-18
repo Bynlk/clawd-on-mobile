@@ -103,4 +103,4 @@ function guard(config, relay, onFault = () => {}) {
   return { ...relay, listen, close };
 }
 
-module.exports = { guard, protect, revoke };
+module.exports = { guard, protect, revoke, readState };

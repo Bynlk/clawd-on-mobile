@@ -18,6 +18,21 @@ node companion/relay/private-start.js 192.168.1.10 8443 $pin "$HOME/clawd-privat
 3. 将 `android.json` 安全交给手机，在设备页给原电脑导入。不要分享整个目录。导入成功后清理传输副本。只在需要时选择记住中继。
 4. 用 Ctrl+C 停止。后续用 `node companion/relay/self-host.js serve "$HOME/clawd-private/server.json"` 启动原配置。地址变更或证书到期前，使用新目录重新生成配置，停用旧路由后在两端核对并重新导入。私网快速启动尚无自动续证，也没有验证公网可用性。
 
+## 私网证书续期
+
+私网快速启动生成的单路由配置可用以下命令检查和续签。示例使用已经启用持续撤权的服务器文件，第二个路径是含原始 `desktop.json`、`desktop-ca.pem` 和 `android.json` 的受控目录。尚未升级到 v2 时可直接指定原始服务器文件。请将两端凭据保存在安全位置，避免从不受信任的路径导入。
+
+```powershell
+$server = "$HOME/clawd-protected/server.json"
+node companion/relay/renew.js status $server
+node companion/relay/renew.js renew $server "$HOME/clawd-private" "$HOME/clawd-renewed"
+node companion/relay/self-host.js check "$HOME/clawd-renewed/server.json"
+```
+
+检查会显示指纹、到期时间和剩余完整天数。剩余不超过 14 天、过期或尚未生效时返回退出码 3。续期可在原服务运行时进行，使用新私钥和 90 天自签名证书，先在临时端口验证，再写入新目录。原证书已过期仍可离线续签。原路由、两端凭据、配对指纹和 v2 撤权目录保留，已撤权路由禁止续签。
+
+预检通过后，停止原服务，用新服务器文件运行 `serve`。电脑停用旧中继，手机恢复直连，分别导入新目录里的对应文件，核对新指纹和原电脑身份。遇到故障时可在旧证书仍然有效且撤权记录保持最新的情况下切回旧服务和旧端点文件。若两端原配置丢失或泄露，请撤销并重新生成路由。此工具不适用于外部 CA 证书、多路由或自动续期。
+
 ## 准备配置
 
 使用 Node.js 22 或更高版本。运营方准备 TLS 证书链和与叶证书匹配的私钥。证书应匹配客户端将使用的 IP 或域名。私钥、配置和端点凭据由运行账户保管。

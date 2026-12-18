@@ -107,4 +107,4 @@ async function main(args) {
 }
 
 if (require.main === module) void main(process.argv.slice(2));
-module.exports = { startPrivate };
+module.exports = { startPrivate, certificate, probe };
