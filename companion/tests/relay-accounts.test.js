@@ -172,6 +172,35 @@ test("loopback management rejects forged origins, oversized input, invalid roles
   assert.equal((await f.call(admin, "list")).invites.length, 0);
 });
 
+test("local administration serves only fixed resources without secrets, cross-site access or caches", async t => {
+  const f = await fixture(t);
+  const origin = "http://127.0.0.1:" + f.service.port;
+  const page = await fetch(origin);
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+  assert.match(page.headers.get("content-security-policy"), /script-src 'self'/);
+  assert.equal(page.headers.get("cache-control"), "no-store");
+  assert.equal(page.headers.get("x-frame-options"), "DENY");
+  const html = await page.text();
+  assert.ok(html.includes(f.bootstrap().manager) && !html.includes(f.bootstrap().secret));
+  for (const uri of ["/manager.sqlite", "/manager.json", "/relay.key", "/console.js?x=1", "/api",
+    "/lucide/../../manager.js", "/%2e%2e%2fmanager.js", "/" + path.basename(f.service.bootstrapFile)]) {
+    assert.equal((await fetch(origin + uri)).status, 404);
+  }
+  for (const uri of ["/console.js", "/console.css", "/icon.png", "/icons/monitor.svg"]) {
+    const asset = await fetch(origin + uri);
+    assert.equal(asset.status, 200);
+    assert.equal(asset.headers.get("cache-control"), "no-store");
+  }
+  const raw = await new Promise((resolve, reject) => {
+    const socket = net.createConnection(f.service.port, host, () =>
+      socket.end("GET / HTTP/1.1\r\nHost: untrusted.invalid\r\nConnection: close\r\n\r\n"));
+    let text = "";
+    socket.on("data", data => { text += data; }).on("end", () => resolve(text)).on("error", reject);
+  });
+  assert.match(raw, /^HTTP\/1\.1 403/);
+});
+
 test("corrupt revocation state stops the managed relay and blocks further startup", async t => {
   const f = await fixture(t);
   fs.writeFileSync(path.join(f.dir, "revocations", "bad"), "invalid");

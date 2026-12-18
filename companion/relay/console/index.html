@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN" data-manager="MANAGER_ID">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>中继管理 · Clawd</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/console.css">
+  <script src="/console.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="container bar">
+      <div class="brand"><img src="/icon.png" width="36" height="36" alt="">Clawd <span>中继管理</span></div>
+      <div id="account" hidden>
+        <span id="name"></span>
+        <button id="logout" class="quiet" title="退出登录" aria-label="退出登录"><i class="log-out"></i></button>
+      </div>
+    </div>
+  </header>
+  <main class="container">
+    <section id="entry">
+      <div class="intro">
+        <img src="/icon.png" width="88" height="88" alt="">
+        <h1>登录中继</h1>
+        <p id="serviceId" class="mono"></p>
+      </div>
+      <input type="file" id="credential" accept=".json,application/json" hidden>
+      <button id="choose" class="primary"><i class="file-key"></i>选择登录文件或邀请</button>
+      <form id="enroll" hidden autocomplete="off">
+        <label for="username">账户名称</label>
+        <input id="username" maxlength="40" required>
+        <button id="saveLogin" type="submit" class="primary"><i class="download"></i>下载登录文件</button>
+        <button id="redeem" type="button" class="primary" hidden><i class="check"></i>已保存，确认绑定</button>
+        <button id="back" type="button" class="quiet">取消</button>
+      </form>
+      <noscript>管理页需要启用 JavaScript。</noscript>
+    </section>
+    <section id="workspace" hidden>
+      <div class="heading">
+        <h1 id="pageTitle">我的设备</h1>
+        <div class="actions">
+          <button class="quiet" id="refresh" title="刷新" aria-label="刷新"><i class="refresh-cw"></i></button>
+          <button class="primary" id="newDevice"><i class="plus"></i>添加设备</button>
+          <button class="primary" id="newInvite" hidden><i class="user-round-plus"></i>签发邀请</button>
+        </div>
+      </div>
+      <details id="server">
+        <summary><i class="server"></i><b id="address" class="mono"></b><span id="expiry"></span><i class="chevron-down"></i></summary>
+        <div class="certificate"><i class="shield-check"></i><span>SHA-256</span><code id="fingerprint"></code></div>
+      </details>
+      <nav aria-label="管理范围">
+        <button data-view="routes" aria-current="page"><i class="monitor"></i>设备<span id="routeCount"></span></button>
+        <button data-view="members" hidden><i class="users"></i>成员<span id="memberCount"></span></button>
+        <button data-view="invites" hidden><i class="ticket"></i>邀请<span id="inviteCount"></span></button>
+      </nav>
+      <div id="results"></div>
+      <div class="foot"><span id="updated"></span><span id="role"></span></div>
+    </section>
+    <p id="status" role="status" hidden></p>
+  </main>
+  <dialog id="modal" aria-labelledby="dialogTitle">
+    <div class="dialog-head">
+      <h2 id="dialogTitle"></h2>
+      <button id="close" class="quiet" title="关闭" aria-label="关闭"><i class="x"></i></button>
+    </div>
+    <div id="content"></div>
+    <p role="alert" id="dialogError" hidden></p>
+  </dialog>
+</body>
+</html>

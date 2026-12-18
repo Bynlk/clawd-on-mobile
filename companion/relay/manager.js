@@ -9,6 +9,7 @@ const { validPort } = require("./client");
 const { interfaces } = require("../host/mobile");
 const { readRelayConfig, prepareRelay } = require("./self-host");
 const { initializeAccounts, openAccounts, createAccounts, ActionError } = require("./accounts");
+const { serveConsole } = require("./console");
 
 function privateAddress(address) {
   return address === host || interfaces().includes(address);
@@ -44,7 +45,9 @@ function managementServer(identity, accounts, now, fault) {
     const fail = (code, error) => send(code, { error });
     const authority = host + ":" + req.socket.localPort;
     const h = req.headers;
-    if (req.socket.remoteAddress !== host || h.host !== authority || h.origin !== "http://" + authority ||
+    if (req.socket.remoteAddress !== host || h.host !== authority) return fail(403, "denied");
+    if (req.method === "GET") return serveConsole(req, res, identity);
+    if (h.origin !== "http://" + authority ||
         req.method !== "POST" || req.url !== "/api" || h["x-clawd-manager"] !== identity ||
         req.headersDistinct.authorization?.length !== 1 || h["transfer-encoding"] !== undefined ||
         h["content-type"] !== "application/json") return fail(403, "denied");
