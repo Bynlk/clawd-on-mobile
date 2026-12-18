@@ -84,6 +84,7 @@
     const managed = state.managedCodex;
     const managedQuestion = managed?.question;
     const zh = core.state.snapshot?.lang === "zh";
+    if (!managedQuestion || managedForm?.id !== managedQuestion.id) managedForm = undefined;
     if (state.chatError) row(chat, chatError).descriptionElement.setAttribute("role", "alert");
     if (state.questionError) row(question, questionError).descriptionElement.setAttribute("role", "alert");
     if (state.approvalError) row(approval, approvalError).descriptionElement.setAttribute("role", "alert");
@@ -125,11 +126,18 @@
       }
       if (managed.reply) row(zh ? "Codex 回复" : "Codex reply", managed.reply);
       if (managed.unsupported) row(title, zh ? "这个请求需要其他交互方式。可停止当前计划。" : "This request needs a different interaction. You can stop this plan.");
-      if (managedQuestion?.prompts) {
-        const picks = managedForm?.id === managedQuestion.id ? managedForm.picks : Array(managedQuestion.prompts.length).fill(-1);
-        row(zh ? "Codex 问卷" : "Codex questionnaire",
+      if (managedQuestion?.prompts || managedQuestion?.kind === "question" && managedQuestion.freeText) {
+        const prompts = managedQuestion.prompts ?? [managedQuestion];
+        const picks = managedForm?.picks ?? Array(prompts.length).fill(-1);
+        let confirmation;
+        const canSend = () => picks.every((pick, index) => typeof pick === "string"
+          ? pick.trim().length > 0 && pick.isWellFormed() && !prompts[index].options.some(option => option.label === pick.trim()) &&
+            !/[\p{Cc}\p{Cf}]/u.test(pick)
+          : pick >= 0);
+        row(prompts.length > 1 ? (zh ? "Codex 问卷" : "Codex questionnaire") : "Codex",
           managedQuestion.shared ? (zh ? "已分享给一台手机。" : "Shared with one phone.") : "");
-        managedQuestion.prompts.forEach((prompt, step) => {
+        prompts.forEach((prompt, step) => {
+          const optionButtons = [];
           row(prompt.question);
           prompt.options.forEach((option, choice) => {
             const selected = picks[step] === choice;
@@ -139,12 +147,38 @@
                 core.ops.requestRender({ content: true, preserveScroll: true });
               });
             select.setAttribute("aria-pressed", String(selected));
+            optionButtons.push(select);
           });
+          if (prompt.freeText) {
+            const name = zh ? "自定义回答" : "Custom answer";
+            const field = row(name);
+            const input = document.createElement("input");
+            input.type = "text";
+            input.maxLength = 400;
+            input.value = typeof picks[step] === "string" ? picks[step] : "";
+            input.setAttribute("aria-label", name + " · " + prompt.question);
+            input.setAttribute("data-settings-focus-key", "lan-codex-custom-" + step);
+            input.addEventListener("input", () => {
+              picks[step] = input.value;
+              managedForm = { id: managedQuestion.id, picks };
+              for (const option of optionButtons) {
+                option.setAttribute("aria-pressed", "false");
+                option.textContent = zh ? "选择" : "Select";
+              }
+              if (confirmation) confirmation.disabled = !canSend();
+            });
+            field.controlElement.appendChild(input);
+          }
         });
-        button(row(zh ? "提交整组" : "Submit all answers"), zh ? "确认" : "Confirm", "codex-form-confirm", () => {
+        const caption = prompts.length > 1 ? (zh ? "提交整组" : "Submit all answers") : (zh ? "提交回答" : "Submit answer");
+        confirmation = button(row(caption), zh ? "确认" : "Confirm", "codex-form-confirm", () => {
+          if (!canSend()) return;
+          const answers = picks.map(pick => typeof pick === "string" ? pick.trim() : pick);
           managedForm = undefined;
-          act({ op: "managedCodexFormAnswer", requestId: managedQuestion.id, choices: picks });
-        }).disabled = picks.some(choice => choice < 0);
+          act(prompts.length > 1 ? { op: "managedCodexFormAnswer", requestId: managedQuestion.id, choices: answers }
+            : { op: "managedCodexAnswer", requestId: managedQuestion.id, choice: answers[0] });
+        });
+        confirmation.disabled = !canSend();
       } else if (managedQuestion) {
         const selection = managedChoice?.id === managedQuestion.id ? managedChoice.index : -1;
         const command = managedQuestion.kind === "command";

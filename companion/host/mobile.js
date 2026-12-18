@@ -10,6 +10,12 @@ function interfaces() {
 }
 
 // Never forward renderer-supplied payloads. Only the host can inject session data.
+function managedChoice(value) {
+  return (Number.isInteger(value) && value >= 0 && value < 8) ||
+    (typeof value === "string" && value.length <= 400 && value.length > 0 && value === value.trim() &&
+      value.isWellFormed() && !/[\p{Cc}\p{Cf}]/u.test(value));
+}
+
 function control(input) {
   const { op, host, id, allowed } = input || {};
   if (op === "start" && interfaces().includes(host)) return { op, host };
@@ -18,12 +24,12 @@ function control(input) {
   if (op === "managedCodexPrompt" && typeof input.prompt === "string" && input.prompt.length <= 4000 &&
       input.prompt.trim() && !/[\p{Cc}\p{Cf}]/u.test(input.prompt)) return { op, prompt: input.prompt.trim() };
   if (op === "managedCodexAnswer" && typeof input.requestId === "string" && /^[a-f0-9]{32}$/.test(input.requestId) &&
-      Number.isInteger(input.choice) && input.choice >= 0 && input.choice < 8) {
+      managedChoice(input.choice)) {
     return { op, requestId: input.requestId, choice: input.choice };
   }
   if (op === "managedCodexFormAnswer" && typeof input.requestId === "string" && /^[a-f0-9]{32}$/.test(input.requestId) &&
       Array.isArray(input.choices) && input.choices.length >= 2 && input.choices.length <= 4 &&
-      input.choices.every(choice => Number.isInteger(choice) && choice >= 0 && choice < 8)) {
+      input.choices.every(managedChoice)) {
     return { op, requestId: input.requestId, choices: [...input.choices] };
   }
   if (["questionsEnabled", "approvalsEnabled"].includes(op) && typeof allowed === "boolean") return { op, allowed };

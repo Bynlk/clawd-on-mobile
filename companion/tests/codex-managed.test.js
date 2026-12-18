@@ -145,3 +145,35 @@ test("managed questionnaires hide from old clients and return all selections und
     id: 20, result: { answers: { first_key: { answers: ["B"] }, second_key: { answers: ["A"] } } },
   }]);
 });
+
+test("managed questions and forms only accept bounded custom text on a native Other choice", async t => {
+  const f = fixture(t);
+  await f.codex.start(f.config);
+  await f.codex.prompt("Plan a custom answer fixture");
+  const options = [{ label: "A" }, { label: "B" }];
+  const first = { id: "first", question: "First question", options, isOther: true };
+  const second = { id: "second", question: "Second question", options, isOther: false };
+  f.signal({ id: 21, method: "item/tool/requestUserInput", params: { threadId: thread, turnId: turn, questions: [first, second] } });
+  const { id } = f.codex.snapshot().question;
+  await f.codex.share(id, phone, async () => true, () => true);
+  const card = f.codex.request({ op: "questionForms", deviceId: phone });
+  assert.equal(card.prompts[0].freeText, true);
+  assert.equal(card.prompts[1].freeText, undefined);
+  const packet = { op: "answerQuestionForm", deviceId: phone, requestId: id };
+  for (const answers of [
+    [{ mask: 1 }, { mask: 0, text: "forbidden" }], [{ mask: 2, text: "mixed" }, { mask: 1 }],
+    [{ mask: 0, text: "A" }, { mask: 2 }], [{ mask: 0, text: "x".repeat(401) }, { mask: 2 }],
+  ]) assert.deepEqual(f.codex.request({ ...packet, answers }), { ok: false, error: "denied" });
+  assert.deepEqual(f.codex.request({ ...packet, answers: [{ mask: 0, text: "自定义答复" }, { mask: 2 }] }),
+    { ok: true, status: "accepted" });
+  assert.deepEqual(f.outgoing.find(value => value.id === 21), {
+    id: 21, result: { answers: { first: { answers: ["自定义答复"] }, second: { answers: ["B"] } } },
+  });
+  f.signal({ id: 22, method: "item/tool/requestUserInput", params: { threadId: thread, turnId: turn, questions: [first] } });
+  const next = f.codex.snapshot().question.id;
+  await f.codex.share(next, phone, async () => true, () => true);
+  const answer = { op: "answerQuestionText", deviceId: phone, requestId: next, choice: 0, text: "Once" };
+  assert.deepEqual(f.codex.request({ ...answer, choice: 1 }), { ok: false, error: "denied" });
+  assert.deepEqual(f.codex.request(answer), { ok: true, status: "accepted" });
+  assert.equal(f.codex.request(answer), null);
+});

@@ -23,7 +23,7 @@ function questionPrompt(question) {
     labels.add(option.label);
     options.push({ label: option.label, ...(option.description ? { description: option.description } : {}) });
   }
-  return { key: question.id, question: question.question, options };
+  return { key: question.id, question: question.question, options, freeText: question.isOther === true };
 }
 
 function questionView(input) {
@@ -46,16 +46,21 @@ function commandView(input, owner) {
   return { kind: "command", question: command, cwd, refuse, options: [{ label: "Allow once" }, { label: "Deny" }] };
 }
 
-function formIndices(answers) {
+function formSelections(answers) {
   if (!Array.isArray(answers) || answers.length < 2 || answers.length > 4) return null;
-  const indices = [];
+  const selections = [];
   for (const part of answers) {
     const mask = part?.mask;
-    if (!Number.isInteger(mask) || mask < 1 || mask > 128 || (mask & (mask - 1)) !== 0 || Object.keys(part).length !== 1)
+    if (mask === 0 && typeof part.text === "string" && Object.keys(part).length === 2) {
+      selections.push(part.text);
+      continue;
+    }
+    if (!Number.isInteger(mask) || mask < 1 || mask > 128 || (mask & (mask - 1)) !== 0 ||
+        Object.keys(part).length !== 1)
       return null;
-    indices.push(Math.log2(mask));
+    selections.push(Math.log2(mask));
   }
-  return indices;
+  return selections;
 }
 
 function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, now = () => performance.now() }) {
@@ -216,7 +221,7 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
     const base = { id: item.token, sessionId: createHash("sha256").update(item.owner.thread).digest("hex") };
     if (item.kind === "command") return { ...base, tool: "CodexCommand", command: item.question };
     const promptWire = prompt => ({ question: "Codex · " + prompt.question, options: prompt.options,
-      ...(extended ? { multiple: false, agent: "Codex" } : {}) });
+      ...(extended ? { multiple: false, agent: "Codex", ...(prompt.freeText ? { freeText: true } : {}) } : {}) });
     return item.prompts.length > 1 ? { ...base, prompts: item.prompts.map(promptWire) } : { ...base, ...promptWire(item) };
   }
 
@@ -224,9 +229,9 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
     const item = current(token);
     const device = recipient(deviceId);
     if (!item || item.kind !== kind || item.device || !device) return false;
-    const request = { kind, agent: "Codex", target: wire(item).sessionId, question: item.question,
+    const request = { kind, agent: "Codex", target: wire(item).sessionId, question: item.question, freeText: item.freeText,
       options: item.options, cwd: item.cwd,
-      ...(item.prompts?.length > 1 ? { prompts: item.prompts.map(({ question, options }) => ({ question, options })) } : {}) };
+      ...(item.prompts?.length > 1 ? { prompts: item.prompts.map(({ question, options, freeText }) => ({ question, options, freeText })) } : {}) };
     if (await confirm({ device, request }) !== true || current(token) !== item || item.device || !ownerStillCurrent() ||
         recipient(deviceId)?.lease !== device.lease) return false;
     item.device = { id: deviceId, lease: device.lease };
@@ -240,9 +245,11 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
     }
     const indices = item.prompts.length === 1 ? [choice] : choice;
     if (!Array.isArray(indices) || indices.length !== item.prompts.length) return null;
-    const pairs = item.prompts.map(({ key, options }, i) => {
-      const index = indices[i];
-      return Number.isInteger(index) && options[index]?.label ? [key, { answers: [options[index].label] }] : null;
+    const pairs = item.prompts.map(({ key, options, freeText }, i) => {
+      const choice = indices[i];
+      const label = Number.isInteger(choice) ? options[choice]?.label :
+        freeText && text(choice, 400) && !options.some(option => option.label === choice) ? choice : null;
+      return label ? [key, { answers: [label] }] : null;
     });
     return pairs.every(Boolean) ? { answers: Object.fromEntries(pairs) } : null;
   }
@@ -273,9 +280,13 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
     const grouped = item.prompts?.length > 1;
     if (inboxOps.has(input.op) && (input.op === "commandApprovals") === command && Object.keys(input).length === 2)
       return grouped && input.op !== "questionForms" ? null : wire(item, input.op !== "questions");
+    if (!command && !grouped && input.op === "answerQuestionText" && input.requestId === item.token) {
+      return input.choice === 0 && typeof input.text === "string" && Object.keys(input).length === 5 && decide(item, input.text)
+        ? { ok: true, status: "accepted" } : denied;
+    }
     const op = command ? "answerCommandApproval" : grouped ? "answerQuestionForm" : "answerQuestion";
     if (input.op !== op || input.requestId !== item.token) return null;
-    const answer = grouped ? formIndices(input.answers) : input.choice;
+    const answer = grouped ? formSelections(input.answers) : input.choice;
     return Object.keys(input).length === 4 && decide(item, answer) ? { ok: true, status: "accepted" } : denied;
   }
 
@@ -287,8 +298,8 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
       return { state: run ? (run.opening ? "opening" : run.turn || run.starting ? "busy" : "ready") : failure ? "failed" : "stopped",
         allowCommands: run?.allowCommands === true, unsupported: run?.unsupported === true, reply: run?.reply ?? null,
         question: item ? { id: item.token, kind: item.kind, question: item.question,
-          options: item.options, shared: Boolean(item.device), ...(item.prompts?.length > 1 ? {
-            prompts: item.prompts.map(({ question, options }) => ({ question, options })),
+          options: item.options, freeText: item.freeText === true, shared: Boolean(item.device), ...(item.prompts?.length > 1 ? {
+            prompts: item.prompts.map(({ question, options, freeText }) => ({ question, options, freeText })),
           } : {}) } : null };
     } };
 }
