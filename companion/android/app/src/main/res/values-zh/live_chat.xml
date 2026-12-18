@@ -1,6 +1,7 @@
 <resources>
     <string name="live_chat_write">可发送消息</string>
     <string name="live_chat_read">电脑仅授权查看此对话。</string>
+    <string name="live_chat_relay">当前通过你的中继连接</string>
     <string name="live_chat_back">返回会话</string>
     <string name="live_chat_unavailable">暂时无法读取对话。正在重新连接，请确认电脑仍在共享。</string>
     <string name="live_chat_empty">还没有对话记录</string>

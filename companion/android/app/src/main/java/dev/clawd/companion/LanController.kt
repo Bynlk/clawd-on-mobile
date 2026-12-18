@@ -408,8 +408,10 @@ internal class LanController(
     private var expiry: Job? = null
     val chat = LanChat(client, receiptLedger, { relayPath(it.pin) }) { row, write ->
         val current = visibleSessions(devices).find { it.stableKey == row.stableKey }
+        val relayed = usesRelay(row.deviceId)
         if (!foreground || busy || current?.chat == null || current.chatEpoch != row.chatEpoch || current.chat != row.chat ||
-            (usesRelay(row.deviceId) && (write || current.chat != "read" || current.chatEpoch == null)) ||
+            (relayed != (devices.singleOrNull { it.id == row.deviceId }?.relayed == true)) ||
+            (relayed && current.chatEpoch == null) ||
             (write && (current.chat != "write" || current.activity == "attention"))) null
         else peers.singleOrNull { it.pin == row.deviceId }
     }
@@ -528,8 +530,9 @@ internal class LanController(
                                     val endpoint = path.endpointFor(peer)
                                     val routed = syncRelay?.invoke(peer, endpoint)
                                         ?: client.syncThroughRelay(peer, endpoint)
-                                    routed.copy(sessions = routed.sessions.map {
-                                        if (it.chat == "read" && it.chatEpoch?.let(messageId::matches) == true) it.copy(reply = null)
+                                    routed.copy(relayed = true, sessions = routed.sessions.map {
+                                        val allowedChat = it.chat == "read" || (it.chat == "write" && routed.relayCanWrite)
+                                        if (allowedChat && it.chatEpoch?.let(messageId::matches) == true) it.copy(reply = null)
                                         else it.copy(chat = null, chatEpoch = null, reply = null)
                                     })
                                 }

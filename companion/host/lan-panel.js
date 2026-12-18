@@ -298,17 +298,23 @@
       if (lan.relayReads && device.relayOnline && device.allowed && state.targets?.length) {
         const zh = core.state.snapshot?.lang === "zh";
         const expanded = relayDevice === id;
-        const title = zh ? "中继只读历史" : "Relay history (read-only)";
+        const canWrite = lan.relayWrites && device.relayInteractive;
+        const title = canWrite ? (zh ? "中继会话授权" : "Relay session access")
+          : (zh ? "中继只读历史" : "Relay history (read-only)");
+        const writable = zh ? "中继允许发送" : "Relay sending allowed";
         button(row(title + " · " + device.code), expanded ? hideChat : select, "relay-read-device-" + id, () => {
           relayDevice = expanded ? null : id;
           core.ops.requestRender({ content: true, preserveScroll: true });
         });
         for (const target of state.targets) {
           const reading = device.relayReads?.includes(target.id);
-          if (!expanded && !reading) continue;
-          const line = row(target.project, target.title + (reading ? " · " + title : ""));
-          button(line, reading ? disconnect : read, "relay-read-" + id + "-" + target.id,
-            () => act({ op: "relayHistory", id, sessionId: target.id, allowed: !reading }));
+          const writing = device.relayWrites?.includes(target.id);
+          if (!expanded && !reading && !writing) continue;
+          const line = row(target.project, target.title + (writing ? " · " + writable : reading ? " · " + read : ""));
+          const grant = (allowed, mode) => act({ op: "relayHistory", id, sessionId: target.id, allowed, ...(mode ? { mode } : {}) });
+          if (!reading) button(line, read, "relay-read-" + id + "-" + target.id, () => grant(true));
+          if (canWrite && !writing) button(line, write, "relay-write-" + id + "-" + target.id, () => grant(true, "write"));
+          if (reading || writing) button(line, disconnect, "relay-end-" + id + "-" + target.id, () => grant(false));
         }
       }
       if (lan.running && device.online && device.allowed && (state.choices?.length || device.replySessionId)) {

@@ -2,7 +2,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { createHash } = require("node:crypto");
+const { createHash, randomBytes } = require("node:crypto");
 const { summaries, attention, recentNotice, marked } = require("./mobile");
 const { createHistory } = require("./history");
 
@@ -99,13 +99,15 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
     dispatch(relay ? { op: "relayHistory", id, sessionId, allowed: false } : { op: "chat", id, sessionId, mode: null });
   }
   function published(device, grant) {
-    return grant.relay ? device?.relayLease === grant.lease && device?.relayReads?.includes(grant.sessionId)
+    return grant.relay ? device?.relayLease === grant.lease &&
+      (grant.mode === "write" ? device?.relayWrites : device?.relayReads)?.includes(grant.sessionId)
       : device?.chats?.[grant.sessionId] === grant.mode;
   }
   function reconcile(lan) {
     for (const [k, grant] of grants) {
       const d = lan?.devices.find(x => x.id === grant.deviceId);
-      if (!lan?.running || !d?.allowed || !(grant.relay ? lan.relayReads && d.relayOnline && d.relayLease === grant.lease : d.online) ||
+      if (!lan?.running || !d?.allowed || !(grant.relay ? lan.relayReads && d.relayOnline && d.relayLease === grant.lease &&
+          (grant.mode !== "write" || (lan.relayWrites && d.relayInteractive)) : d.online) ||
           (grant.active && !published(d, grant))) {
         grants.delete(k);
       } else if (published(d, grant)) grant.active = true;
@@ -113,6 +115,7 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
   }
   function access(grant, snapshot) {
     if (!grant || grants.get(key(grant.deviceId, grant.sessionId, grant.relay)) !== grant ||
+        (grant.relay && grant.mode === "write" && !getLan()?.relayWrites) ||
         !published(device(grant.deviceId, grant.relay), grant)) return null;
     const item = target(grant.sessionId, snapshot);
     try {
@@ -129,7 +132,9 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
     if (mode === null) return revoke(id, sessionId, relay);
     const item = target(sessionId);
     const d = device(id, relay);
-    if (!item || !d || confirming || !(relay ? mode === "read" && d.relayLease : ["read", "write"].includes(mode))) throw Error("Unavailable");
+    const available = relay ? d?.relayLease &&
+      (mode === "read" || (mode === "write" && d.relayInteractive && getLan()?.relayWrites)) : ["read", "write"].includes(mode);
+    if (!item || !d || confirming || !available) throw Error("Unavailable");
     confirming = { deviceId: id, sessionId, relay, cancelled: false };
     try {
       const name = identity(item.t);
@@ -142,10 +147,16 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
       const proof = mode === "write" ? await delivery.bind(pinned, peers()) : null;
       if (mode === "write" && !proof) throw Error("Read only");
       const latest = target(sessionId);
-      if (fileKey(file) !== original || confirming.cancelled || !latest || identity(latest.t) !== name || !device(id, relay) || !stillValid()) throw Error("Changed");
-      grants.set(key(id, sessionId, relay), { deviceId: id, sessionId, identity: name, mode, relay, file, lease: d.relayLease,
+      const current = device(id, relay);
+      if (fileKey(file) !== original || confirming.cancelled || !latest || identity(latest.t) !== name || !current || !stillValid() ||
+          (relay && current.relayLease !== d.relayLease) || (relay && mode === "write" && (!current.relayInteractive || !getLan()?.relayWrites))) {
+        throw Error("Changed");
+      }
+      const epoch = relay && mode === "write" ? randomBytes(16).toString("hex") : undefined;
+      grants.set(key(id, sessionId, relay), { deviceId: id, sessionId, identity: name, mode, relay, file, lease: d.relayLease, epoch,
         proof, fileKey: original, active: false });
-      try { dispatch(relay ? { op: "relayHistory", id, sessionId, allowed: true, lease: d.relayLease } : { op: "chat", id, sessionId, mode }); }
+      try { dispatch(relay ? { op: "relayHistory", id, sessionId, allowed: true, lease: d.relayLease,
+        ...(epoch ? { mode, epoch } : {}) } : { op: "chat", id, sessionId, mode }); }
       catch (error) {
         invalidate(id, sessionId, relay);
         throw error;
@@ -155,7 +166,8 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
   async function request(r) {
     const grant = grants.get(key(r.deviceId, r.sessionId, r.relay === true));
     try {
-      if (r.relay === true && (r.op !== "history" || !r.lease || grant?.lease !== r.lease)) return denied;
+      if (r.relay === true && (!r.lease || grant?.lease !== r.lease || r.includeActivity === true ||
+          (grant?.mode === "write" && (!r.relayEpoch || grant.epoch !== r.relayEpoch)))) return denied;
       const t = access(grant);
       if (!t) return denied;
       if (r.op === "history") {

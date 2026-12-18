@@ -236,13 +236,13 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     return publish();
   }
 
-  function shareRelayHistory(id, sessionId, allowed, lease) {
+  function shareRelayHistory(id, sessionId, allowed, lease, mode = "read", epoch) {
     const device = state?.devices.find(d => d.id === id);
-    if (typeof allowed !== "boolean") throw Error("Invalid relay history permission");
+    if (typeof allowed !== "boolean" || !["read", "write"].includes(mode)) throw Error("Invalid relay chat permission");
     if (allowed && (!relayHistory || !rowsFor(device).some(row => row.id === sessionId))) {
       throw Error("Relay history unavailable");
     }
-    relayHistory?.grant(device, sessionId, allowed, lease);
+    relayHistory?.grant(device, sessionId, allowed, lease, mode, epoch);
     return publish();
   }
 
@@ -268,11 +268,13 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     if (!(historyRoute ? visit : online(device))) return failure("offline");
     const grant = (visit?.grants ?? chats.get(id))?.get(command.sessionId);
     if (!grant || (command.op !== "history" && grant.mode !== "write")) return failure("denied");
+    if (visit && command.op !== "history" && (!historyRoute.writesEnabled || !visit.interactive)) return failure("denied");
     // Legacy clients omit the field. Reject stale requests before host dispatch.
     if (Object.hasOwn(req, "chatEpoch") && req.chatEpoch !== grant.epoch) return failure("denied");
     if (visit) {
       command.relay = true;
       command.lease = visit.lease;
+      if (grant.mode === "write") command.relayEpoch = grant.epoch;
     }
     if (!requestChat) return failure("unavailable");
     const rate = (visit ? visit.rate : rates.get(id)) ?? { start: now(), count: 0, pending: 0 };
@@ -346,7 +348,9 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
           id, name, allowed, activity, pairedAt, code: hash.slice(0, 12),
           chats: Object.fromEntries(Array.from(chats.get(id) ?? [], ([sid, grant]) => [sid, grant.mode])),
           ...(relayHistory ? {
-            relayOnline: Boolean(visit), relayLease: visit?.lease, relayReads: Array.from(visit?.grants.keys() ?? []),
+            relayOnline: Boolean(visit), relayLease: visit?.lease, relayInteractive: visit?.interactive === true,
+            relayReads: Array.from(visit?.grants ?? []).filter(([, grant]) => grant.mode === "read").map(([key]) => key),
+            relayWrites: Array.from(visit?.grants ?? []).filter(([, grant]) => grant.mode === "write").map(([key]) => key),
           } : {}),
           replySessionId: currentReply({ id, lastSeen })?.sessionId ?? null,
           online: presence.has(id), lastSeen: presence.has(id) ? lastSeen : 0,
@@ -642,23 +646,25 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   }
 
   function relayRead(req, stateEpochs, historyRoute) {
-    const history = historyRoute && req?.op === "history" && Object.hasOwn(req, "chatEpoch") && !Object.hasOwn(req, "activity");
-    if (req?.v !== 1 || !secret(req.key) || (!history && (Object.keys(req).length !== 3
-      || !["sync", "syncHistory"].includes(req.op) && !(stateEpochs && req.op === "noticeState")))) {
+    const chat = historyRoute && req && Object.hasOwn(req, "chatEpoch") && !Object.hasOwn(req, "activity") &&
+      (req.op === "history" || (historyRoute.writesEnabled && ["send", "result"].includes(req.op)));
+    const interactive = historyRoute?.writesEnabled && req?.op === "syncInteractive";
+    if (req?.v !== 1 || !secret(req.key) || (!chat && (Object.keys(req).length !== 3
+      || !interactive && !["sync", "syncHistory"].includes(req.op) && !(stateEpochs && req.op === "noticeState")))) {
       return failure("denied");
     }
     const hash = digest(req.key);
     const device = state.devices.find(d => d.hash === hash);
     if (!device) return failure("revoked");
     if (req.op === "noticeState") return handleNoticeState(device, stateEpochs);
-    if (history) return handleChat(req, device, historyRoute);
+    if (chat) return handleChat(req, device, historyRoute);
     let sessions = rowsFor(device);
-    if (req.op === "syncHistory" && historyRoute) {
-      if (historyRoute.mark(device)) publish();
+    if ((interactive || req.op === "syncHistory") && historyRoute) {
+      if (historyRoute.mark(device, interactive === true)) publish();
       const grants = historyRoute.current(device)?.grants;
       sessions = sessions.map(row => {
         const grant = grants?.get(row.id);
-        return grant ? { ...row, chat: "read", chatEpoch: grant.epoch } : row;
+        return grant ? { ...row, chat: grant.mode, chatEpoch: grant.epoch } : row;
       });
     }
     return { v: 1, ok: true, name, sessions, allowed: device.allowed };
@@ -702,12 +708,12 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     socket.once("close", () => { clearTimeout(deadline); sockets.delete(socket); });
   }
 
-  function relayAcceptor(backgroundNotices = false, allowHistory = false) {
+  function relayAcceptor(backgroundNotices = false, allowHistory = false, allowWrites = false) {
     const owner = server;
     if (!owner) throw new Error("LAN inactive");
     const stateEpochs = backgroundNotices === true ? new WeakMap() : null;
     relayHistory?.close();
-    const historyRoute = allowHistory === true ? createRelayHistory(now, publish) : null;
+    const historyRoute = allowHistory === true ? createRelayHistory(now, publish, allowWrites === true) : null;
     relayHistory = historyRoute;
     const inner = tls.createServer({ key: state.key, cert: state.cert, minVersion: "TLSv1.2", handshakeTimeout: 5000 },
       socket => accept(socket, owner, stateEpochs, historyRoute));

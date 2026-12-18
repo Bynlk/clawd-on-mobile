@@ -217,6 +217,8 @@ internal fun ChatDialog(
                     Text(row.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
                     Text(listOf(row.device, row.agent, row.project).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    if (chat.usesRelay(row)) Text(stringResource(R.string.live_chat_relay),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     ActivityLabel(row)
                     when {
                         row.activity == "interrupted" -> Text(

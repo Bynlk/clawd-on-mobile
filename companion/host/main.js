@@ -22,7 +22,8 @@ async function confirmChat(win, { name, code, row, mode, relay }) {
   const { dialog, app } = require("electron");
   const zh = app.getLocale().startsWith("zh");
   const send = mode === "write";
-  const message = relay ? (zh ? "允许此手机通过中继只读此会话？" : "Allow this phone to read this session through the relay?")
+  const message = relay ? (send ? (zh ? "允许此手机通过中继读取并发送消息？" : "Allow this phone to read and send messages through the relay?")
+    : (zh ? "允许此手机通过中继只读此会话？" : "Allow this phone to read this session through the relay?"))
     : zh ? (send ? "允许读取历史、持续查看回复并发送消息？" : "允许读取历史并持续查看回复？")
       : (send ? "Allow history, live replies and sending?" : "Allow history and live replies?");
   const detail = zh ? "只授权这台手机上的这个会话。历史可能包含隐私。无需逐条确认，断开或撤销后结束。"
@@ -77,9 +78,12 @@ async function chooseDesktopRelay(win, current) {
       : ["Cancel", "Summaries", "Summaries and alerts", "Summaries and read-only history", "Summaries, alerts and read-only history"],
     message: zh ? "通过此中继向获准手机提供哪些信息？" : "What may paired, authorized phones read through this relay?",
     detail: endpoint.hostname + ":" + endpoint.port + "\nSHA-256 · " + endpoint.fingerprint,
+    checkboxLabel: zh ? "允许另行授予会话中继发送权限（需选择历史）"
+      : "Allow separate relay sending grants for sessions (requires history)", checkboxChecked: false,
   });
   return [1, 2, 3, 4].includes(review.response) && current()
-    ? { ...endpoint, backgroundNotices: [2, 4].includes(review.response), readHistory: review.response >= 3 } : null;
+    ? { ...endpoint, backgroundNotices: [2, 4].includes(review.response), readHistory: review.response >= 3,
+      ...(review.response >= 3 && review.checkboxChecked === true ? { writeChat: true } : {}) } : null;
 }
 
 async function chooseManagedCodex(win, current) {
@@ -478,9 +482,11 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
           .catch(() => ({ ...runtime.snapshot(), chatError: true }));
       }
       if (command.op === "relayHistory") {
+        const mode = command.allowed ? (command.mode === "write" ? "write" : "read") : null;
         const findDevice = () => {
           const lan = runtime.snapshot().lan;
-          return lan?.relayActive && lan.relayReads ? lan.devices.find(d => d.id === command.id) : null;
+          return lan?.relayActive && lan.relayReads && (mode !== "write" || lan.relayWrites)
+            ? lan.devices.find(d => d.id === command.id && (mode !== "write" || d.relayInteractive)) : null;
         };
         const lease = findDevice()?.relayLease;
         const generation = relayGeneration;
@@ -489,7 +495,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
           return !closed && target() === owner && generation === relayGeneration && lease && device?.relayLease === lease && canShare(device);
         };
         if (!chat || (command.allowed && !live())) throw Error("Unavailable");
-        return chat.authorize({ ...command, mode: command.allowed ? "read" : null, relay: true }, live)
+        return chat.authorize({ ...command, mode, relay: true }, live)
           .then(() => runtime.snapshot())
           .catch(() => ({ ...runtime.snapshot(), chatError: true }));
       }

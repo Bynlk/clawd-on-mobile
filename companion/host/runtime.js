@@ -137,7 +137,8 @@ function createRuntime({ onChange = () => {}, profile, onRequest, fork = launch,
     const { op, allowed, mode } = command;
     const withdrawal = op === "stop" || op === "relayStop" || op === "revoke" || op === "clearReply" ||
       ((op === "grant" || op === "activity" || op === "relayHistory") && allowed === false) ||
-      (op === "chat" && (mode === null || mode === "read"));
+      (op === "chat" && (mode === null || mode === "read")) ||
+      (op === "relayHistory" && allowed === true && mode !== "write");
     // The plugin serves cached data independently. Losing a withdrawal must
     // retire that process, even if the host already invalidated chat access.
     try {

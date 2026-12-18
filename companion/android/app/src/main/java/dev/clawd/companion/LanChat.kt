@@ -128,6 +128,10 @@ internal interface ChatTransport {
         relay: RelayEndpoint): LanHistory = throw LanFailure("denied")
     fun send(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String, text: String): String
     fun result(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String): String
+    fun sendThroughRelay(peer: LanCredentials, sessionId: String, chatEpoch: String, operationId: String,
+        text: String, relay: RelayEndpoint): String = throw LanFailure("denied")
+    fun resultThroughRelay(peer: LanCredentials, sessionId: String, chatEpoch: String, operationId: String,
+        relay: RelayEndpoint): String = throw LanFailure("denied")
 }
 
 // All controllers in one application must serialize the entire read/modify/write cycle.
@@ -178,12 +182,21 @@ internal class LanChat(
 
     suspend fun forget(deviceId: String) = ledger.update { entries -> entries.filterKeys { it.first != deviceId } }
 
-    private suspend fun <T> call(row: SessionRow, write: Boolean, block: (LanCredentials) -> T): T {
-        val peer = authorize(row, write) ?: throw LanFailure("denied")
-        val response = withContext(Dispatchers.IO) { block(peer) }
-        if (authorize(row, write) !== peer) throw LanFailure("denied")
+    private fun writableRoute(row: SessionRow, peer: LanCredentials, route: RelayPath?) =
+        authorize(row, true) === peer && relayFor(peer) === route
+
+    private suspend fun <T> call(row: SessionRow, peer: LanCredentials, route: RelayPath?, block: (RelayEndpoint?) -> T): T {
+        if (!writableRoute(row, peer, route)) throw LanFailure("denied")
+        val endpoint = route?.endpointFor(peer)
+        val response = withContext(Dispatchers.IO) {
+            if (relayFor(peer) !== route) throw LanFailure("denied")
+            block(endpoint)
+        }
+        if (!writableRoute(row, peer, route)) throw LanFailure("denied")
         return response
     }
+
+    fun usesRelay(row: SessionRow) = authorize(row, false)?.let(relayFor) != null
 
     suspend fun history(row: SessionRow, before: String?): LanHistory {
         val peer = authorize(row, false) ?: throw LanFailure("denied")
@@ -192,7 +205,6 @@ internal class LanChat(
             if (route == null) client.history(peer, row.id, row.chatEpoch, before)
             else {
                 val epoch = row.chatEpoch?.takeIf(messageId::matches) ?: throw LanFailure("denied")
-                if (row.chat != "read") throw LanFailure("denied")
                 client.historyThroughRelay(peer, row.id, epoch, before, route.endpointFor(peer))
             }
         }
@@ -253,14 +265,15 @@ internal class LanChat(
     suspend fun submit(row: SessionRow): String {
         val text = drafts[row]
         val peer = requireNotNull(authorize(row, true))
+        val route = relayFor(peer)
         require(canSendText(text) && row.activity != "attention")
         val op = UUID.randomUUID().toString().replace("-", "")
         ledger.update { entries ->
-            require(pending(row) == null && authorize(row, true) === peer && drafts[row] == text)
+            require(pending(row) == null && writableRoute(row, peer, route) && drafts[row] == text)
             entries + ((row.deviceId to row.id) to op)
         }
         val context = currentCoroutineContext()
-        if (!context.isActive || authorize(row, true) !== peer || drafts[row] != text || pending(row) != op) {
+        if (!context.isActive || !writableRoute(row, peer, route) || drafts[row] != text || pending(row) != op) {
             // No transport call has started. A cancelled preflight must not orphan a lookup.
             withContext(NonCancellable) { discard(row, op) }
             context.ensureActive()
@@ -268,34 +281,42 @@ internal class LanChat(
         }
         drafts[row] = ""
         val status = try {
-            call(row, true) { client.send(it, row.id, row.chatEpoch, op, text) }
+            call(row, peer, route) { endpoint ->
+                if (endpoint == null) client.send(peer, row.id, row.chatEpoch, op, text)
+                else client.sendThroughRelay(peer, row.id, row.chatEpoch ?: throw LanFailure("denied"), op, text, endpoint)
+            }
         } catch (failure: IOException) {
             if ((failure as? LanFailure)?.reason != "busy") return "unknown"
-            finish(row, peer, op, "failed", text)
+            finish(row, peer, route, op, "failed", text)
             throw failure
         }
-        return finish(row, peer, op, status, text)
+        return finish(row, peer, route, op, status, text)
     }
 
     suspend fun check(row: SessionRow): String {
         val op = pending(row) ?: return "unknown"
         val peer = requireNotNull(authorize(row, true))
+        val route = relayFor(peer)
         require(row.chat == "write")
-        return finish(row, peer, op, call(row, true) { client.result(it, row.id, row.chatEpoch, op) })
+        val status = call(row, peer, route) { endpoint ->
+            if (endpoint == null) client.result(peer, row.id, row.chatEpoch, op)
+            else client.resultThroughRelay(peer, row.id, row.chatEpoch ?: throw LanFailure("denied"), op, endpoint)
+        }
+        return finish(row, peer, route, op, status)
     }
 
     private suspend fun discard(row: SessionRow, op: String) {
         ledger.update { if (pending(row) == op) it - (row.deviceId to row.id) else it }
     }
 
-    private suspend fun finish(row: SessionRow, peer: LanCredentials, op: String, status: String,
+    private suspend fun finish(row: SessionRow, peer: LanCredentials, route: RelayPath?, op: String, status: String,
                                text: String? = null): String {
         if (status == "unknown" || pending(row) != op) return "unknown"
         ledger.update {
-            if (pending(row) != op || authorize(row, true) !== peer) throw LanFailure("denied")
+            if (pending(row) != op || !writableRoute(row, peer, route)) throw LanFailure("denied")
             it - (row.deviceId to row.id)
         }
-        if (authorize(row, true) !== peer) return "unknown"
+        if (!writableRoute(row, peer, route)) return "unknown"
         if (status == "failed" && text != null && drafts[row].isEmpty()) drafts[row] = text
         return status
     }

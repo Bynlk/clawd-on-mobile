@@ -1,6 +1,7 @@
 <resources>
     <string name="live_chat_write">Messaging enabled</string>
     <string name="live_chat_read">The computer has granted view-only access to this chat.</string>
+    <string name="live_chat_relay">Connected through your relay</string>
     <string name="live_chat_back">Back to sessions</string>
     <string name="live_chat_unavailable">Reconnecting. Check that the computer is still sharing this session.</string>
     <string name="live_chat_empty">No messages yet</string>

@@ -221,6 +221,59 @@ test("decision notices are anonymous, direct, and restricted to an authorized pa
   assert.equal((await request(peer, packet)).error, "denied");
 });
 
+test("relay sending requires an interactive lease and its exact write epoch inside TLS", { timeout: 12000 }, async t => {
+  const calls = [];
+  const peer = await desktop(t, { requestChat: async command => {
+    calls.push(command);
+    return { ok: true, status: "queued" };
+  } });
+  const { add, port } = await fixture(t);
+  const route = add();
+  const phone = random(32), other = random(32);
+  for (const key of [phone, other]) {
+    const { token } = JSON.parse((await peer.lan.invite()).invite.text);
+    await request(peer, { v: 1, op: "pair", name: "Fixture", key, token });
+  }
+  const [a, b] = peer.lan.snapshot().devices;
+  peer.lan.grant(a.id, true);
+  peer.lan.grant(b.id, true);
+  peer.lan.setSessions(["a", "b"].map(id => ({ id, title: "Same", project: "Fixture", agent: "Codex", updatedAtMillis: 42 })));
+  const accept = peer.lan.relayAcceptor(false, true, true);
+  const stop = offerSummaries({ hostname: host, port, ca: certificate.cert, fingerprint, route: route.id, secret: route.offer }, accept);
+  t.after(() => { stop(); accept.close(); });
+  const through = async (key, op, fields = {}) => request(peer, { v: 1, key, op, ...fields }, await dialOffered(route));
+  const operationId = random(16), epoch = random(16);
+  const target = { sessionId: "a", operationId, chatEpoch: epoch };
+  const send = { ...target, text: "isolated relay draft" };
+  await through(phone, "syncHistory");
+  const legacyLease = peer.lan.snapshot().devices[0].relayLease;
+  assert.throws(() => peer.lan.shareRelayHistory(a.id, "a", true, legacyLease, "write", epoch));
+  const initial = await through(phone, "syncInteractive");
+  assert.equal(initial.sessions[0].chat, undefined);
+  const lease = peer.lan.snapshot().devices[0].relayLease;
+  assert.notEqual(lease, legacyLease);
+  peer.lan.chat(a.id, "b", "write");
+  assert.equal((await through(phone, "send", { ...send, sessionId: "b" })).error, "denied");
+  peer.lan.shareRelayHistory(a.id, "a", true, lease, "read");
+  const readEpoch = (await through(phone, "syncInteractive")).sessions[0].chatEpoch;
+  assert.equal((await through(phone, "send", { ...send, chatEpoch: readEpoch })).error, "denied");
+  peer.lan.shareRelayHistory(a.id, "a", true, lease, "write", epoch);
+  assert.equal((await through(phone, "syncInteractive")).sessions[0].chat, "write");
+  await through(other, "syncInteractive");
+  assert.equal((await through(other, "send", send)).error, "denied");
+  assert.equal((await through(phone, "send", { ...send, chatEpoch: readEpoch })).error, "denied");
+  assert.equal((await through(phone, "send", send)).status, "queued");
+  assert.equal((await through(phone, "result", target)).status, "queued");
+  assert.deepEqual(calls, [
+    { op: "send", deviceId: a.id, sessionId: "a", operationId, text: send.text, relay: true, lease, relayEpoch: epoch },
+    { op: "result", deviceId: a.id, sessionId: "a", operationId, relay: true, lease, relayEpoch: epoch },
+  ]);
+  const legacy = await through(phone, "syncHistory");
+  assert.equal(legacy.sessions[0].chat, undefined);
+  assert.equal((await through(phone, "result", target)).error, "denied");
+  assert.equal(calls.length, 2);
+});
+
 test("relay history needs a foreground relay lease and a fresh read-only grant for the exact phone and session", { timeout: 12000 }, async t => {
   let now = Date.now();
   let wait;

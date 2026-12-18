@@ -44,8 +44,9 @@ function control(input) {
       return { op, id, sessionId: input.sessionId, mode: input.mode };
     }
     if (op === "relayHistory" && typeof allowed === "boolean" &&
+        (input.mode === undefined || (allowed && ["read", "write"].includes(input.mode))) &&
         typeof input.sessionId === "string" && /^[a-f0-9]{64}$/.test(input.sessionId)) {
-      return { op, id, sessionId: input.sessionId, allowed };
+      return { op, id, sessionId: input.sessionId, allowed, ...(input.mode === "write" ? { mode: "write" } : {}) };
     }
     if (op === "reviewReply" && typeof input.sessionId === "string" && /^[a-f0-9]{64}$/.test(input.sessionId)) {
       return { op, id, sessionId: input.sessionId };

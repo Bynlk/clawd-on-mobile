@@ -23,15 +23,20 @@ function fixture(t, claude = false) {
     allowed: true, online: true, chats: {} }));
   const lan = { devices, running: true };
   const approvals = [], confirmations = [], deliveries = [], pages = [];
+  let relayEpoch;
   const proof = { thread: rawSessionId };
   const options = {
     profile, readSessions: () => ({ sessions }), getLan: () => lan,
     readRuntime: id => id === session.id ? runtime : sessions.find(s => s.id === id),
     pending: () => approvals,
     confirm: async item => { confirmations.push(item); return true; },
-    dispatch({ op, id, sessionId, mode, allowed }) {
+    dispatch({ op, id, sessionId, mode, allowed, epoch }) {
       const device = devices.find(d => d.id === id);
-      if (op === "relayHistory") device.relayReads = allowed ? [sessionId] : [];
+      if (op === "relayHistory") {
+        device.relayReads = allowed && mode !== "write" ? [sessionId] : [];
+        device.relayWrites = allowed && mode === "write" ? [sessionId] : [];
+        relayEpoch = epoch;
+      }
       else device.chats[sessionId] = mode;
       chat.reconcile(lan);
     },
@@ -63,12 +68,36 @@ function fixture(t, claude = false) {
   }
   return { options, file, session, runtime, sessions, devices, approvals, confirmations, deliveries,
     pages, proof, authorize, request, restart() { chat = createChat(options); }, reconcile() { chat.reconcile(lan); },
-    relay(active, lease) {
+    get relayEpoch() { return relayEpoch; },
+    relay(active, lease, interactive = false) {
       lan.relayReads = active;
-      Object.assign(devices[0], { relayOnline: active, relayLease: lease });
+      lan.relayWrites = active && interactive;
+      Object.assign(devices[0], { relayOnline: active, relayLease: lease, relayInteractive: interactive });
       chat.reconcile(lan);
     } };
 }
+
+test("host rejects stale relay generations and the original operation can only deliver once", async t => {
+  const f = fixture(t);
+  const lease = "a".repeat(32);
+  const relay = { relay: true, lease };
+  f.relay(true, lease);
+  await assert.rejects(f.authorize("write", true), /Unavailable/);
+  f.relay(true, lease, true);
+  await f.authorize("write", true);
+  const first = f.relayEpoch;
+  assert.match(first, /^[a-f0-9]{32}$/);
+  assert.deepEqual(await f.request("send", relay), denied);
+  assert.deepEqual(await f.request("send", { ...relay, relayEpoch: first }), { ok: true, status: "queued" });
+  await f.authorize("write", true);
+  assert.notEqual(f.relayEpoch, first);
+  assert.deepEqual(await f.request("send", { ...relay, relayEpoch: first }), denied);
+  assert.deepEqual(await f.request("result", { ...relay, relayEpoch: f.relayEpoch }), { ok: true, status: "queued" });
+  assert.deepEqual(await f.request("send", { ...relay, relayEpoch: f.relayEpoch }), { ok: true, status: "queued" });
+  assert.equal(f.deliveries.length, 1);
+  f.relay(false, lease);
+  assert.deepEqual(await f.request("result", { ...relay, relayEpoch: f.relayEpoch }), denied);
+});
 
 test("host keeps relay history leases independent of local chat even across a late page", async t => {
   const f = fixture(t);

@@ -42,7 +42,9 @@ internal data class LanDevice(
     val transportLost: Boolean = false,
     // Local receipt time only. Never read from the wire or persisted with credentials.
     val summaryReadAtMillis: Long? = null,
-    val summaryDenied: Boolean = false
+    val summaryDenied: Boolean = false,
+    val relayed: Boolean = false,
+    val relayCanWrite: Boolean = false,
 )
 
 internal class LanInvite(
@@ -201,12 +203,14 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
 
     internal fun syncThroughRelay(peer: LanCredentials, relay: RelayEndpoint): LanDevice {
         validateSaved(listOf(peer))
-        return try {
-            exchange(peer, "syncHistory", relay = relay)
-        } catch (e: LanFailure) {
-            if (e.reason != "denied") throw e
-            exchange(peer, "sync", relay = relay)
+        for (operation in listOf("syncInteractive", "syncHistory")) {
+            try {
+                return exchange(peer, operation, relay = relay).copy(relayed = true, relayCanWrite = operation == "syncInteractive")
+            } catch (e: LanFailure) {
+                if (e.reason != "denied") throw e
+            }
         }
+        return exchange(peer, "sync", relay = relay).copy(relayed = true)
     }
 
     // This operation neither reads sessions nor refreshes the foreground chat lease.
@@ -325,7 +329,7 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
             }
         }
         val result = transmit(peer, request, relay)
-        if (relay != null) validateRelaySummary(result, history = op == "syncHistory")
+        if (relay != null) validateRelaySummary(result, history = op == "syncHistory", interactive = op == "syncInteractive")
         return response(peer, op, result)
     }
 
@@ -436,13 +440,28 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
         return chat(peer, "result", sessionId, chatEpoch) { addProperty("operationId", operationId) }.receipt()
     }
 
+    override fun sendThroughRelay(peer: LanCredentials, sessionId: String, chatEpoch: String, operationId: String,
+        text: String, relay: RelayEndpoint): String {
+        require(messageId.matches(operationId) && canSendText(text))
+        return chat(peer, "send", sessionId, chatEpoch, relay) {
+            addProperty("operationId", operationId)
+            addProperty("text", text)
+        }.receipt()
+    }
+
+    override fun resultThroughRelay(peer: LanCredentials, sessionId: String, chatEpoch: String, operationId: String,
+        relay: RelayEndpoint): String {
+        require(messageId.matches(operationId))
+        return chat(peer, "result", sessionId, chatEpoch, relay) { addProperty("operationId", operationId) }.receipt()
+    }
+
     private fun JsonObject.receipt() = string("status", 10).also {
         require(it in setOf("queued", "failed", "unknown"))
     }
 
     private fun response(peer: LanCredentials, op: String, obj: JsonObject): LanDevice {
         val online = peer.device(LanStatus.Online)
-        if (op != "sync" && op != "syncHistory") return online
+        if (op !in listOf("sync", "syncHistory", "syncInteractive")) return online
         val allowed = obj.get("allowed")
         if (allowed == null || !allowed.isJsonPrimitive || !allowed.asJsonPrimitive.isBoolean || !allowed.asBoolean)
             return online

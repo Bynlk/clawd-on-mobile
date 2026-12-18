@@ -4,7 +4,7 @@ const { randomBytes } = require("node:crypto");
 
 // Foreground relay presence is evidence for that route only. It must never
 // make a phone online for LAN chat, replies, or approvals.
-function createRelayHistory(now, changed) {
+function createRelayHistory(now, changed, writesEnabled = false) {
   const visits = new Map();
   let closed = false;
 
@@ -24,10 +24,14 @@ function createRelayHistory(now, changed) {
     return visit;
   }
 
-  function mark(device) {
+  function mark(device, interactive = false) {
     if (closed || !device.allowed) return false;
-    const previous = current(device);
-    const visit = previous ?? { device, lease: randomBytes(16).toString("hex"), grants: new Map() };
+    let previous = current(device);
+    if (previous && previous.interactive !== interactive) {
+      expire(device.id, previous);
+      previous = null;
+    }
+    const visit = previous ?? { device, interactive, lease: randomBytes(16).toString("hex"), grants: new Map() };
     clearTimeout(visit.timer);
     visit.until = now() + 16000;
     visits.set(device.id, visit);
@@ -38,11 +42,14 @@ function createRelayHistory(now, changed) {
     return !previous;
   }
 
-  function grant(device, id, allowed, lease) {
+  function grant(device, id, allowed, lease, mode, epoch) {
     const visit = current(device);
     if (!allowed) return visit?.grants.delete(id);
     if (!visit || lease !== visit.lease) throw Error("Relay history unavailable");
-    visit.grants.set(id, { epoch: randomBytes(16).toString("hex") });
+    if (mode === "write" && (!writesEnabled || !visit.interactive || !/^[a-f0-9]{32}$/.test(epoch))) {
+      throw Error("Relay chat unavailable");
+    }
+    visit.grants.set(id, { mode, epoch: mode === "write" ? epoch : randomBytes(16).toString("hex") });
   }
 
   function prune(devices, visible) {
@@ -67,7 +74,7 @@ function createRelayHistory(now, changed) {
     for (const [id, visit] of visits) expire(id, visit);
   }
 
-  return { mark, current, grant, prune, close };
+  return { mark, current, grant, prune, close, writesEnabled };
 }
 
 module.exports = { createRelayHistory };

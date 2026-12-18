@@ -5,12 +5,18 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.89</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 86 次更新 · 模拟器实测共享请求提醒　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.90</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 90 次更新 · 自部署中继前台文字发送与回执　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l90">2026-12-18 · 90 · 自部署中继支持前台文字发送与回执</h3>
+<ul>
+<li>桌面明确开启中继发送后，手机可在前台交互租约内对已授权的具体会话发送文字，并查询原操作回执。写权限绑定认证电脑、配对手机、会话、租约和代次。</li>
+<li>只读历史、后台状态查询、局域网路径、旧客户端和错误设备不能写入。发送未知时保留原操作 ID，只查询原操作，不自动重投。失联、离页、撤权、租约轮换和会话身份变化会使旧请求失效。</li>
+<li>48 项 Node 宿主与中继隔离回环测试通过。Android 源码测试已补齐，构建受 Android Gradle Plugin 依赖的 TLS 握手阻塞，实体设备与跨网未验。</li>
+</ul>
 <h3 id="l89">2026-12-18 · 89 · 支持本机语音转写到聊天草稿</h3>
 <ul>
 <li>在具备系统本机识别能力且获准写入的手机聊天中，用户可主动开启短时口述。先预览识别文字，再主动加入草稿或取消。语音输入与发送是两个动作。</li>
@@ -1177,8 +1183,8 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A04 自部署中继</td>
-<td data-field="当前证据">0.65 独立服务预检和重启撤路由，0.66–0.70 两端只读路由、生成配置和获准的匿名状态读取，0.71 手机可加密记住路由，0.75 MuMu 1 实测导入、断开和恢复，0.76 可直接移除手机配对，0.77 可逐会话授权中继只读历史，0.78 模拟器实测安全窗口、撤权和本地移除</td>
-<td data-field="剩余与下一步验收">真机 Keystore 和跨网及 VPN、中继发送和回执、SSH/单命令/Docker 部署、Web 管理、证书续期、邀请、持久撤权及备份回滚</td>
+<td data-field="当前证据">0.65 独立服务预检和重启撤路由，0.66–0.70 两端只读路由、生成配置和获准的匿名状态读取，0.71 手机可加密记住路由，0.75 MuMu 1 实测导入、断开和恢复，0.76 可直接移除手机配对，0.77 可逐会话授权中继只读历史，0.78 模拟器实测安全窗口、撤权和本地移除，0.90 完成前台写入与原操作回执的隔离回环验证</td>
+<td data-field="剩余与下一步验收">真机 Keystore 和跨网及 VPN、中继发送和回执、Android 构建与实体设备、SSH/单命令/Docker 部署、Web 管理、证书续期、邀请、持久撤权及备份回滚</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A05 Branch 导航</td>
@@ -1202,8 +1208,8 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A09 对话交互</td>
-<td data-field="当前证据">实装文本历史、草稿隔离、回执查询与撤权清理。0.30 至 0.32 补上翻锚点、回最新、助手 Markdown 与代码、同步时间及 500 条阅读上限，0.58 可引用已加载助手代码块，0.87 直连工具活动已通过隔离日志与模拟界面验证，0.88 支持手动填写项目相对路径，0.89 支持有本机识别服务的设备把语音转写加入草稿</td>
-<td data-field="剩余与下一步验收">区分恢复原会话与复制新会话，禁止双运行时同时写入。真机复查流式回复、弱网阅读与容量，补电脑端可验证的文件选择、图片文件、物理机麦克风与语言模型验证、加密历史与缓存清理和期限，按能力启用</td>
+<td data-field="当前证据">实装文本历史、草稿隔离、回执查询与撤权清理。0.30 至 0.32 补上翻锚点、回最新、助手 Markdown 与代码、同步时间及 500 条阅读上限，0.58 可引用已加载助手代码片段，0.87 直连工具活动已通过隔离日志和模拟界面验证，0.88 支持手动填写项目相对路径，0.89 支持有本机识别服务的设备把语音转写加入草稿，0.90 支持获准中继前台文字发送和原操作回执查询</td>
+<td data-field="剩余与下一步验收">区分恢复原会话与复制新会话，禁止双运行时同时写入。真机复查流式回复、弱网阅读与容量，补电脑端可验证的文件选择、图片文件、物理机麦克风和语言模型验证、加密历史与缓存清理和期限，按能力启用。中继写入仍待 Android 构建、实体设备和跨网验证</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A10 提问和审批</td>
@@ -1217,8 +1223,8 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A12 后台与网络</td>
-<td data-field="当前证据">部分实装，前台同步、查回执、桌宠独立查询，0.33 和 0.34 补网络恢复、逐台退避及配对读取重试</td>
-<td data-field="剩余与下一步验收">后台聊天与审批未常驻。真机验证前后台交接、进程回收、密钥失效、弱网、换网、撤权和无重复发送</td>
+<td data-field="当前证据">部分实装，前台同步、查回执、桌宠独立查询，0.33 和 0.34 补网络恢复、逐台退避及配对读取重试，0.90 补中继前台写入的失联、离页和租约失效保护</td>
+<td data-field="剩余与下一步验收">后台聊天与审批未常驻。真机验证前后台交接、进程回收、密钥失效、弱网、换网、撤权和无重复发送。中继发送仍需实体设备与跨网回归</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A13 通知</td>

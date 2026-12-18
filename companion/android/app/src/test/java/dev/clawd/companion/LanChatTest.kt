@@ -115,6 +115,57 @@ class LanChatTest {
         assertTrue(store.saved.isEmpty())
     }
 
+    @Test fun relaySendNeverSwitchesRoutesAndUnknownOutcomeUsesOnlyTheOriginalId() = runBlocking {
+        val write = a.copy(chatEpoch = "a".repeat(32))
+        val endpoint = RelayEndpoint("relay.example", 443, "b".repeat(64), "c".repeat(32), "d".repeat(64))
+        val routes = RelayRoutes()
+        val operations = mutableListOf<String>()
+        var relaySends = 0
+        val wire = object : ChatTransport by transport {
+            override fun sendThroughRelay(peer: LanCredentials, sessionId: String, chatEpoch: String,
+                operationId: String, text: String, relay: RelayEndpoint): String {
+                assertSame(endpoint, relay)
+                assertEquals(write.id, sessionId)
+                assertEquals(write.chatEpoch, chatEpoch)
+                assertEquals("fixture", text)
+                operations.add(operationId)
+                relaySends++
+                routes.enable(peer, endpoint)
+                return "queued"
+            }
+
+            override fun resultThroughRelay(peer: LanCredentials, sessionId: String, chatEpoch: String,
+                operationId: String, relay: RelayEndpoint): String {
+                assertSame(endpoint, relay)
+                assertEquals(write.chatEpoch, chatEpoch)
+                operations.add(operationId)
+                return "queued"
+            }
+        }
+        routes.enable(peer, endpoint)
+        val chat = LanChat(wire, ReceiptLedger(store), { routes.current[it.pin] }) { row, _ -> peer.takeIf { row == write } }
+        chat.restore(setOf(peer.pin))
+        chat.drafts[write] = "fixture"
+        assertEquals("unknown", chat.submit(write))
+        assertEquals(operations.single(), chat.pending(write))
+        assertEquals("queued", chat.check(write))
+        assertEquals(operations[0], operations[1])
+        assertEquals(1, relaySends)
+        assertEquals(0, sends)
+        assertEquals(0, checks)
+        assertNull(chat.pending(write))
+    }
+
+    @Test fun relayWriteSummariesRequireInteractiveCapability() {
+        val epoch = "a".repeat(32)
+        val payload = JsonParser.parseString("""{"v":1,"ok":true,"allowed":true,"name":"fixture","sessions":[
+            {"id":"a","title":"Same","project":"P","agent":"Codex","updatedAtMillis":1,"chat":"write","chatEpoch":"$epoch"}
+        ]}""").asJsonObject
+        validateRelaySummary(payload, interactive = true)
+        assertThrows(IllegalArgumentException::class.java) { validateRelaySummary(payload, history = true) }
+        assertThrows(IllegalArgumentException::class.java) { validateRelaySummary(payload) }
+    }
+
     @Test fun aRelayHistoryPageCannotSurviveRouteReplacementOrFallBackToLan() = runBlocking {
         val read = a.copy(chat = "read", chatEpoch = "a".repeat(32))
         val endpoint = RelayEndpoint("relay.example", 443, "b".repeat(64), "c".repeat(32), "d".repeat(64))
