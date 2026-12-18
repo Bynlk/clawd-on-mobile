@@ -6,6 +6,7 @@ const { execFileSync } = require("node:child_process");
 const { EventEmitter } = require("node:events");
 const vm = require("node:vm");
 const { createApprovalBinder } = require("../host/approval-binding");
+const { createApprovalInbox } = require("../host/approval-inbox");
 
 // Load only the pinned permission logic. No working-tree sources, real
 // Electron, settings, hooks, filesystem adapters, network or CLI processes.
@@ -41,7 +42,7 @@ load("bubble-format");
 const { classifyPermissionInteraction } = load("permission-automation-policy");
 const initPermission = load("permission");
 
-function harness(probe) {
+function harness(probe, keepCaptureClient = true) {
   const calls = [];
   const sessions = new Map();
   const others = [];
@@ -57,7 +58,7 @@ function harness(probe) {
   };
   const api = initPermission({
     sessions, lang: "en", win: { isDestroyed: () => false },
-    getRemoteApprovalClients: () => [{ name: "test", client }, ...others],
+    getRemoteApprovalClients: () => keepCaptureClient ? [{ name: "test", client }, ...others] : others,
     getBubblePolicy: () => ({ enabled: false, autoCloseMs: 0 }),
     getPetWindowBounds: () => ({ x: 0, y: 0, width: 100, height: 100 }),
     getNearestWorkArea: () => ({ x: 0, y: 0, width: 1200, height: 800 }),
@@ -92,6 +93,124 @@ function harness(probe) {
   }
   return { api, start, bind, deps, others };
 }
+
+function inboxHarness(t) {
+  const h = harness(undefined, false);
+  const a = "a".repeat(32);
+  const b = "b".repeat(32);
+  const epochA = "1".repeat(32);
+  const epochB = "2".repeat(32);
+  const grants = new Map([[a, epochA], [b, epochB]]);
+  const targetOverrides = new Map();
+  let now = 100;
+  const inbox = createApprovalInbox({ pending: () => h.api.pendingPermissions,
+    isPermissionEntryLive: entry => h.api.isPermissionEntryLive(entry),
+    targetOf: entry => targetOverrides.get(entry) ?? `isolated:${entry.sessionId}:generation-1`,
+    grantOf: id => grants.get(id),
+    describeApproval: () => ({ tool: "FixtureTool", detail: "Synthetic operation only" }), now: () => now });
+  h.others.push({ name: "companion-fixture", client: inbox.client });
+  t.after(inbox.close);
+  return { ...h, inbox, a, b, epochA, epochB, grants, targetOverrides, advance: ms => { now += ms; } };
+}
+
+const turn = () => new Promise(resolve => setImmediate(resolve));
+const upstreamDecision = entry => JSON.parse(entry.replies[0]).hookSpecificOutput.decision;
+
+test("one-shot access and response use the exact upstream request, including identical cards", async t => {
+  const { start, inbox, a, b, epochA, epochB } = inboxHarness(t);
+  const first = start("first");
+  const second = start("second");
+  await turn();
+  const [one, two] = inbox.localRequests();
+  assert.equal(one.detail, two.detail);
+  assert.notEqual(one.id, two.id);
+  assert.deepEqual(inbox.requestsFor(a, epochA), []);
+  assert.equal(inbox.decide(one.id, a, epochA, "allow"), false);
+  assert.equal(inbox.shareOnce(one.id, a), true);
+  assert.equal(inbox.shareOnce(one.id, b), false);
+  assert.equal(inbox.shareOnce(two.id, b), true);
+  assert.deepEqual(inbox.requestsFor(a, epochA), [one]);
+  assert.deepEqual(inbox.requestsFor(b, epochB), [two]);
+  assert.equal(inbox.decide(one.id, b, epochB, "allow"), false);
+  assert.equal(inbox.decide(one.id, a, epochA, { action: "session-trust" }), false);
+  assert.equal(inbox.decide(one.id, a, epochA, "allow"), true);
+  assert.equal(inbox.decide(one.id, a, epochA, "deny"), false);
+  assert.equal(inbox.decide(two.id, b, epochB, "deny"), true);
+  await turn();
+  assert.equal(first.replies.length, 1);
+  assert.equal(second.replies.length, 1);
+  assert.equal(upstreamDecision(first).behavior, "allow");
+  assert.equal(upstreamDecision(second).behavior, "deny");
+});
+
+test("send only an offered single-choice answer in the upstream indexed format", async t => {
+  const { start, inbox, a, epochA } = inboxHarness(t);
+  const call = start("choice", true);
+  await turn();
+  const [question] = inbox.localRequests();
+  assert.equal(question.kind, "question");
+  assert.deepEqual(question.options.map(option => option.label), ["A", "B"]);
+  assert.equal(inbox.shareOnce(question.id, a), true);
+  for (const invalid of ["B", 2, [], { 0: "B" }, "allow"]) {
+    assert.equal(inbox.decide(question.id, a, epochA, invalid), false);
+  }
+  assert.equal(inbox.decide(question.id, a, epochA, 1), true);
+  await turn();
+  assert.equal(call.replies.length, 1);
+  const decision = upstreamDecision(call);
+  assert.equal(decision.behavior, "allow");
+  assert.equal(decision.updatedInput.answers["same question"], "B");
+});
+
+test("desktop decision, grant expiry, changed runtime, and time expiry invalidate staged actions", async t => {
+  const { api, start, inbox, a, b, epochA, epochB, advance, grants, targetOverrides } = inboxHarness(t);
+  const desktop = start("desktop-first");
+  const revoked = start("revoked");
+  const changed = start("changed");
+  const expired = start("expired");
+  await turn();
+  const [one, two, three, four] = inbox.localRequests();
+  for (const request of [one, two]) assert.equal(inbox.shareOnce(request.id, a), true);
+  for (const request of [three, four]) assert.equal(inbox.shareOnce(request.id, b), true);
+  api.resolvePermissionEntry(desktop.entry, "deny");
+  assert.equal(inbox.decide(one.id, a, epochA, "allow"), false);
+  grants.delete(a);
+  inbox.invalidateDevice(a);
+  grants.set(a, "3".repeat(32));
+  assert.equal(inbox.decide(two.id, a, epochA, "allow"), false);
+  assert.equal(inbox.shareOnce(two.id, a), false);
+  targetOverrides.set(changed.entry, "isolated:changed:generation-2");
+  assert.equal(inbox.decide(three.id, b, epochB, "allow"), false);
+  assert.deepEqual(inbox.requestsFor(b, epochB), [four]);
+  advance(60_000);
+  assert.equal(inbox.decide(four.id, b, epochB, "allow"), false);
+  await turn();
+  assert.equal(desktop.replies.length, 1);
+  assert.equal(upstreamDecision(desktop).behavior, "deny");
+  assert.deepEqual([revoked, changed, expired].map(entry => entry.replies.length), [0, 0, 0]);
+});
+
+test("changed or unsupported choices do not share or execute, and grant epochs never follow revocation", async t => {
+  const { start, inbox, a, epochA, grants } = inboxHarness(t);
+  const multi = start("multi", true);
+  multi.entry.toolInput.questions[0].multiSelect = true;
+  const animated = start("mutable-choice", true);
+  const approval = start("epoch-change");
+  await turn();
+  const [question, request] = inbox.localRequests();
+  assert.equal(inbox.localRequests().length, 2);
+  assert.equal(inbox.shareOnce(question.id, a), true);
+  assert.equal(inbox.shareOnce(request.id, a), true);
+  animated.entry.toolInput.questions[0].options[0].label = "Different";
+  assert.equal(inbox.decide(question.id, a, epochA, 0), false);
+  const newEpoch = "4".repeat(32);
+  grants.set(a, newEpoch);
+  assert.equal(inbox.decide(request.id, a, epochA, "allow"), false);
+  assert.deepEqual(inbox.requestsFor(a, newEpoch), []);
+  assert.equal(inbox.shareOnce(request.id, a), false);
+  await turn();
+  assert.deepEqual([multi, animated, approval].map(entry => entry.replies.length), [0, 0, 0]);
+});
 
 test("pinned upstream invokes approval and question callbacks before registration; identical cards stay distinct", async () => {
   const { start } = harness();

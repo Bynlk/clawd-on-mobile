@@ -1,0 +1,167 @@
+"use strict";
+
+const { randomBytes } = require("node:crypto");
+const { createApprovalBinder } = require("./approval-binding");
+
+const idPattern = /^[a-f0-9]{32}$/;
+const targetPattern = /^[a-zA-Z0-9_.:-]{1,128}$/;
+const validId = value => typeof value === "string" && idPattern.test(value);
+const safe = (value, limit) => typeof value === "string" && value.length > 0 && value.length <= limit
+  && value === value.trim() && value.isWellFormed() && !/[\p{Cc}\p{Cf}]/u.test(value);
+
+function singleQuestion(entry) {
+  if (entry.agentId !== "claude-code" || entry.toolName !== "AskUserQuestion") return null;
+  const questions = (entry.elicitationWireInput || entry.toolInput)?.questions;
+  if (!Array.isArray(questions) || questions.length !== 1) return null;
+  const question = questions[0];
+  if (!safe(question?.question, 400) || (question.multiSelect !== undefined && question.multiSelect !== false)
+    || !Array.isArray(question.options) || question.options.length < 2 || question.options.length > 8) return null;
+  const options = [];
+  const labels = new Set();
+  for (const option of question.options) {
+    const { label, description } = option ?? {};
+    if (!safe(label, 100) || labels.has(label) || (description && !safe(description, 240))) return null;
+    labels.add(label);
+    options.push(Object.freeze({ label, ...(description ? { description } : {}) }));
+  }
+  return Object.freeze({ question: question.question, options: Object.freeze(options) });
+}
+
+// These dependencies belong to the desktop host. A renderer or phone cannot
+// supply the source identity, grant epoch, supported operation view, or clock.
+function createApprovalInbox({ pending, isPermissionEntryLive, targetOf, grantOf,
+  describeApproval = () => null, now = () => performance.now(), ttl = 60_000 }) {
+  if (![pending, isPermissionEntryLive, targetOf, grantOf, describeApproval, now].every(fn => typeof fn === "function")
+    || !Number.isSafeInteger(ttl) || ttl < 1 || ttl > 60_000) throw new TypeError("Invalid approval inbox dependencies");
+
+  const records = new Map();
+  let closed = false;
+  const client = Object.freeze({
+    requestApproval: (_payload, options) => capture("approval", options?.signal),
+    requestElicitation: (_payload, options) => capture("question", options?.signal),
+  });
+  const bind = createApprovalBinder({ client, pending, isPermissionEntryLive });
+
+  function finish(record, decision = null) {
+    if (records.get(record.id) !== record) return false;
+    records.delete(record.id);
+    clearTimeout(record.timer);
+    record.signal.removeEventListener("abort", record.abort);
+    record.binding.invalidate();
+    record.resolve(decision);
+    return true;
+  }
+
+  function currentView(kind, entry) {
+    if (kind === "question") return singleQuestion(entry);
+    const view = describeApproval(entry);
+    if (!safe(view?.tool, 80) || !safe(view?.detail, 400)) return null;
+    return Object.freeze({ tool: view.tool, detail: view.detail });
+  }
+
+  async function capture(kind, signal) {
+    if (closed || records.size >= 32) return null;
+    const deadline = now() + ttl;
+    const binding = await bind(signal);
+    if (!binding) return null;
+    let retained = false;
+    try {
+      const matches = pending().filter(entry => binding.matches(entry));
+      if (matches.length !== 1) return null;
+      const [entry] = matches;
+      if (entry.remoteOnly === true) return null;
+      const target = targetOf(entry);
+      const view = currentView(kind, entry);
+      const remaining = deadline - now();
+      if (!view || typeof target !== "string" || !targetPattern.test(target) || !Number.isFinite(remaining)
+        || remaining <= 0 || closed || records.size >= 32 || !binding.matches(entry)) return null;
+      const result = Promise.withResolvers();
+      const id = randomBytes(16).toString("hex");
+      const record = { id, kind, entry, target, view, viewKey: JSON.stringify(view), deadline, signal, binding,
+        resolve: result.resolve, share: null, abort: null, timer: null };
+      record.abort = () => finish(record);
+      record.timer = setTimeout(record.abort, Math.ceil(remaining));
+      record.timer.unref();
+      records.set(id, record);
+      signal.addEventListener("abort", record.abort, { once: true });
+      retained = true;
+      if (signal.aborted) finish(record);
+      return result.promise;
+    } catch { return null; }
+    finally { if (!retained) binding.invalidate(); }
+  }
+
+  function live(record) {
+    if (!record || records.get(record.id) !== record) return false;
+    try {
+      if (now() < record.deadline && record.entry.remoteOnly !== true && record.binding.matches(record.entry)
+        && targetOf(record.entry) === record.target && JSON.stringify(currentView(record.kind, record.entry)) === record.viewKey
+        && record.binding.matches(record.entry) && now() < record.deadline && records.get(record.id) === record) return true;
+    } catch { /* No live target. */ }
+    finish(record);
+    return false;
+  }
+
+  function grant(device) {
+    if (!validId(device)) return null;
+    try {
+      const value = grantOf(device);
+      return validId(value) ? value : null;
+    } catch { return null; }
+  }
+
+  function localRequests() {
+    return [...records.values()].filter(live)
+      .map(({ id, kind, target, view }) => ({ id, kind, target, ...view }));
+  }
+
+  function shareOnce(id, device) {
+    if (!validId(id)) return false;
+    const record = records.get(id);
+    const epoch = grant(device);
+    if (!epoch || !live(record) || record.share) return false;
+    record.share = { device, epoch };
+    return true;
+  }
+
+  function shared(record, device, epoch) {
+    if (!record?.share || record.share.device !== device || record.share.epoch !== epoch) return false;
+    if (!live(record)) return false;
+    if (grant(device) !== epoch) {
+      finish(record);
+      return false;
+    }
+    return records.get(record.id) === record;
+  }
+
+  function requestsFor(device, epoch) {
+    return [...records.values()].filter(record => shared(record, device, epoch))
+      .map(({ id, kind, target, view }) => ({ id, kind, target, ...view }));
+  }
+
+  function decide(id, device, epoch, choice) {
+    if (!validId(id)) return false;
+    const record = records.get(id);
+    if (!shared(record, device, epoch)) return false;
+    let decision;
+    if (record.kind === "approval" && (choice === "allow" || choice === "deny")) decision = choice;
+    if (record.kind === "question" && Number.isInteger(choice) && choice >= 0 && choice < record.view.options.length) {
+      decision = { type: "elicitation-submit", answers: { 0: record.view.options[choice].label } };
+    }
+    if (decision === undefined || !shared(record, device, epoch)) return false;
+    return finish(record, decision);
+  }
+
+  function invalidateDevice(device) {
+    for (const record of records.values()) if (record.share?.device === device) finish(record);
+  }
+
+  function close() {
+    closed = true;
+    for (const record of records.values()) finish(record);
+  }
+
+  return Object.freeze({ client, localRequests, shareOnce, requestsFor, decide, invalidateDevice, close });
+}
+
+module.exports = { createApprovalInbox };
