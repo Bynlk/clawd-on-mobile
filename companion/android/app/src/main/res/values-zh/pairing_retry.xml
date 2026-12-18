@@ -1,0 +1,6 @@
+<resources>
+    <string name="pairing_retry_expired">配对码已过期或已使用</string>
+    <string name="pairing_retry_invalid">配对码无效</string>
+    <string name="pairing_retry_hint">请在电脑上的 Clawd 中生成新的配对码，再扫码或选择包含新配对码的图片。</string>
+    <string name="pairing_retry_close">关闭</string>
+</resources>

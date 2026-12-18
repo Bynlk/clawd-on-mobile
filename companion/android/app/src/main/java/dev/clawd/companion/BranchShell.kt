@@ -15,6 +15,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -108,10 +109,17 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
     var tab by rememberSaveable { mutableStateOf(Tab.Sessions) }
     val filters = remember { BrowserFilter() }
     val pages = rememberSaveableStateHolder()
+    val activitySaveState = LocalSaveableStateRegistry.current
     val pairingLoad = lan.pairingLoad
     val devices = lan.devices
     val attentionCount = remember(devices) { navigationAttentionCount(devices) }
-    BackHandler(tab != Tab.Sessions) { tab = Tab.Sessions }
+    fun selectTab(next: Tab) {
+        if (tab == Tab.Devices && next != Tab.Devices && lan.error?.let(::canRetryPairingCode) == true) {
+            lan.clearError()
+        }
+        tab = next
+    }
+    BackHandler(tab != Tab.Sessions) { selectTab(Tab.Sessions) }
     Surface(color = MaterialTheme.colorScheme.background) {
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
@@ -122,7 +130,7 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
                     if (pairingLoad == PairingLoad.Ready) {
                         SessionWorkspace(prefs, { lan.devices }, lan.chat, filters, lan.marks,
                             active = { tab == Tab.Sessions && lan.pairingLoad == PairingLoad.Ready },
-                            onDevices = { tab = Tab.Devices })
+                            onDevices = { selectTab(Tab.Devices) })
                     } else {
                         Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
                             PageTitle("Clawd")
@@ -137,12 +145,14 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
                         PageTitle(stringResource(tab.label))
                         pages.SaveableStateProvider(tab.name) {
                             if (tab == Tab.Devices) {
-                                DevicesPage(lan) { Glyph(Tab.Devices, MaterialTheme.colorScheme.primary, Modifier.size(38.dp)) }
+                                DevicesPage(lan, pairingSaveState = activitySaveState, active = { tab == Tab.Devices }) {
+                                    Glyph(Tab.Devices, MaterialTheme.colorScheme.primary, Modifier.size(38.dp))
+                                }
                             } else {
                                 PreferencesPage(
                                     prefs,
                                     diagnosticsSnapshot = { lan.pairingLoad to lan.devices },
-                                    onDevices = { if (tab == Tab.Me) tab = Tab.Devices },
+                                    onDevices = { if (tab == Tab.Me) selectTab(Tab.Devices) },
                                     petSources = lan::petSources,
                                     choosePetSource = { token -> if (tab == Tab.Me) lan.choosePetSource(token) },
                                 )
@@ -151,7 +161,7 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
                     }
                 }
             }
-            BranchBar(tab, attentionCount) { tab = it }
+            BranchBar(tab, attentionCount, ::selectTab)
         }
     }
 }

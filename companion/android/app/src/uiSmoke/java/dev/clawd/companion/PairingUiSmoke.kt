@@ -48,7 +48,15 @@ class PairingUiSmoke {
             check(lan.pending == null && lan.devices.isEmpty())
             lan.scan("invalid")
         }
-        compose.onNodeWithText("未识别到有效配对码", substring = true).assertExists()
+        val activity = compose.activity
+        compose.onNodeWithTag("pairing-retry-dialog").assertIsDisplayed()
+        compose.onNodeWithText(activity.getString(R.string.pairing_retry_invalid)).assertIsDisplayed()
+        compose.onNodeWithText(activity.getString(R.string.pairing_retry_hint)).assertIsDisplayed()
+        compose.onNodeWithTag("pairing-retry-scan").assertIsEnabled()
+        compose.onNodeWithTag("pairing-retry-image").assertIsEnabled()
+        compose.onNodeWithTag("pairing-retry-close").performClick()
+        compose.onNodeWithTag("pairing-retry-dialog").assertDoesNotExist()
+        compose.runOnIdle { check(lan.pending == null && lan.devices.isEmpty()) }
     }
 
     @Test fun pairingNumberAndAddressRecoveryStayVisible() {

@@ -20,11 +20,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.*
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
@@ -84,16 +86,28 @@ private suspend fun readImage(resolver: ContentResolver, uri: Uri): String? {
 private enum class ExternalRequest { Permission, Image }
 
 @Composable
-internal fun PairingInput(enabled: Boolean, accept: (String) -> Unit) {
+internal fun PairingInput(
+    enabled: Boolean,
+    accept: (String) -> Unit,
+    active: () -> Boolean = { true },
+    retry: @Composable (ready: Boolean, scan: () -> Boolean, pickImage: () -> Boolean) -> Unit = { _, _, _ -> },
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val canAccept by rememberUpdatedState(enabled)
     val deliver by rememberUpdatedState(accept)
+    val pageActive by rememberUpdatedState(active)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var mounted by remember { mutableStateOf(false) }
     var request by rememberSaveable { mutableStateOf<ExternalRequest?>(null) }
+    DisposableEffect(lifecycle) {
+        mounted = true
+        onDispose { mounted = false }
+    }
     var scanning by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
     var issue by remember { mutableIntStateOf(0) }
-    fun ready() = canAccept && request == null && !reading && !scanning
+    fun ready() = mounted && pageActive() && canAccept && request == null && !reading && !scanning
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (request == ExternalRequest.Permission) {
             request = null
@@ -112,7 +126,7 @@ internal fun PairingInput(enabled: Boolean, accept: (String) -> Unit) {
                         val raw = withContext(Dispatchers.IO) {
                             runCatching { readImage(context.contentResolver, uri) }.getOrNull()
                         }
-                        if (canAccept) {
+                        if (mounted && pageActive() && canAccept) {
                             if (raw != null) deliver(raw) else issue = R.string.link_invalid
                         }
                     } finally {
@@ -122,41 +136,50 @@ internal fun PairingInput(enabled: Boolean, accept: (String) -> Unit) {
             }
         }
     }
-    Button(enabled = ready(), modifier = Modifier.fillMaxWidth(), onClick = {
-        if (ready()) {
-            issue = 0
-            if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanning = true
-            else {
-                request = ExternalRequest.Permission
-                runCatching { permission.launch(Manifest.permission.CAMERA) }.onFailure {
-                    request = null
-                    issue = R.string.link_camera
-                }
-            }
-        }
-    }) { Text(stringResource(R.string.link_scan)) }
-    OutlinedButton(enabled = ready(), modifier = Modifier.fillMaxWidth(), onClick = {
-        if (ready()) {
-            issue = 0
-            request = ExternalRequest.Image
-            runCatching { image.launch("image/*") }.onFailure {
+    fun scan(): Boolean {
+        if (!ready() || lifecycle.currentState != Lifecycle.State.RESUMED) return false
+        issue = 0
+        if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            scanning = true
+        } else {
+            request = ExternalRequest.Permission
+            runCatching { permission.launch(Manifest.permission.CAMERA) }.onFailure {
                 request = null
-                issue = R.string.link_invalid
+                issue = R.string.link_camera
             }
         }
-    }) { Text(stringResource(R.string.link_image)) }
+        return true
+    }
+
+    fun pickImage(): Boolean {
+        if (!ready() || lifecycle.currentState != Lifecycle.State.RESUMED) return false
+        issue = 0
+        request = ExternalRequest.Image
+        runCatching { image.launch("image/*") }.onFailure {
+            request = null
+            issue = R.string.link_invalid
+        }
+        return true
+    }
+
+    Button(enabled = ready(), modifier = Modifier.fillMaxWidth().testTag("pairing-input-scan"),
+        onClick = { scan() }) { Text(stringResource(R.string.link_scan)) }
+    OutlinedButton(enabled = ready(), modifier = Modifier.fillMaxWidth().testTag("pairing-input-image"),
+        onClick = { pickImage() }) { Text(stringResource(R.string.link_image)) }
+    retry(ready(), ::scan, ::pickImage)
     if (reading) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (issue != 0) Text(stringResource(issue), color = MaterialTheme.colorScheme.error)
     if (scanning) {
         val lifecycle = (LocalActivityResultRegistryOwner.current as LifecycleOwner).lifecycle
         AlertDialog(onDismissRequest = { scanning = false },
+            modifier = Modifier.testTag("pairing-input-camera"),
             title = { Text(stringResource(R.string.link_aim)) },
             text = {
                 val preview = remember(lifecycle) {
                     CameraReader { result ->
                         if (scanning && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                             scanning = false
-                            if (canAccept) {
+                            if (mounted && pageActive() && canAccept) {
                                 if (result == null) issue = R.string.link_camera else deliver(result)
                             }
                         }

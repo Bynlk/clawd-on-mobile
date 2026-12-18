@@ -6,6 +6,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -17,6 +19,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 
 private fun LanSession.activeReply(now: Long) =
@@ -142,7 +147,12 @@ private fun DeviceCard(modifier: Modifier = Modifier, content: @Composable Colum
 private class DeviceRemovalRequest(val deviceId: String)
 
 @Composable
-internal fun DevicesPage(lan: LanController, icon: @Composable () -> Unit) {
+internal fun DevicesPage(
+    lan: LanController,
+    pairingSaveState: SaveableStateRegistry? = LocalSaveableStateRegistry.current,
+    active: () -> Boolean = { true },
+    icon: @Composable () -> Unit,
+) {
     val state = lan.pairingLoad
     if (state != PairingLoad.Ready) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
@@ -180,7 +190,15 @@ internal fun DevicesPage(lan: LanController, icon: @Composable () -> Unit) {
                 style = MaterialTheme.typography.titleLarge)
             Text(stringResource(R.string.devices_body), color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (lan.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            PairingInput(!lan.busy && lan.pending == null, lan::scan)
+            // Restore external results across Activity recreation without parking them on a hidden tab.
+            CompositionLocalProvider(LocalSaveableStateRegistry provides pairingSaveState) {
+                PairingInput(!lan.busy && lan.pending == null, lan::scan, active = active) { ready, scan, pickImage ->
+                    val error = lan.error
+                    if (error != null && canRetryPairingCode(error)) {
+                        PairingRetry(lan, error, ready, active, scan, pickImage)
+                    }
+                }
+            }
         }
     }
     forgetting?.let { request ->
@@ -227,10 +245,53 @@ internal fun DevicesPage(lan: LanController, icon: @Composable () -> Unit) {
             }
         }
     }
-    lan.error?.let { code ->
+    lan.error?.takeUnless(::canRetryPairingCode)?.let { code ->
         AlertDialog(onDismissRequest = { lan.clearError() }, text = { Text(stringResource(errorMessage(code))) },
             confirmButton = { TextButton(onClick = { lan.clearError() }) { Text(stringResource(android.R.string.ok)) } })
     }
+}
+
+private class PairingRetryPresentation {
+    var active = false
+}
+
+@Composable
+private fun PairingRetry(
+    lan: LanController,
+    error: String,
+    ready: Boolean,
+    active: () -> Boolean,
+    scan: () -> Boolean,
+    pickImage: () -> Boolean,
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val presentation = remember(lan, error, lifecycle) { PairingRetryPresentation() }
+    fun dismiss() {
+        if (!presentation.active) return
+        presentation.active = false
+        if (active() && lan.error == error) lan.clearError()
+    }
+    DisposableEffect(presentation) {
+        presentation.active = true
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) dismiss()
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            presentation.active = false
+            lifecycle.removeObserver(observer)
+        }
+    }
+
+    fun retry(action: () -> Boolean) {
+        if (presentation.active && active() && lifecycle.currentState == Lifecycle.State.RESUMED &&
+            ready && lan.pairingLoad == PairingLoad.Ready && !lan.busy && lan.pending == null &&
+            lan.error == error && action()
+        ) {
+            dismiss()
+        }
+    }
+    PairingRetryDialog(error, onDismiss = ::dismiss, onScan = { retry(scan) }, onImage = { retry(pickImage) })
 }
 
 @OptIn(ExperimentalLayoutApi::class)
