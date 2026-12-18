@@ -21,6 +21,11 @@ function control(input) {
       Number.isInteger(input.choice) && input.choice >= 0 && input.choice < 8) {
     return { op, requestId: input.requestId, choice: input.choice };
   }
+  if (op === "managedCodexFormAnswer" && typeof input.requestId === "string" && /^[a-f0-9]{32}$/.test(input.requestId) &&
+      Array.isArray(input.choices) && input.choices.length >= 2 && input.choices.length <= 4 &&
+      input.choices.every(choice => Number.isInteger(choice) && choice >= 0 && choice < 8)) {
+    return { op, requestId: input.requestId, choices: [...input.choices] };
+  }
   if (["questionsEnabled", "approvalsEnabled"].includes(op) && typeof allowed === "boolean") return { op, allowed };
   if (typeof id === "string" && /^[a-f0-9]{32}$/.test(id)) {
     if (["shareQuestion", "shareApproval", "shareManagedCommand"].includes(op) &&

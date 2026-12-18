@@ -57,6 +57,7 @@
   let confirmId;
   let managedPrompt = "";
   let managedChoice;
+  let managedForm;
   globalThis.renderCompanionLan = (panel, core, state, act) => {
     const [network, help, start, stop, invite, renew, instructions, absent, error, online,
       offline, share, unshare, forget, scope, confirm] = labels[core.state.snapshot?.lang] || labels.en;
@@ -72,6 +73,7 @@
       const btn = buildButton({ label, onClick });
       btn.setAttribute("data-settings-focus-key", "lan-" + key);
       item.controlElement.appendChild(btn);
+      return btn;
     }
     const [chat, select, hideChat, read, write, disconnect, hint, chatError] =
       chatLabels[core.state.snapshot?.lang] || chatLabels.en;
@@ -95,7 +97,7 @@
             : (zh ? "用所选项目和配置开启新的只读线程。" : "Start a new read-only thread with the selected project and profile.");
       button(row(title, summary), active ? (zh ? "停止" : "Stop") : (zh ? "开启计划" : "Start planning"),
         "codex-start-stop", () => {
-          if (active) { managedPrompt = ""; managedChoice = undefined; }
+          if (active) { managedPrompt = ""; managedChoice = undefined; managedForm = undefined; }
           act({ op: active ? "managedCodexStop" : "managedCodexStart" });
         });
       if (managed.state === "ready") {
@@ -123,7 +125,27 @@
       }
       if (managed.reply) row(zh ? "Codex 回复" : "Codex reply", managed.reply);
       if (managed.unsupported) row(title, zh ? "这个请求需要其他交互方式。可停止当前计划。" : "This request needs a different interaction. You can stop this plan.");
-      if (managedQuestion) {
+      if (managedQuestion?.prompts) {
+        const picks = managedForm?.id === managedQuestion.id ? managedForm.picks : Array(managedQuestion.prompts.length).fill(-1);
+        row(zh ? "Codex 问卷" : "Codex questionnaire",
+          managedQuestion.shared ? (zh ? "已分享给一台手机。" : "Shared with one phone.") : "");
+        managedQuestion.prompts.forEach((prompt, step) => {
+          row(prompt.question);
+          prompt.options.forEach((option, choice) => {
+            const selected = picks[step] === choice;
+            const select = button(row(option.label, option.description), selected ? (zh ? "已选" : "Selected")
+              : (zh ? "选择" : "Select"), "codex-form-" + step + "-" + choice, () => {
+                managedForm = { id: managedQuestion.id, picks: picks.with(step, choice) };
+                core.ops.requestRender({ content: true, preserveScroll: true });
+              });
+            select.setAttribute("aria-pressed", String(selected));
+          });
+        });
+        button(row(zh ? "提交整组" : "Submit all answers"), zh ? "确认" : "Confirm", "codex-form-confirm", () => {
+          managedForm = undefined;
+          act({ op: "managedCodexFormAnswer", requestId: managedQuestion.id, choices: picks });
+        }).disabled = picks.some(choice => choice < 0);
+      } else if (managedQuestion) {
         const selection = managedChoice?.id === managedQuestion.id ? managedChoice.index : -1;
         const command = managedQuestion.kind === "command";
         row(command ? (zh ? "Codex 命令审批" : "Codex command approval") : managedQuestion.question,
@@ -213,7 +235,9 @@
       if (active && device.allowed && managedQuestion && !managedQuestion.shared &&
           (managedQuestion.kind === "command" || state.questionsEnabled)) {
         const command = managedQuestion.kind === "command";
-        button(row("Codex · " + device.code, managedQuestion.question), command ? shareApproval : shareQuestion, "codex-share-" + id,
+        const title = managedQuestion.prompts ? (zh ? "Codex 问卷 · " + managedQuestion.prompts.length + " 道题"
+          : "Codex questionnaire · " + managedQuestion.prompts.length + " questions") : "Codex";
+        button(row(title + " · " + device.code, managedQuestion.question), command ? shareApproval : shareQuestion, "codex-share-" + id,
           () => act({ op: command ? "shareManagedCommand" : "shareQuestion", id, requestId: managedQuestion.id }));
       }
       if (active && device.allowed && state.approvalsEnabled) for (const item of state.approvalRows ?? []) {

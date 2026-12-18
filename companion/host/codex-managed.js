@@ -11,10 +11,9 @@ const text = (value, limit) => typeof value === "string" && value.length <= limi
   value === value.trim() && value.isWellFormed() && !/[\p{Cc}\p{Cf}]/u.test(value);
 const inboxOps = new Set(["questions", "questionsV2", "questionForms", "commandApprovals"]);
 
-function questionView(input) {
-  if (!Array.isArray(input) || input.length !== 1) return null;
-  const [question] = input;
+function questionPrompt(question) {
   if (!text(question?.id, 80) || !/^[A-Za-z0-9_-]+$/.test(question.id) || !text(question.question, 390) ||
+      (question.isSecret !== undefined && question.isSecret !== false) ||
       !Array.isArray(question.options) || question.options.length < 2 || question.options.length > 8) return null;
   const labels = new Set();
   const options = [];
@@ -24,7 +23,15 @@ function questionView(input) {
     labels.add(option.label);
     options.push({ label: option.label, ...(option.description ? { description: option.description } : {}) });
   }
-  return { kind: "question", key: question.id, question: question.question, options };
+  return { key: question.id, question: question.question, options };
+}
+
+function questionView(input) {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 4) return null;
+  const prompts = input.map(questionPrompt);
+  if (prompts.some(prompt => !prompt) || new Set(prompts.map(prompt => prompt.key)).size !== prompts.length ||
+      new Set(prompts.map(prompt => prompt.question)).size !== prompts.length) return null;
+  return { kind: "question", ...prompts[0], prompts };
 }
 
 function commandView(input, owner) {
@@ -37,6 +44,18 @@ function commandView(input, owner) {
   const refuse = availableDecisions.includes("decline") ? "decline" : availableDecisions.includes("cancel") ? "cancel" : null;
   if (!refuse) return null;
   return { kind: "command", question: command, cwd, refuse, options: [{ label: "Allow once" }, { label: "Deny" }] };
+}
+
+function formIndices(answers) {
+  if (!Array.isArray(answers) || answers.length < 2 || answers.length > 4) return null;
+  const indices = [];
+  for (const part of answers) {
+    const mask = part?.mask;
+    if (!Number.isInteger(mask) || mask < 1 || mask > 128 || (mask & (mask - 1)) !== 0 || Object.keys(part).length !== 1)
+      return null;
+    indices.push(Math.log2(mask));
+  }
+  return indices;
 }
 
 function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, now = () => performance.now() }) {
@@ -195,9 +214,10 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
 
   function wire(item, extended = false) {
     const base = { id: item.token, sessionId: createHash("sha256").update(item.owner.thread).digest("hex") };
-    return item.kind === "command" ? { ...base, tool: "CodexCommand", command: item.question }
-      : { ...base, question: "Codex · " + item.question, options: item.options,
-        ...(extended ? { multiple: false, agent: "Codex" } : {}) };
+    if (item.kind === "command") return { ...base, tool: "CodexCommand", command: item.question };
+    const promptWire = prompt => ({ question: "Codex · " + prompt.question, options: prompt.options,
+      ...(extended ? { multiple: false, agent: "Codex" } : {}) });
+    return item.prompts.length > 1 ? { ...base, prompts: item.prompts.map(promptWire) } : { ...base, ...promptWire(item) };
   }
 
   async function share(token, deviceId, confirm, ownerStillCurrent, kind = "question") {
@@ -205,7 +225,8 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
     const device = recipient(deviceId);
     if (!item || item.kind !== kind || item.device || !device) return false;
     const request = { kind, agent: "Codex", target: wire(item).sessionId, question: item.question,
-      options: item.options, cwd: item.cwd };
+      options: item.options, cwd: item.cwd,
+      ...(item.prompts?.length > 1 ? { prompts: item.prompts.map(({ question, options }) => ({ question, options })) } : {}) };
     if (await confirm({ device, request }) !== true || current(token) !== item || item.device || !ownerStillCurrent() ||
         recipient(deviceId)?.lease !== device.lease) return false;
     item.device = { id: deviceId, lease: device.lease };
@@ -213,13 +234,25 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
     return true;
   }
 
-  function decide(item, index) {
-    const label = Number.isInteger(index) && item?.options[index]?.label;
-    if (!label || current(item.token) !== item) return false;
+  function answerResult(item, choice) {
+    if (item.kind === "command") {
+      return choice === 0 || choice === 1 ? { decision: choice === 0 ? "accept" : item.refuse } : null;
+    }
+    const indices = item.prompts.length === 1 ? [choice] : choice;
+    if (!Array.isArray(indices) || indices.length !== item.prompts.length) return null;
+    const pairs = item.prompts.map(({ key, options }, i) => {
+      const index = indices[i];
+      return Number.isInteger(index) && options[index]?.label ? [key, { answers: [options[index].label] }] : null;
+    });
+    return pairs.every(Boolean) ? { answers: Object.fromEntries(pairs) } : null;
+  }
+
+  function decide(item, choice) {
+    if (!item || current(item.token) !== item) return false;
+    const result = answerResult(item, choice);
+    if (!result) return false;
     clear();
     try {
-      const result = item.kind === "command" ? { decision: index === 0 ? "accept" : item.refuse }
-        : { answers: { [item.key]: { answers: [label] } } };
       write(item.owner, { id: item.nativeId, result });
       return true;
     } catch { return false; }
@@ -237,10 +270,13 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
     const item = question && current(question.token);
     if (!item?.device || input.deviceId !== item.device.id || recipient(input.deviceId)?.lease !== item.device.lease) return null;
     const command = item.kind === "command";
+    const grouped = item.prompts?.length > 1;
     if (inboxOps.has(input.op) && (input.op === "commandApprovals") === command && Object.keys(input).length === 2)
-      return wire(item, input.op !== "questions");
-    if (input.op !== (command ? "answerCommandApproval" : "answerQuestion") || input.requestId !== item.token) return null;
-    return Object.keys(input).length === 4 && decide(item, input.choice) ? { ok: true, status: "accepted" } : denied;
+      return grouped && input.op !== "questionForms" ? null : wire(item, input.op !== "questions");
+    const op = command ? "answerCommandApproval" : grouped ? "answerQuestionForm" : "answerQuestion";
+    if (input.op !== op || input.requestId !== item.token) return null;
+    const answer = grouped ? formIndices(input.answers) : input.choice;
+    return Object.keys(input).length === 4 && decide(item, answer) ? { ok: true, status: "accepted" } : denied;
   }
 
   const local = () => question && current(question.token);
@@ -251,7 +287,9 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
       return { state: run ? (run.opening ? "opening" : run.turn || run.starting ? "busy" : "ready") : failure ? "failed" : "stopped",
         allowCommands: run?.allowCommands === true, unsupported: run?.unsupported === true, reply: run?.reply ?? null,
         question: item ? { id: item.token, kind: item.kind, question: item.question,
-          options: item.options, shared: Boolean(item.device) } : null };
+          options: item.options, shared: Boolean(item.device), ...(item.prompts?.length > 1 ? {
+            prompts: item.prompts.map(({ question, options }) => ({ question, options })),
+          } : {}) } : null };
     } };
 }
 

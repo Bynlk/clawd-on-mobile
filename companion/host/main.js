@@ -375,8 +375,8 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
         if (!managed || stopped) throw Error("Codex unavailable");
         return managed.prompt(command.prompt).then(() => runtime.snapshot());
       }
-      if (command.op === "managedCodexAnswer") {
-        if (!stopped) managed?.answer(command.requestId, command.choice);
+      if (["managedCodexAnswer", "managedCodexFormAnswer"].includes(command.op)) {
+        if (!stopped) managed?.answer(command.requestId, command.choices ?? command.choice);
         return runtime.snapshot();
       }
       if (command.op === "questionsEnabled" || command.op === "approvalsEnabled") {

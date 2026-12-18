@@ -120,3 +120,28 @@ test("managed command decisions are opt-in, scoped to the project, and only use 
   assert.equal(f.codex.request({ ...answer, choice: 1 }), null);
   assert.deepEqual(f.outgoing.filter(value => [18, 19, 20].includes(value.id)), [{ id: 20, result: { decision: "cancel" } }]);
 });
+
+test("managed questionnaires hide from old clients and return all selections under original native IDs", async t => {
+  const f = fixture(t);
+  await f.codex.start(f.config);
+  await f.codex.prompt("Plan a two-question fixture");
+  const prompts = ["first_key", "second_key"].map(id => ({ id, question: id, options: [{ label: "A" }, { label: "B" }] }));
+  for (const [id, unsupported] of [[18, { isSecret: true }], [19, { options: null }]]) {
+    f.signal({ id, method: "item/tool/requestUserInput", params: { threadId: thread, turnId: turn,
+      questions: [prompts[0], { ...prompts[1], ...unsupported }] } });
+    assert.equal(f.codex.snapshot().question, null);
+  }
+  f.signal({ id: 20, method: "item/tool/requestUserInput", params: { threadId: thread, turnId: turn, questions: prompts } });
+  const { id } = f.codex.snapshot().question;
+  assert.equal(await f.codex.share(id, phone, async ({ request }) => request.prompts.length === 2, () => true), true);
+  for (const op of ["questions", "questionsV2"]) assert.equal(f.codex.request({ op, deviceId: phone }), null);
+  const packet = { op: "answerQuestionForm", deviceId: phone, requestId: id };
+  for (const answers of [[{ mask: 1 }], [{ mask: 3 }, { mask: 1 }], [{ mask: 2, text: "raw text" }, { mask: 1 }]]) {
+    assert.deepEqual(f.codex.request({ ...packet, answers }), { ok: false, error: "denied" });
+  }
+  assert.equal(f.codex.request({ op: "questionForms", deviceId: phone }).prompts.length, 2);
+  assert.deepEqual(f.codex.request({ ...packet, answers: [{ mask: 2 }, { mask: 1 }] }), { ok: true, status: "accepted" });
+  assert.deepEqual(f.outgoing.filter(value => [18, 19, 20].includes(value.id)), [{
+    id: 20, result: { answers: { first_key: { answers: ["B"] }, second_key: { answers: ["A"] } } },
+  }]);
+});
