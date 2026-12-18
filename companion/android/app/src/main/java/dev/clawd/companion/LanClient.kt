@@ -12,11 +12,7 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.CertificateException
-import java.security.cert.X509Certificate
 import java.util.Timer
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.schedule
 
 internal enum class LanStatus { Online, Connecting, Offline, Revoked, Untrusted }
@@ -69,7 +65,7 @@ internal class LanCredentials(
 internal class LanFailure(val reason: String) : IOException(reason)
 internal class LanReconnect(val credentials: LanCredentials, val allowed: Boolean)
 
-private fun ByteArray.hex() = joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+internal fun ByteArray.hex() = joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
 private val activityCodes = setOf("running", "interrupted", "idle", "attention", "done")
 private val hex64 = Regex("[0-9a-f]{64}")
 private val unsafe = Regex("""[\\/\p{Cc}\p{Cf}]""")
@@ -195,6 +191,11 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
 
     fun sync(peer: LanCredentials) = exchange(peer, "sync")
 
+    internal fun syncThroughRelay(peer: LanCredentials, relay: LoopbackRelay): LanDevice {
+        validateSaved(listOf(peer))
+        return exchange(peer, "sync", relay = relay)
+    }
+
     // This operation neither reads sessions nor refreshes the foreground chat lease.
     fun petState(peer: LanCredentials): String = parsePetState(transmit(peer, JsonObject().apply {
         addProperty("v", 1)
@@ -211,7 +212,8 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
     }
     fun forget(peer: LanCredentials) = exchange(peer, "forget")
 
-    private fun exchange(peer: LanCredentials, op: String, token: String? = null, phone: String? = null): LanDevice {
+    private fun exchange(peer: LanCredentials, op: String, token: String? = null, phone: String? = null,
+        relay: LoopbackRelay? = null): LanDevice {
         val request = JsonObject().apply {
             addProperty("v", 1)
             addProperty("op", op)
@@ -221,23 +223,10 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
                 addProperty("name", phone)
             }
         }
-        return response(peer, op, transmit(peer, request))
+        return response(peer, op, transmit(peer, request, relay))
     }
 
-    private fun transmit(peer: LanCredentials, request: JsonObject): JsonObject {
-        val trust = object : X509TrustManager {
-            override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
-            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
-                throw CertificateException()
-            }
-            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-                val leaf = chain.firstOrNull() ?: throw CertificateException()
-                leaf.checkValidity()
-                if (MessageDigest.getInstance("SHA-256").digest(leaf.encoded).hex() != peer.pin)
-                    throw CertificateException("pin")
-            }
-        }
-        val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
+    private fun transmit(peer: LanCredentials, request: JsonObject, relay: LoopbackRelay? = null): JsonObject {
         val raw = Socket()
         // Chat RPCs have a 7 s desktop deadline, separate from connecting and TLS.
         val chatRequest = request.get("op").asString in setOf("send", "history", "result")
@@ -249,23 +238,27 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
         val timer = deadline.schedule(timeout) { runCatching { raw.close() } }
         try {
             raw.use {
-                raw.connect(InetSocketAddress(address(peer.host), peer.port), 3000)
-                raw.soTimeout = if (chatRequest) 8000 else 4000
-                (context.socketFactory.createSocket(raw, peer.host, peer.port, true) as SSLSocket).use { tls ->
-                    tls.enabledProtocols = tls.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
-                    tls.startHandshake()
-                    tls.outputStream.write("$request\n".toByteArray())
-                    tls.outputStream.flush()
-                    val input = tls.inputStream.buffered()
-                    val line = ByteArrayOutputStream()
-                    while (true) {
-                        val b = input.read()
-                        if (b == -1) throw IOException()
-                        if (b == 10) break
-                        if (line.size() >= LIMIT) throw LanFailure("invalid")
-                        line.write(b)
+                val readTimeout = if (chatRequest) 8000 else 4000
+                val transport = relay?.connect(raw, readTimeout) ?: raw.apply {
+                    connect(InetSocketAddress(address(peer.host), peer.port), 3000)
+                    soTimeout = readTimeout
+                }
+                transport.use {
+                    pinnedTls(transport, peer.host, peer.port, peer.pin).use { tls ->
+                        tls.startHandshake()
+                        tls.outputStream.write("$request\n".toByteArray())
+                        tls.outputStream.flush()
+                        val input = tls.inputStream.buffered()
+                        val line = ByteArrayOutputStream()
+                        while (true) {
+                            val b = input.read()
+                            if (b == -1) throw IOException()
+                            if (b == 10) break
+                            if (line.size() >= LIMIT) throw LanFailure("invalid")
+                            line.write(b)
+                        }
+                        return envelope(line.toByteArray().decodeToString(throwOnInvalidSequence = true))
                     }
-                    return envelope(line.toByteArray().decodeToString(throwOnInvalidSequence = true))
                 }
             }
         } catch (e: javax.net.ssl.SSLException) {
