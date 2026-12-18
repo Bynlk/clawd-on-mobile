@@ -12,6 +12,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -50,6 +52,30 @@ class PhoneQuestionSmoke {
                 layout != null && layout.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
             })
         }
+        compose.onNodeWithTag("question-confirm").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(listOf(1), answers) }
+    }
+
+    @Test fun approvalDisplaysFileAndRequiresExplicitConfirmAfterDenyIsSelected() {
+        val approval = PhoneQuestion("a".repeat(32), "bbbbbbbb", "src/example.txt", emptyList(), DecisionKind.ReadApproval)
+        val answers = mutableListOf<Int>()
+        compose.setContent {
+            MaterialTheme {
+                var choice by remember { mutableStateOf<Int?>(null) }
+                SecurePhoneQuestions(onClose = {}) {
+                    Column {
+                        PhoneQuestionChoices(approval, choice, onChoose = { choice = it },
+                            onSubmit = { choice?.let(answers::add) })
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("src/example.txt").assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.mobile_approvals_allow)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.mobile_approvals_deny)).assertIsDisplayed()
+        compose.onNodeWithTag("question-confirm").assertIsNotEnabled()
+        compose.onNodeWithTag("question-choice-1").performClick()
+        compose.runOnIdle { assertTrue(answers.isEmpty()) }
         compose.onNodeWithTag("question-confirm").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(listOf(1), answers) }
     }

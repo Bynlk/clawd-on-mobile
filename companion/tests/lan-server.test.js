@@ -386,6 +386,32 @@ test("pinned LAN carries only scoped question cards and a bounded decision index
   assert.equal(requests.length, 3);
 });
 
+test("file-read approval protocol exposes only the reviewed operation and relative path", async t => {
+  const requestId = "b".repeat(32);
+  const sessionId = "e".repeat(64);
+  let documentPath = "src/report.md";
+  const calls = [];
+  const { lan, peer, a, id } = await replyFixture(t, undefined, undefined, undefined, command => {
+    calls.push(command);
+    if (command.op === "readApprovals") return { ok: true, items: [
+      { id: requestId, sessionId, tool: "Read", path: documentPath, fileContents: "hidden" },
+    ] };
+    return { ok: true, status: "accepted" };
+  });
+  const list = () => request(peer, { v: 1, op: "readApprovals", key: a });
+  const answer = choice => request(peer, { v: 1, op: "answerReadApproval", key: a, requestId, choice });
+  assert.equal((await list()).error, "denied");
+  lan.grant(id, true);
+  assert.deepEqual((await list()).items, [{ id: requestId, sessionId, tool: "Read", path: "src/report.md" }]);
+  assert.equal((await answer(2)).error, "invalid");
+  assert.equal((await answer(1)).status, "accepted");
+  documentPath = "../escape";
+  assert.equal((await list()).error, "unavailable");
+  lan.revoke(id);
+  assert.equal((await answer(0)).error, "revoked");
+  assert.deepEqual(calls.map(command => command.op), ["readApprovals", "answerReadApproval", "readApprovals"]);
+});
+
 test("single reply is scoped to one phone, immutable, body-free in storage and snapshots", async t => {
   const { lan, peer, a, b, id, second, row, reply, dir } = await replyFixture(t);
   assert.throws(() => lan.shareReply(id, reply));

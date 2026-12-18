@@ -14,9 +14,9 @@ function control(input) {
   const { op, host, id, allowed } = input || {};
   if (op === "start" && interfaces().includes(host)) return { op, host };
   if (["stop", "invite", "retrySave", "relayStart", "relayStop"].includes(op)) return { op };
-  if (op === "questionsEnabled" && typeof allowed === "boolean") return { op, allowed };
+  if (["questionsEnabled", "approvalsEnabled"].includes(op) && typeof allowed === "boolean") return { op, allowed };
   if (typeof id === "string" && /^[a-f0-9]{32}$/.test(id)) {
-    if (op === "shareQuestion" && typeof input.requestId === "string" && /^[a-f0-9]{32}$/.test(input.requestId)) {
+    if (["shareQuestion", "shareApproval"].includes(op) && typeof input.requestId === "string" && /^[a-f0-9]{32}$/.test(input.requestId)) {
       return { op, id, requestId: input.requestId };
     }
     if (op === "revoke" || op === "clearReply") return { op, id };

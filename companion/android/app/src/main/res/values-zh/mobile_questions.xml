@@ -9,4 +9,15 @@
     <string name="mobile_questions_unknown">回答可能已送达。再次回答前请在电脑上核对。</string>
     <string name="mobile_questions_confirm">确认回答</string>
     <string name="mobile_questions_close">关闭</string>
+    <string name="mobile_approvals_open">文件读取审批</string>
+    <string name="mobile_approvals_explanation">核对文件，选择是否允许 Claude Code 读取一次。</string>
+    <string name="mobile_approvals_loading">正在读取已分享的审批…</string>
+    <string name="mobile_approvals_empty">没有分享给此手机的文件读取审批。</string>
+    <string name="mobile_approvals_unavailable">手机当前无法审批，请在电脑上核对。</string>
+    <string name="mobile_approvals_sending">正在提交决定…</string>
+    <string name="mobile_approvals_accepted">电脑已接收决定。</string>
+    <string name="mobile_approvals_unknown">决定可能已送达。再次审批前请在电脑上核对。</string>
+    <string name="mobile_approvals_allow">允许一次</string>
+    <string name="mobile_approvals_deny">拒绝</string>
+    <string name="mobile_approvals_confirm">确认决定</string>
 </resources>

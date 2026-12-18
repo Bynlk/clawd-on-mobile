@@ -3,23 +3,30 @@
 const { randomBytes } = require("node:crypto");
 const { createApprovalInbox } = require("./approval-inbox");
 const { summaries } = require("./mobile");
+const { explainRead } = require("./read-approval");
 
 const id = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const reject = () => ({ ok: false, error: "denied" });
 
-function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, readRuntime, recipient, onChange }) {
+function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, readRuntime, recipient, onChange,
+  approval = false }) {
   let inbox;
   const grants = new Map();
   const generations = new WeakMap();
+  const kind = approval ? "approval" : "question";
+  const tool = approval ? "Read" : "AskUserQuestion";
+  const listOp = approval ? "readApprovals" : "questions";
+  const answerOp = approval ? "answerReadApproval" : "answerQuestion";
 
   function targetOf(entry) {
-    if (entry.agentId !== "claude-code" || entry.toolName !== "AskUserQuestion" || entry.profileId !== "local"
+    if (entry.agentId !== "claude-code" || entry.toolName !== tool || entry.profileId !== "local"
       || entry.host || entry.wslDistro || entry.subagentId || !uuid.test(entry.rawSessionId)) return null;
     const runtime = readRuntime(entry.sessionId);
     if (runtime?.agentId !== "claude-code" || runtime.rawSessionId !== entry.rawSessionId
       || (runtime.profileId ?? "local") !== "local" || runtime.host || runtime.wslDistro || runtime.headless
       || ["wsl", "webui"].includes(runtime.platform) || runtime.pidReachable === false
+      || (approval && runtime.pidReachable !== true)
       || !Number.isInteger(runtime.agentPid) || runtime.agentPid <= 0) return null;
     const snapshot = readSessions();
     const rows = snapshot?.sessions?.filter(row => row.id === entry.sessionId) ?? [];
@@ -47,11 +54,18 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
       grants.clear();
       return;
     }
-    if (!inbox) inbox = createApprovalInbox({ pending, isPermissionEntryLive, targetOf, grantOf, onChange });
+    if (!inbox) inbox = createApprovalInbox({ pending, isPermissionEntryLive, targetOf, grantOf, onChange,
+      describeApproval: approval ? entry => explainRead(entry, readRuntime(entry.sessionId)) : undefined });
   }
 
   function clients() {
-    return inbox ? [{ name: "clawd-companion", client: inbox.client }] : [];
+    return inbox ? [{ name: approval ? "clawd-companion-read" : "clawd-companion", client: inbox.client }] : [];
+  }
+
+  function reset() {
+    if (!inbox) return;
+    enable(false);
+    enable(true);
   }
 
   function revoke(device) {
@@ -64,12 +78,14 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
   }
 
   const unshared = () => inbox?.localRequests(false) ?? [];
-  const local = () => unshared().map(({ id, target, question }) => ({ id, sessionCode: target.slice(0, 8), question }));
+  const local = () => unshared().filter(item => item.kind === kind).map(({ id, target, question, detail }) => ({
+    id, sessionCode: target.slice(0, 8), question: approval ? detail : question,
+  }));
 
   async function share(requestId, deviceId, confirm, ownerStillCurrent) {
     const currentInbox = inbox;
     const device = recipient(deviceId);
-    const request = unshared().find(value => value.id === requestId && value.kind === "question");
+    const request = unshared().find(value => value.id === requestId && value.kind === kind);
     if (!device || !request) return false;
     if (await confirm({ device, request }) !== true || inbox !== currentInbox || !ownerStillCurrent()
       || recipient(deviceId)?.lease !== device.lease) return false;
@@ -87,20 +103,22 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
     const current = recipient(deviceId);
     if (!current) return reject();
     const epoch = grantOf(deviceId);
-    if (op === "questions" && Object.keys(input).length === 2) {
+    if (op === listOp && Object.keys(input).length === 2) {
       const items = epoch ? inbox?.requestsFor(deviceId, epoch) ?? [] : [];
-      return { ok: true, items: items.filter(item => item.kind === "question").map(item => ({
-        id: item.id, sessionId: item.target.split(":")[0], question: item.question, options: item.options,
+      return { ok: true, items: items.filter(item => item.kind === kind).map(item => ({
+        id: item.id, sessionId: item.target.split(":")[0],
+        ...(approval ? { tool: "Read", path: item.detail } : { question: item.question, options: item.options }),
       })) };
     }
-    if (op === "answerQuestion" && Object.keys(input).length === 4 && id(requestId)
-      && Number.isInteger(choice) && epoch && inbox?.decide(requestId, deviceId, epoch, choice)) {
+    if (op === answerOp && Object.keys(input).length === 4 && id(requestId)
+      && Number.isInteger(choice) && epoch
+      && inbox?.decide(requestId, deviceId, epoch, approval ? ["allow", "deny"][choice] : choice)) {
       return { ok: true, status: "accepted" };
     }
     return reject();
   }
 
-  return { enable, clients, revoke, local, share, request, enabled: () => Boolean(inbox) };
+  return { enable, reset, clients, revoke, local, share, request, enabled: () => Boolean(inbox) };
 }
 
 module.exports = { createMobileQuestions };

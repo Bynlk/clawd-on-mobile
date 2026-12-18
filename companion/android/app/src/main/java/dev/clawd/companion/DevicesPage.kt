@@ -161,7 +161,7 @@ internal fun DevicesPage(
         return
     }
     var forgetting by remember(lan) { mutableStateOf<DeviceRemovalRequest?>(null) }
-    var questionTarget by remember(lan) { mutableStateOf<String?>(null) }
+    var questionTarget by remember(lan) { mutableStateOf<Pair<String, DecisionKind>?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lan, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -197,13 +197,17 @@ internal fun DevicesPage(
                             lan.error == null && questionTarget == null
                     })
                     if (lan.canReadQuestions(device.id)) {
-                        OutlinedButton(onClick = {
-                            if (active() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        fun openRequest(kind: DecisionKind) {
+                            if (active() && lifecycle.currentState == Lifecycle.State.RESUMED &&
                                 forgetting == null && lan.pending == null && lan.error == null &&
-                                lan.canReadQuestions(device.id)
-                            ) questionTarget = device.id
-                        }) {
+                                questionTarget == null && lan.canReadQuestions(device.id)
+                            ) questionTarget = device.id to kind
+                        }
+                        OutlinedButton(onClick = { openRequest(DecisionKind.Question) }) {
                             Text(stringResource(R.string.mobile_questions_open))
+                        }
+                        OutlinedButton(onClick = { openRequest(DecisionKind.ReadApproval) }) {
+                            Text(stringResource(R.string.mobile_approvals_open))
                         }
                     }
                 }
@@ -226,14 +230,15 @@ internal fun DevicesPage(
             }
         }
     }
-    questionTarget?.let { id ->
+    questionTarget?.let { request ->
+        val (id, kind) = request
         if (!active() || !lan.canReadQuestions(id) || forgetting != null || lan.pending != null || lan.error != null) {
             SideEffect { questionTarget = null }
         } else {
-            PhoneQuestionDialog(lan, id, active = {
+            PhoneQuestionDialog(lan, id, kind, active = {
                 active() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                    questionTarget == id && lan.canReadQuestions(id)
-            }, onClose = { if (questionTarget == id) questionTarget = null })
+                    questionTarget === request && lan.canReadQuestions(id)
+            }, onClose = { if (questionTarget === request) questionTarget = null })
         }
     }
     forgetting?.let { request ->

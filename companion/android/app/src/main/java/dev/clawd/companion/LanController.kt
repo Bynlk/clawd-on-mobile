@@ -248,12 +248,12 @@ internal class LanController(
         attemptedQuestions.entries.removeAll { (_, deadline) -> deadline <= now }
     }
 
-    suspend fun questions(id: String): List<PhoneQuestion>? {
+    suspend fun questions(id: String, kind: DecisionKind): List<PhoneQuestion>? {
         val peer = questionPeer(id) ?: return null
         val generation = questionGeneration
         val revision = pairingRevision()
         val cards = try {
-            withContext(Dispatchers.IO) { client.questions(peer) }
+            withContext(Dispatchers.IO) { client.questions(peer, kind) }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -266,7 +266,7 @@ internal class LanController(
 
     suspend fun answerQuestion(id: String, request: PhoneQuestion, choice: Int): QuestionAnswer {
         val peer = questionPeer(id) ?: return QuestionAnswer.Unavailable
-        if (choice !in request.options.indices) return QuestionAnswer.Unavailable
+        if (choice !in 0 until request.choices) return QuestionAnswer.Unavailable
         val generation = questionGeneration
         val revision = pairingRevision()
         val now = android.os.SystemClock.elapsedRealtime()
@@ -275,7 +275,7 @@ internal class LanController(
         if (key in attemptedQuestions || attemptedQuestions.size >= 64) return QuestionAnswer.Unavailable
         attemptedQuestions[key] = now + 60_000L
         val outcome = try {
-            withContext(Dispatchers.IO) { client.answerQuestion(peer, request.id, choice) }
+            withContext(Dispatchers.IO) { client.answerQuestion(peer, request.id, choice, request.kind) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: LanFailure) {

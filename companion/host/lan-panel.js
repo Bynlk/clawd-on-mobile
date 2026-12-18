@@ -41,6 +41,11 @@
     en: ["Single-choice questions", "Collect supported questions from local Claude Code. Confirm each question and phone separately. Turns off on quit.",
       "Enable sharing", "Disable sharing", "Share to this phone", "Not shared. The question or receiving phone may be unavailable."],
   };
+  const approvalLabels = {
+    zh: ["手机读取审批", "每次分享前核对具体文件和接收手机。", "启用审批", "关闭审批", "交给此手机审批", "未分享审批。请核对电脑上的请求。"],
+    en: ["Phone approval for file reads", "Review the file and receiving phone before sharing.", "Enable approvals",
+      "Disable approvals", "Send to this phone", "Approval was not shared. Check the request on the computer."],
+  };
   const relayLabels = {
     zh: ["自部署中继", "已开启，等待已配对手机连接。本次运行有效。", "导入配置并启用", "停止中继"],
     en: ["Self-hosted relay", "Enabled for this run, waiting for a paired phone.", "Import configuration and enable", "Stop relay"],
@@ -68,8 +73,11 @@
       chatLabels[core.state.snapshot?.lang] || chatLabels.en;
     const [question, questionHint, enableQuestions, disableQuestions, shareQuestion, questionError] =
       questionLabels[core.state.snapshot?.lang] || questionLabels.en;
+    const [approval, approvalHint, enableApprovals, disableApprovals, shareApproval, approvalError] =
+      approvalLabels[core.state.snapshot?.lang] || approvalLabels.en;
     if (state.chatError) row(chat, chatError).descriptionElement.setAttribute("role", "alert");
     if (state.questionError) row(question, questionError).descriptionElement.setAttribute("role", "alert");
+    if (state.approvalError) row(approval, approvalError).descriptionElement.setAttribute("role", "alert");
     if (lan?.unsavedRevocation) {
       const messages = {
         zh: ["撤权未保存，当前已限制访问。重启插件后旧权限可能恢复，请在重启前重试。", "重试保存"],
@@ -112,6 +120,9 @@
       if (state.questionsAvailable) button(row(question, questionHint),
         state.questionsEnabled ? disableQuestions : enableQuestions, "questions-enabled",
         () => act({ op: "questionsEnabled", allowed: !state.questionsEnabled }));
+      if (state.questionsAvailable) button(row(approval, approvalHint),
+        state.approvalsEnabled ? disableApprovals : enableApprovals, "approvals-enabled",
+        () => act({ op: "approvalsEnabled", allowed: !state.approvalsEnabled }));
     }
     for (const device of lan?.devices || []) {
       const active = lan.running && device.online;
@@ -127,6 +138,10 @@
       if (active && device.allowed && state.questionsEnabled) for (const item of state.questionRows ?? []) {
         button(row(question + " · " + device.code + " · Claude Code " + item.sessionCode, item.question), shareQuestion,
           "question-" + id + "-" + item.id, () => act({ op: "shareQuestion", id, requestId: item.id }));
+      }
+      if (active && device.allowed && state.approvalsEnabled) for (const item of state.approvalRows ?? []) {
+        button(row(approval + " · " + device.code + " · Claude Code " + item.sessionCode, item.question), shareApproval,
+          "approval-" + id + "-" + item.id, () => act({ op: "shareApproval", id, requestId: item.id }));
       }
       if (lan.running && device.online && device.allowed && state.targets?.length) {
         const expanded = chatDevice === id;

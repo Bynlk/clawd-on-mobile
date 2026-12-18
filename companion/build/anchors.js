@@ -121,9 +121,23 @@ function main(source, host) {
   check(exit.body.some(s => name(s.expression?.left) === "isQuitting" && s.expression.right.value === true),
     "quit state changed");
 
+  const dndHooks = [];
   if (host) {
     check(name(declaration(tree, "sessions")) === "_state.sessions", "runtime sessions changed");
     check(name(declaration(tree, "pendingPermissions")) === "_perm.pendingPermissions", "permission registry changed");
+    one(tree.body.filter(n => n.type === "VariableDeclaration" && n.kind === "let"
+      && n.declarations.some(d => name(d.id) === "doNotDisturb" && d.init?.value === false)), "permission DND binding");
+    const dndSetters = find(tree, "Property", p => p.kind === "set" && !p.computed && name(p.key) === "doNotDisturb");
+    check(dndSetters.length === 2, "permission DND setters changed");
+    for (const setter of dndSetters) {
+      const fn = setter.value;
+      const statement = fn.body.body[0];
+      const assignment = statement.expression;
+      check(fn.params.length === 1 && name(fn.params[0]) === "v" && assignment?.type === "AssignmentExpression"
+        && assignment.operator === "=" && name(assignment.left) === "doNotDisturb" && name(assignment.right) === "v",
+      "permission DND setter changed");
+      dndHooks.push([statement.end, " if (doNotDisturb) __clawdHost?.suspendDecisions();"]);
+    }
     const live = one(tree.body.flatMap(n => n.declarations || []).filter(d => name(d.init) === "_perm"
       && d.id.type === "ObjectPattern" && d.id.properties.some(p => name(p.key) === "isPermissionEntryLive"
         && name(p.value) === "isPermissionEntryLive" && !p.computed)), "permission liveness binding");
@@ -143,9 +157,9 @@ function main(source, host) {
   ].join("\n") : 'const __clawdHost = require("./companion/main");\n';
   return insert(source, [
     [permissionStatement.start, load],
-    [ready.start + 1, host ? "\n    if (__clawdHost) __clawdHost.start({ ipcMain, getSettingsWindow, readSessions: () => _state.buildSessionSnapshot(), readRuntime: id => sessions.get(id), pending: () => pendingPermissions, isPermissionEntryLive });" : "\n    __clawdHost.start(() => _state.buildSessionSnapshot());"],
+    [ready.start + 1, host ? "\n    if (__clawdHost) __clawdHost.start({ ipcMain, getSettingsWindow, readSessions: () => _state.buildSessionSnapshot(), readRuntime: id => sessions.get(id), pending: () => pendingPermissions, isPermissionEntryLive: entry => !doNotDisturb && isPermissionEntryLive(entry) });" : "\n    __clawdHost.start(() => _state.buildSessionSnapshot());"],
     [exit.start + 1, host ? "\n    __clawdHost?.stop();" : "\n    __clawdHost.stop();"],
-    ...(host ? [[result.start, "("], [result.end, ").concat(__clawdHost?.approvalClients() ?? [])"]] : [[snapshot.start + 1, "\n    __clawdHost.snapshot(snapshot);"],
+    ...(host ? [[result.start, "("], [result.end, ").concat(__clawdHost?.approvalClients() ?? [])"], ...dndHooks] : [[snapshot.start + 1, "\n    __clawdHost.snapshot(snapshot);"],
     [visual.start + 1, "\n    __clawdHost.visual(visual);"],
     [result.start, "("], [result.end, ").concat(__clawdHost.clients())"]]),
   ]);

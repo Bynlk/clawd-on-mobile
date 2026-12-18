@@ -9,11 +9,19 @@ async function main() {
   const dir = fs.mkdtempSync(path.join(__dirname, "../android/app/build/lan-peer-"));
   const card = { id: "a".repeat(32), sessionId: "b".repeat(64), question: "Choose one",
     options: [{ label: "A" }, { label: "B", description: "Second option" }] };
+  const approval = { id: "c".repeat(32), sessionId: card.sessionId, tool: "Read", path: "src/example.txt" };
   let answered = false;
+  let reviewed = false;
   const peer = createLan({ dir, allowLoopback: true, requestNoticeState: () => ({ ok: true,
     items: [{ id: "one", activity: "attention" }] }),
     requestQuestion(command) {
       if (command.op === "questions") return { ok: true, items: answered ? [] : [card] };
+      if (command.op === "readApprovals") return { ok: true, items: reviewed ? [] : [approval] };
+      if (command.op === "answerReadApproval") {
+        if (reviewed || command.requestId !== approval.id || command.choice !== 1) return { ok: false, error: "denied" };
+        reviewed = true;
+        return { ok: true, status: "accepted" };
+      }
       if (answered || command.requestId !== card.id || command.choice !== 1) return { ok: false, error: "denied" };
       answered = true;
       return { ok: true, status: "accepted" };

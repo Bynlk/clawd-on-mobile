@@ -6,9 +6,16 @@ internal val questionId = Regex("^[0-9a-f]{32}$")
 private val sessionId = Regex("^[0-9a-f]{64}$")
 
 internal class QuestionOption(val label: String, val description: String?)
-internal class PhoneQuestion(val id: String, val sessionCode: String, val question: String, val options: List<QuestionOption>) {
+internal enum class DecisionKind { Question, ReadApproval }
+
+internal class PhoneQuestion(
+    val id: String, val sessionCode: String, val question: String, val options: List<QuestionOption>,
+    val kind: DecisionKind = DecisionKind.Question,
+) {
+    val choices get() = if (kind == DecisionKind.ReadApproval) 2 else options.size
     fun matches(other: PhoneQuestion): Boolean =
-        id == other.id && sessionCode == other.sessionCode && question == other.question && options.size == other.options.size &&
+        kind == other.kind && id == other.id && sessionCode == other.sessionCode && question == other.question &&
+            options.size == other.options.size &&
             options.zip(other.options).all { (left, right) ->
                 left.label == right.label && left.description == right.description
             }
@@ -37,6 +44,24 @@ internal fun parsePhoneQuestions(envelope: JsonObject): List<PhoneQuestion> {
         })
     }
 }
+
+internal fun parsePhoneReadApprovals(envelope: JsonObject): List<PhoneQuestion> {
+    val items = envelope.getAsJsonArray("items")
+    val ids = mutableSetOf<String>()
+    require(items.size() <= 32)
+    return items.map {
+        val row = it.asJsonObject
+        require(row.keySet() == setOf("id", "sessionId", "path", "tool"))
+        val id = row.questionText("id", 32)
+        val session = row.questionText("sessionId", 64)
+        require(questionId.matches(id) && ids.add(id) && sessionId.matches(session) && row.questionText("tool", 4) == "Read")
+        val path = row.questionText("path", 240)
+        require(path.split("/").all { approvalPathSegment.matches(it) })
+        PhoneQuestion(id, session.take(8), path, emptyList(), DecisionKind.ReadApproval)
+    }
+}
+
+private val approvalPathSegment = Regex("""[\p{L}\p{N}][\p{L}\p{N} _.-]*""")
 
 private fun JsonObject.questionText(field: String, max: Int): String {
     val primitive = getAsJsonPrimitive(field)

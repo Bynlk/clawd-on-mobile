@@ -4,6 +4,9 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { execFileSync } = require("node:child_process");
 const { EventEmitter } = require("node:events");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const vm = require("node:vm");
 const { createApprovalBinder } = require("../host/approval-binding");
 const { createApprovalInbox } = require("../host/approval-inbox");
@@ -72,11 +75,11 @@ function harness(probe, keepCaptureClient = true) {
     return live;
   } };
   const bind = createApprovalBinder(deps);
-  function start(sessionId, question = false) {
+  function start(sessionId, question = false, read = null) {
     const agentId = "claude-code";
-    const toolName = question ? "AskUserQuestion" : "Bash";
+    const toolName = question ? "AskUserQuestion" : read ? "Read" : "Bash";
     const toolInput = question ? { questions: [{ question: "same question", options: [{ label: "A" }, { label: "B" }] }] }
-      : { description: "same description" };
+      : read ?? { description: "same description" };
     const replies = [];
     const res = Object.assign(new EventEmitter(), {
       writeHead() { this.headersSent = true; },
@@ -163,6 +166,74 @@ test("desktop explicitly shares one live local single-choice question with one p
   assert.equal(answer(b, right.id).ok, false);
   assert.deepEqual(list(b), []);
   assert.equal(sameTitle.replies.length, 0);
+});
+
+test("independent file-read approval binds to the desktop, file and one explicitly selected phone", async t => {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "clawd-local-read-")));
+  const source = path.join(dir, "source.txt");
+  const hidden = path.join(dir, ".env");
+  fs.writeFileSync(source, "Synthetic value");
+  fs.writeFileSync(hidden, "Synthetic hidden file");
+  t.after(() => {
+    for (const file of [source, hidden]) fs.rmSync(file, { force: true });
+    fs.rmdirSync(dir);
+  });
+  const h = harness();
+  const ids = Array.from({ length: 7 }, (_, n) => "00000000-0000-0000-0000-00000000000" + n);
+  const peers = new Map([["a".repeat(32), { lease: Symbol() }], ["b".repeat(32), { lease: Symbol() }]]);
+  const [a, b] = peers.keys();
+  const rows = ids.map(id => ({ id, rawSessionId: id, agentId: "claude-code", cwd: dir }));
+  const live = new Map(rows.map(row => [row.id, { ...row, agentPid: 10, pidReachable: true }]));
+  let dnd = false;
+  const approvals = createMobileQuestions({ ...h.deps, approval: true, readSessions: () => ({ sessions: rows }),
+    readRuntime: id => live.get(id), recipient: id => peers.get(id),
+    isPermissionEntryLive: entry => !dnd && h.api.isPermissionEntryLive(entry) });
+  t.after(() => approvals.enable(false));
+  const request = (deviceId, op = "readApprovals", fields = {}) => approvals.request({ op, deviceId, ...fields });
+  assert.deepEqual(approvals.clients(), []);
+  approvals.enable(true);
+  h.others.push(...approvals.clients());
+  const first = h.start(ids[0], false, { file_path: source });
+  const second = h.start(ids[1], false, { file_path: source });
+  h.start(ids[2]);
+  h.start(ids[3], false, { file_path: hidden });
+  h.start(ids[4], false, { file_path: source, offset: 1 });
+  h.start(ids[5], false, { file_path: dir + path.sep + ".." + path.sep + path.basename(dir) + path.sep + "source.txt" });
+  h.start(ids[6], true);
+  await turn();
+  const [left, right] = approvals.local();
+  assert.equal(approvals.local().length, 2);
+  assert.equal(left.question, "source.txt");
+  assert.equal(right.question, "source.txt");
+  assert.notEqual(left.sessionCode, right.sessionCode);
+  assert.deepEqual(request(a).items, []);
+  assert.equal(await approvals.share(left.id, a, async () => true, () => true), true);
+  assert.deepEqual(request(b).items, []);
+  const [card] = request(a).items;
+  assert.equal(card.path, "source.txt");
+  assert.equal(card.tool, "Read");
+  assert.ok(!JSON.stringify(card).includes(dir));
+  assert.equal(request(a, "questions").ok, false);
+  assert.equal(request(a, "answerQuestion", { requestId: left.id, choice: 0 }).ok, false);
+  assert.equal(request(a, "answerReadApproval", { requestId: left.id, choice: 0 }).status, "accepted");
+  assert.equal(request(a, "answerReadApproval", { requestId: left.id, choice: 1 }).ok, false);
+  await turn();
+  assert.equal(upstreamDecision(first).behavior, "allow");
+  assert.equal(second.replies.length, 0);
+
+  assert.equal(await approvals.share(right.id, b, async () => true, () => true), true);
+  dnd = true;
+  assert.equal(request(b, "answerReadApproval", { requestId: right.id, choice: 0 }).ok, false);
+  dnd = false;
+  assert.equal(request(b, "answerReadApproval", { requestId: right.id, choice: 1 }).ok, false);
+  assert.equal(second.replies.length, 0);
+  const third = h.start(ids[1], false, { file_path: source });
+  await turn();
+  const [retry] = approvals.local();
+  assert.equal(await approvals.share(retry.id, b, async () => true, () => true), true);
+  assert.equal(request(b, "answerReadApproval", { requestId: retry.id, choice: 1 }).status, "accepted");
+  await turn();
+  assert.equal(upstreamDecision(third).behavior, "deny");
 });
 
 test("one-shot access and response use the exact upstream request, including identical cards", async t => {

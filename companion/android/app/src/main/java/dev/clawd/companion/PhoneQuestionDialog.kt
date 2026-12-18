@@ -37,19 +37,21 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun PhoneQuestionDialog(lan: LanController, id: String, active: () -> Boolean, onClose: () -> Unit) {
+internal fun PhoneQuestionDialog(lan: LanController, id: String, kind: DecisionKind,
+    active: () -> Boolean, onClose: () -> Unit) {
+    val approval = kind == DecisionKind.ReadApproval
     val currentActive by rememberUpdatedState(active)
-    var cards by remember(lan, id) { mutableStateOf<List<PhoneQuestion>?>(null) }
-    var loaded by remember(lan, id) { mutableStateOf(false) }
-    var selected by remember(lan, id) { mutableStateOf<Pair<PhoneQuestion, Int>?>(null) }
-    var answering by remember(lan, id) { mutableStateOf(false) }
-    var result by remember(lan, id) { mutableStateOf<QuestionAnswer?>(null) }
+    var cards by remember(lan, id, kind) { mutableStateOf<List<PhoneQuestion>?>(null) }
+    var loaded by remember(lan, id, kind) { mutableStateOf(false) }
+    var selected by remember(lan, id, kind) { mutableStateOf<Pair<PhoneQuestion, Int>?>(null) }
+    var answering by remember(lan, id, kind) { mutableStateOf(false) }
+    var result by remember(lan, id, kind) { mutableStateOf<QuestionAnswer?>(null) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(lan, id) {
+    LaunchedEffect(lan, id, kind) {
         while (currentActive()) {
             if (!answering) {
-                val next = lan.questions(id)
+                val next = lan.questions(id, kind)
                 if (!currentActive()) break
                 if (!answering) {
                     cards = next
@@ -66,16 +68,17 @@ internal fun PhoneQuestionDialog(lan: LanController, id: String, active: () -> B
         Surface(shape = MaterialTheme.shapes.large, modifier = Modifier.testTag("phone-questions")) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.mobile_questions_open), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(if (approval) R.string.mobile_approvals_open else R.string.mobile_questions_open),
+                    style = MaterialTheme.typography.titleLarge)
                 Text(stringResource(when {
-                    answering -> R.string.mobile_questions_sending
-                    result == QuestionAnswer.Accepted -> R.string.mobile_questions_accepted
-                    result == QuestionAnswer.Unknown -> R.string.mobile_questions_unknown
-                    result == QuestionAnswer.Unavailable -> R.string.mobile_questions_unavailable
-                    !loaded -> R.string.mobile_questions_loading
-                    cards == null -> R.string.mobile_questions_unavailable
-                    cards?.isEmpty() == true -> R.string.mobile_questions_empty
-                    else -> R.string.mobile_questions_explanation
+                    answering -> if (approval) R.string.mobile_approvals_sending else R.string.mobile_questions_sending
+                    result == QuestionAnswer.Accepted -> if (approval) R.string.mobile_approvals_accepted else R.string.mobile_questions_accepted
+                    result == QuestionAnswer.Unknown -> if (approval) R.string.mobile_approvals_unknown else R.string.mobile_questions_unknown
+                    result == QuestionAnswer.Unavailable || (loaded && cards == null) ->
+                        if (approval) R.string.mobile_approvals_unavailable else R.string.mobile_questions_unavailable
+                    !loaded -> if (approval) R.string.mobile_approvals_loading else R.string.mobile_questions_loading
+                    cards?.isEmpty() == true -> if (approval) R.string.mobile_approvals_empty else R.string.mobile_questions_empty
+                    else -> if (approval) R.string.mobile_approvals_explanation else R.string.mobile_questions_explanation
                 }))
                 if (!answering) cards.orEmpty().forEach { card ->
                     val choice = selected?.takeIf { it.first.matches(card) }?.second
@@ -124,10 +127,15 @@ internal fun PhoneQuestionChoices(
     onChoose: (Int) -> Unit,
     onSubmit: () -> Unit,
 ) {
+    val approval = card.kind == DecisionKind.ReadApproval
     Text("Claude Code · ${card.sessionCode}", style = MaterialTheme.typography.labelMedium)
     Text(card.question, style = MaterialTheme.typography.titleMedium)
+    val options = if (approval) listOf(
+        QuestionOption(stringResource(R.string.mobile_approvals_allow), null),
+        QuestionOption(stringResource(R.string.mobile_approvals_deny), null),
+    ) else card.options
     Column(Modifier.selectableGroup()) {
-        card.options.forEachIndexed { index, option ->
+        options.forEachIndexed { index, option ->
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("question-choice-$index")
                 .selectable(selected == index, role = Role.RadioButton, onClick = { onChoose(index) }),
                 verticalAlignment = Alignment.CenterVertically,
@@ -141,6 +149,6 @@ internal fun PhoneQuestionChoices(
         }
     }
     Button(onSubmit, enabled = selected != null, modifier = Modifier.testTag("question-confirm")) {
-        Text(stringResource(R.string.mobile_questions_confirm))
+        Text(stringResource(if (approval) R.string.mobile_approvals_confirm else R.string.mobile_questions_confirm))
     }
 }

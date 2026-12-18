@@ -68,6 +68,29 @@ class LanClientTest {
         }
     }
 
+    @Test(timeout = 60_000) fun sharedFileReadUsesItsOwnListAndExplicitDecision() {
+        LanPeer().use { fixture ->
+            val invite = client.parse(fixture.decode())
+            val phone = invite.credentials()
+            client.pair(phone, invite, "Test phone")
+            fixture.command("grant")
+            val approval = client.questions(phone, DecisionKind.ReadApproval).single()
+            val question = client.questions(phone).single()
+            assertEquals(DecisionKind.ReadApproval, approval.kind)
+            assertEquals("src/example.txt", approval.question)
+            assertEquals(2, approval.choices)
+            assertNotEquals(question.id, approval.id)
+            assertEquals("denied", assertThrows(LanFailure::class.java) { client.answerQuestion(phone, approval.id, 1) }.reason)
+            assertEquals(QuestionAnswer.Accepted, client.answerQuestion(phone, approval.id, 1, approval.kind))
+            assertTrue(client.questions(phone, DecisionKind.ReadApproval).isEmpty())
+            assertEquals(question.id, client.questions(phone).single().id)
+            fixture.command("deny")
+            assertEquals("denied", assertThrows(LanFailure::class.java) {
+                client.questions(phone, DecisionKind.ReadApproval)
+            }.reason)
+        }
+    }
+
     @Test(timeout = 60_000) fun backgroundNoticeStateRequiresWorkSharingAndRotatesBaseline() {
         LanPeer().use { fixture ->
             val invite = client.parse(fixture.decode())

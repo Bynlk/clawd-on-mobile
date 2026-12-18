@@ -210,12 +210,16 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
             addProperty("key", peer.key)
         }))
 
-    fun questions(peer: LanCredentials): List<PhoneQuestion> =
-        parsePhoneQuestions(transmit(peer, questionRequest(peer, "questions")))
+    fun questions(peer: LanCredentials, kind: DecisionKind = DecisionKind.Question): List<PhoneQuestion> = when (kind) {
+        DecisionKind.Question -> parsePhoneQuestions(transmit(peer, questionRequest(peer, "questions")))
+        DecisionKind.ReadApproval -> parsePhoneReadApprovals(transmit(peer, questionRequest(peer, "readApprovals")))
+    }
 
-    fun answerQuestion(peer: LanCredentials, id: String, choice: Int): QuestionAnswer {
-        require(questionId.matches(id) && choice in 0..7)
-        val response = transmit(peer, questionRequest(peer, "answerQuestion").apply {
+    fun answerQuestion(peer: LanCredentials, id: String, choice: Int,
+        kind: DecisionKind = DecisionKind.Question): QuestionAnswer {
+        val approval = kind == DecisionKind.ReadApproval
+        require(questionId.matches(id) && choice in 0..(if (approval) 1 else 7))
+        val response = transmit(peer, questionRequest(peer, if (approval) "answerReadApproval" else "answerQuestion").apply {
             addProperty("requestId", id)
             addProperty("choice", choice)
         })

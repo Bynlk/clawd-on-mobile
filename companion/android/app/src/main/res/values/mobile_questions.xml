@@ -9,4 +9,15 @@
     <string name="mobile_questions_unknown">The answer may have reached the computer. Check there before answering again.</string>
     <string name="mobile_questions_confirm">Confirm answer</string>
     <string name="mobile_questions_close">Close</string>
+    <string name="mobile_approvals_open">File-read approvals</string>
+    <string name="mobile_approvals_explanation">Review the file and choose whether Claude Code may read it once.</string>
+    <string name="mobile_approvals_loading">Checking for shared approvals…</string>
+    <string name="mobile_approvals_empty">No file-read approvals shared with this phone.</string>
+    <string name="mobile_approvals_unavailable">The approval is unavailable here. Check the computer.</string>
+    <string name="mobile_approvals_sending">Sending the decision…</string>
+    <string name="mobile_approvals_accepted">The computer accepted your decision.</string>
+    <string name="mobile_approvals_unknown">The decision may have reached the computer. Check there before deciding again.</string>
+    <string name="mobile_approvals_allow">Allow once</string>
+    <string name="mobile_approvals_deny">Deny</string>
+    <string name="mobile_approvals_confirm">Confirm decision</string>
 </resources>
