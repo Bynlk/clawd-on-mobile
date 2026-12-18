@@ -1,5 +1,10 @@
 package dev.clawd.companion
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.view.ViewTreeObserver
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -28,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -37,6 +44,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun ChatDialog(
     row: SessionRow,
     chat: LanChat,
@@ -53,11 +61,22 @@ internal fun ChatDialog(
     }
     val content: @Composable () -> Unit = {
         val view = LocalView.current
+        val context = LocalContext.current
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         val quoteMarker = stringResource(R.string.chat_quote_marker)
+        val speech = LocalVoiceRecognizer.current
+        val voiceAvailable = remember(context, speech) { speech.available(context) }
         var quoteResult by remember { mutableStateOf<DraftInsertResult?>(null) }
-        var pathEditor by remember { mutableStateOf<Any?>(null) }
-        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { pathEditor = null }
+        var draftEditor by remember { mutableStateOf<DraftEditor?>(null) }
+        var microphoneHelp by remember { mutableStateOf(false) }
+        var requestingMicrophone by remember { mutableStateOf(false) }
+        val requestMicrophone = if (voiceAvailable) {
+            rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                requestingMicrophone = false
+                if (window.open) microphoneHelp = !granted
+            }
+        } else null
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { draftEditor = null }
         val scope = rememberCoroutineScope()
         val colors = MaterialTheme.colorScheme
         val list = remember { LazyListState() }
@@ -83,14 +102,19 @@ internal fun ChatDialog(
             !sending && operation == null && !unavailable && reading.history != null
         val insertSession = remember(canInsert, view, lifecycle) { QuoteWindow() }
         DisposableEffect(insertSession) { onDispose { insertSession.open = false } }
-        LaunchedEffect(canInsert) { if (!canInsert) pathEditor = null }
+        LaunchedEffect(canInsert) {
+            if (!canInsert) {
+                draftEditor = null
+                microphoneHelp = false
+            }
+        }
 
         fun insertAvailable() = window.open && insertSession.open && canInsert && !sending && !unavailable &&
             view.isShown && view.hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED &&
             chat.pending(row) == null
 
         fun quote(message: LanMessage, index: Int) {
-            if (!insertAvailable() || pathEditor != null || list.layoutInfo.visibleItemsInfo.none { it.key == message.id } ||
+            if (!insertAvailable() || draftEditor != null || list.layoutInfo.visibleItemsInfo.none { it.key == message.id } ||
                 reading.history?.messages?.singleOrNull { it.id == message.id } !== message) return
             quoteResult = if (reading.replaced(message)) DraftInsertResult.Unavailable
                 else chat.insertCodeQuote(row, message, index, quoteMarker)
@@ -98,7 +122,7 @@ internal fun ChatDialog(
 
         fun clear(error: Throwable? = null) {
             quoteResult = null
-            pathEditor = null
+            draftEditor = null
             resetVersion++
             reading = ChatReading()
             sync = if (error != null) sync.failed(error) else ChatSync()
@@ -108,7 +132,7 @@ internal fun ChatDialog(
         }
 
         fun deliver(checkOnly: Boolean, abandon: Boolean = false) {
-            if (sending || pathEditor != null) return
+            if (sending || draftEditor != null) return
             quoteResult = null
             sending = true
             checking = checkOnly
@@ -225,7 +249,7 @@ internal fun ChatDialog(
                                 val ordered = if (row.agent == "claude-code") page.messages.sortedBy { it.at } else page.messages
                                 items(ordered.asReversed(), key = { it.id }) { message ->
                                     MessageBubble(message, row.agent,
-                                        onQuote = if (canInsert && pathEditor == null && message.role == "assistant" &&
+                                        onQuote = if (canInsert && draftEditor == null && message.role == "assistant" &&
                                             !message.truncated && !reading.replaced(message)) {
                                             { index -> quote(message, index) }
                                         } else null)
@@ -289,25 +313,67 @@ internal fun ChatDialog(
                         }), Modifier.testTag("chat-quote-result").semantics { liveRegion = LiveRegionMode.Polite },
                             style = MaterialTheme.typography.labelSmall)
                     }
-                    val editor = pathEditor
+                    val editor = draftEditor
                     if (editor != null && canInsert) {
-                        val label = stringResource(R.string.chat_path_marker)
                         key(editor) {
-                            ProjectPathEditor(onCancel = { if (pathEditor === editor) pathEditor = null }) { path ->
-                                if (pathEditor !== editor || !insertAvailable()) DraftInsertResult.Unavailable
-                                else chat.insertProjectReference(row, path, label).also { result ->
-                                    if (result == DraftInsertResult.Inserted) pathEditor = null
+                            fun current() = draftEditor === editor && insertAvailable()
+                            fun cancel() { if (draftEditor === editor) draftEditor = null }
+                            if (editor.kind == DraftEditorKind.Voice) {
+                                DisposableEffect(view) {
+                                    val tree = view.viewTreeObserver
+                                    val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+                                        if (!focused) cancel()
+                                    }
+                                    tree.addOnWindowFocusChangeListener(listener)
+                                    onDispose { if (tree.isAlive) tree.removeOnWindowFocusChangeListener(listener) }
+                                }
+                                VoiceDraftEditor(::current, ::cancel) { text ->
+                                    if (!current()) DraftInsertResult.Unavailable
+                                    else chat.insertVoiceDraft(row, text).also { if (it == DraftInsertResult.Inserted) cancel() }
+                                }
+                            } else {
+                                val label = stringResource(R.string.chat_path_marker)
+                                ProjectPathEditor(onCancel = ::cancel) { path ->
+                                    if (!current()) DraftInsertResult.Unavailable
+                                    else chat.insertProjectReference(row, path, label).also {
+                                        if (it == DraftInsertResult.Inserted) cancel()
+                                    }
                                 }
                             }
                         }
                     } else {
                         if (canInsert) {
-                            TextButton(onClick = {
-                                if (insertAvailable() && pathEditor == null) {
-                                    quoteResult = null
-                                    pathEditor = Any()
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = {
+                                    if (insertAvailable() && draftEditor == null) {
+                                        quoteResult = null
+                                        draftEditor = DraftEditor(DraftEditorKind.Path)
+                                    }
+                                }, modifier = Modifier.testTag("chat-path-open")) { Text(stringResource(R.string.chat_path_open)) }
+                                if (requestMicrophone != null) {
+                                    TextButton(onClick = {
+                                        if (insertAvailable() && draftEditor == null && !requestingMicrophone) {
+                                            microphoneHelp = false
+                                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                                                PackageManager.PERMISSION_GRANTED) {
+                                                quoteResult = null
+                                                draftEditor = DraftEditor(DraftEditorKind.Voice)
+                                            } else {
+                                                requestingMicrophone = true
+                                                try {
+                                                    requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+                                                } catch (_: RuntimeException) {
+                                                    requestingMicrophone = false
+                                                    microphoneHelp = true
+                                                }
+                                            }
+                                        }
+                                    }, enabled = !requestingMicrophone, modifier = Modifier.testTag("chat-voice-open")) {
+                                        Text(stringResource(R.string.chat_voice_open))
+                                    }
                                 }
-                            }, modifier = Modifier.testTag("chat-path-open")) { Text(stringResource(R.string.chat_path_open)) }
+                            }
+                            if (microphoneHelp) Text(stringResource(R.string.chat_voice_permission), style = MaterialTheme.typography.bodySmall)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(draft, { quoteResult = null; chat.drafts[row] = it }, Modifier.weight(1f),
@@ -358,6 +424,8 @@ private fun ChatLatestRow(visible: Boolean, hasUpdates: Boolean, onClick: () -> 
 }
 
 private class QuoteWindow { var open = true }
+private enum class DraftEditorKind { Path, Voice }
+private class DraftEditor(val kind: DraftEditorKind)
 
 @Composable
 private fun MessageBubble(message: LanMessage, agent: String, onQuote: ((Int) -> Unit)?) {

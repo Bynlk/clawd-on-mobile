@@ -1,0 +1,9 @@
+<resources>
+    <string name="chat_voice_open">Dictate on this phone</string>
+    <string name="chat_voice_listening">Listening on this phone. Pause speaking to finish.</string>
+    <string name="chat_voice_review">Review the transcript before adding it to your draft.</string>
+    <string name="chat_voice_no_speech">No speech was recognized. You can try again or type your message.</string>
+    <string name="chat_voice_unavailable">Dictation is unavailable. You can type your message.</string>
+    <string name="chat_voice_too_long">This transcript would exceed the draft limit.</string>
+    <string name="chat_voice_permission">Allow microphone access to dictate, or type your message.</string>
+</resources>

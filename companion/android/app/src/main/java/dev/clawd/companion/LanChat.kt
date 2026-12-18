@@ -220,6 +220,14 @@ internal class LanChat(
         }
     }
 
+    fun insertVoiceDraft(row: SessionRow, transcript: String): DraftInsertResult {
+        if (transcript.length > 4000) return DraftInsertResult.TooLong
+        if (!canSendText(transcript)) return DraftInsertResult.Unavailable
+        return insertInDraft(row) { original ->
+            if (original.isEmpty()) transcript else "$original\n\n$transcript"
+        }
+    }
+
     private fun insertInDraft(row: SessionRow, append: (String) -> String): DraftInsertResult {
         val unavailable = DraftInsertResult.Unavailable
         if (row.chat != "write" || row.activity == "attention" || !messageId.matches(row.chatEpoch.orEmpty()) ||

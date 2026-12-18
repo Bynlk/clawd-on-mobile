@@ -1,0 +1,9 @@
+<resources>
+    <string name="chat_voice_open">本机语音输入</string>
+    <string name="chat_voice_listening">正在本机识别。说完后停顿即可结束。</string>
+    <string name="chat_voice_review">核对识别文字后可加入草稿。</string>
+    <string name="chat_voice_no_speech">没有识别到语音。可重试或使用键盘输入。</string>
+    <string name="chat_voice_unavailable">暂时无法使用语音输入。可使用键盘输入。</string>
+    <string name="chat_voice_too_long">加入这些文字会超出草稿长度上限。</string>
+    <string name="chat_voice_permission">允许使用麦克风后可口述，也可使用键盘输入。</string>
+</resources>
