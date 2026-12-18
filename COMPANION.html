@@ -5,12 +5,17 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.58</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 58 次更新 · 引用助手代码片段　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.59</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 59 次更新 · 验证自部署中继加密通道　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l59">2026-12-18 · 59 · 验证自部署中继加密通道</h3>
+<ul>
+<li>新增回环中继与端点接入模块。隔离真 TLS 验证同一手机配对可以经中继继续读取已获准摘要，沿用原电脑证书。中继转发内层密文，拒绝串路由凭据并能关闭已撤销的连接。Android 和桌面尚未接入中继入口，未部署公网服务。</li>
+<li>总指挥接管独立实现、自审、测试和集成，保留固定工作目录与阶段报告。重新完成 0.58 界面复验并归档签名体验包。</li>
+</ul>
 <h3 id="l58">2026-12-18 · 58 · 引用助手代码片段</h3>
 <ul>
 <li>已获写权限且能核对授权代次的聊天可将完整助手代码块追加到现有草稿，保留缩进和空行。超限时草稿不变，始终手动发送。修复暂存页滚动后旧代码重新可用的问题，固定复核和两轮合成图盲审完成。Android 单元 183 项通过，含界面 325 项通过、2 项跳过。</li>
@@ -337,7 +342,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.58 · 2026-12-18 · 引用助手代码片段 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.59 · 2026-12-18 · 验证自部署中继加密通道 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -814,6 +819,7 @@
 </ul>
 <p>系统桌宠测试记录见 companion/.work/mumu-overlay/pet03/report.md 与 pet04/report.md。最终调试包只调整中英文导入错误提示，复核代码与清单一致，覆盖安装后复测透明图拒绝、原宠保留、圆环首击和停止。66 项 JVM 测试通过，含界面的完整套件共 89 项，87 项通过，跳过两项截图测试。APK 验证包含服务类型、任务移除行为配置和完整权限名称。</p>
 <h2 id="s06">06　自部署中继与通信协议</h2>
+<p><strong>0.59 回环加密通道。</strong> 采用 HTTPS 升级作为外层传输，沿用独立的内层电脑 TLS。真实回环连接通过现有 LAN 插件，以同一配对读取合成摘要。测试覆盖外层证书、原电脑证书、角色与路由隔离、撤销拆线、拒绝提前发送、断线清理，以及中继可见的内层字节不含合成摘要或 LAN 凭据。现有伴侣接入、后台与权限行为不变。复跑及范围见 <a href="PLAN-relay-tunnel.md">隔离规格</a>。中继目前仅在回环可调用，桌面自动注册、Android 接入、跨网部署和持久撤权仍待开发。</p>
 <p><strong>目标体验。</strong> 用户有公网可达服务器即可部署。桌面插件引导 SSH 部署，另提供一条命令和 Docker，配简单 Web 管理页。无需用户手动维护数据库、反向代理或证书。建议首发 Linux 单文件 Go 服务配嵌入式 SQLite，不依赖 Redis。服务器架构范围在部署验证时确定。</p>
 <ol>
 <li>桌面预检系统、CPU、磁盘、端口、DNS 或公网 IP、云安全组可达性和权限。显示将要安装的文件、服务和开放端口。用户确认主机指纹和部署计划后再执行。已占用端口给替代方案，禁止覆盖已有站点。</li>
@@ -996,8 +1002,8 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A04 自部署中继</td>
-<td data-field="当前证据">第 06 章设计，历史模拟仅覆盖部分协议</td>
-<td data-field="剩余与下一步验收">SSH、单命令及 Docker 部署、Web 管理且管理员不可读业务正文、证书续期、设备邀请和隔离、端到端加密、不离线保存消息、VPN 及 LAN 与异网切换，故障回滚</td>
+<td data-field="当前证据">0.59 回环真 TLS 验证双出站通道、同一配对、端到端密文、路由隔离与撤销断开</td>
+<td data-field="剩余与下一步验收">桌面与 Android 正式接线、跨网及 VPN、SSH/单命令/Docker 部署、Web 管理、证书续期、邀请、持久撤权、故障与备份回滚</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A05 Branch 导航</td>
@@ -1063,21 +1069,17 @@
 </table></div>
 <p><strong>旧版对照。</strong> 只比较旧 android/app 跟踪源码。ScanScreen、ManualScreen 对照 A03，WsConnectionService、ConnectionStrategy、SessionMerger 对照 A04/A12，SessionsScreen、EventTimeline 对照 A05/A06，ApprovalSheet、ApprovalSender、NotificationHelper 对照 A10/A13，FloatingPetService、FloatingPetView、PetStateManager 对照 A14。旧版具备的入口不能证明新版通过，也不要求恢复旧协议或旧技术栈。</p>
 <p><strong>范围边界。</strong> 系统桌宠没有应用内降级，静态缩略图只是选择控件。离线演示不进入正式入口。插件市场网站、任意终端接管、旧数据迁移、统一品牌与所有 Agent 同等能力仍按第 01 章暂缓。未经确认不把原型中的任意隐藏层级或底栏重排列为承诺。</p>
-<p><strong>本次清单整理完成度 100%。</strong> 此比例只计核查和归档，不代表整个应用已完成。A14 统一坐标的开发与对比见第 05 章，接续 A05 及其他未完成项。后续每次功能修改都须独立复核。</p>
+<p><strong>本次清单整理完成度 100%。</strong> 此比例只计核查和归档，不代表整个应用已完成。A14 统一坐标的开发与对比见第 05 章，接续 A05 及其他未完成项。后续每次功能修改均按第 09 章验证及自审。</p>
 <h2 id="s09">09　分支、提交与日志维护</h2>
-<h3>团队交接</h3>
-<p>设计、后端、前端、交互体验各用一个固定可见的桌面会话，在分配范围内执行任务。按需唤起会话，仅传必要增量，复用脚本，避免重复读取、长日志、频繁轮询和重复报告。常规文档、简单修改、日志、复测和常规盲审优先使用 gpt-6.2-sol low。仅复杂实现、架构、权限安全、关键审查或轻量模型不可靠时升档。固定在 <code>D:\WINAPPS\Desktop\Project\clawd-on-mobile</code> 工作，不另开工作树。后端兼任集成执行人，独占 Git 写入，负责集成验收、构建、测试、打包、合入与推送。原 P0 会话留作历史记录。</p>
-<p>「项目汇报与巡检」担任项目汇报人，统一收集用户的需求、反馈和调整，转给「Clawd Mobile · 总指挥」。总指挥据此安排专业会话，协调任务与依赖，是团队唯一汇总出口。总指挥和「项目汇报与巡检」均不直接开发、检查、测试、操作 Git 或打包。</p>
-<p>前端、后端、设计、交互体验和代码审查五个固定会话可直接互通，也可与总指挥双向沟通。所有执行人员、审查人员和盲审子代理将结果、阻塞和协调事项直接交给总指挥，禁止越级向「项目汇报与巡检」或用户发消息、汇报或抄送。</p>
-<p>每轮面向用户的功能交付前，总指挥启动多名独立上下文的全新盲审子代理，分别体验真实使用任务。只提供任务与操作环境或实录，不透露设计意图、已知问题和其他人的评价。总指挥将意见转交集成执行人和原作者，修复后另启一批新盲审子代理复核。盲审与固定代码审查分别进行，分别记录结论。</p>
-<p>另设固定可见的独立桌面会话「代码审查」，逐项对照规格审查每个功能的代码、测试和验收证据。实现人员修复后，由该会话复核并向总指挥报告结论和剩余风险。存在阻塞项时不合入，不由审查会话代为提交。</p>
-<p>仅总指挥按阶段里程碑向项目汇报人汇总可体验成果、验收证据、限制、下一阶段和必要决策。不逐功能、逐代理或逐步骤上报，不发送收悉、等待或常规进度。确需用户授权或决策且已无其他可继续路径时集中报告。项目汇报人向用户提交报告，说明验证依据和剩余事项，不转发内部执行过程。未验证的事项单独注明。</p>
-<p><strong>分支操作由 Agent 代管。</strong> 平时 Agent 处理功能分支、测试、文档、提交和本地集成。已确认规格和清单内连续自主开发，每项仍先写规格和分工，完成测试、独立审查、原作者修复与复核、同步文档和提交集成。完成后立即按优先级接续，无需逐项确认或等待汇报人接力。局部受阻继续其他已授权工作，不因规范更新、单项交付或报告停止。发布、main 晋级、破坏性操作须另行授权。中断前在项目内记录进度、未完成项、下一步及恢复方式。当前为协作约定，未安装 Git 钩子或后台提交程序。自动同步上游 PR 是未来项目能力。</p>
+<h3>单会话执行</h3>
+<p>总指挥在同一项目目录独立实现、测试、自审、构建、提交与集成。旧专业会话留作历史，不再派单或启动代理。项目汇报人只转达需求和阶段成果。</p>
+<p>在已确认的规格及第 08 章验收清单内自主推进，优先自部署中继与异网连接、手机审批与提问、后台通知。每项写明范围、文件、风险和验收，复用现有实现和测试脚本。记录实际验证、可体验成果、限制和下一步。局部受阻时继续其他已授权工作。</p>
+<p>公网部署、发布、main 晋级及破坏性操作须另行授权。所有联调用隔离测试数据及环境。临时分支、复检、自动推送 develop 和核对远端的规则继续有效。</p>
 <ol>
 <li>开始前读 AGENTS.md、本规格和最新日志。确认工作区、基线与目标，保护用户改动。从 develop 新建短期 feat/名称 或 fix/名称；同步用 sync/上游短提交。一个分支聚焦一个可验收目标。</li>
 <li>编码前遵循项目规格确认规则。记录范围、文件和验收；同一已批准范围内自主实施。测试是功能分支和 develop 的检查步骤，无永久 test 分支。用隔离环境处理真实会话、部署和升级实验。</li>
 <li>每次可交付更新先写根目录 CHANGELOG.md，最新在前，保留历史。使用日期与当日序号，写清用户可见变化、涉及范围、验证结果、未验证项和下一步。同步本规格阶段和 COMPANION.html。日志不得把计划当成果。</li>
-<li>对照规格逐项验证、独立复核，检查暂存差异。每完成一个功能自动执行一次本地提交，中文标题带阶段编号与规格名，包含功能、测试和三份文档；禁止顺带提交用户文件、密钥与生成缓存。核对提交与状态。无法通过验收时保留功能分支并记录阻塞，不宣称完成。</li>
+<li>对照规格逐项验证和自审，检查暂存差异。每完成一个功能自动执行一次本地提交，中文标题带阶段编号与规格名，包含功能、测试和三份文档；禁止顺带提交用户文件、密钥与生成缓存。核对提交与状态。无法通过验收时保留功能分支并记录阻塞，不宣称完成。</li>
 <li>每个功能或独立文档更新验收通过后，本地合入 develop 并复检，自动推送到 Bynlk/clawd-on-mobile 的 origin/develop。核对远端 SHA 与本地一致再报告成功。远端领先时先安全同步并重新验证；若有冲突或认证失败，保留本地提交，明确报告未同步，禁止强推。main 只在用户明确要求晋级且回归通过后更新。其他分支、标签、远端 PR 和发布另行授权。每次正式发布保留可回退标签与发行说明。紧急修复从稳定版本隔离，验证后同步回 develop。</li>
 </ol>
 <h3>每次更新 HTML 的固定步骤</h3>
