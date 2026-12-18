@@ -111,6 +111,7 @@ test("desktop offers only the existing identity and authorized summaries through
   const sync = (key, extra) => ({ v: 1, op: "sync", key, ...extra });
   const through = async message => request(peer, message, await dialOffered(route));
   assert.deepEqual((await through(sync(phone))).sessions, [summary]);
+  assert.deepEqual((await through({ ...sync(phone), op: "syncInteractive" })).sessions, [summary]);
   assert.deepEqual((await through(sync(other))).sessions, []);
   assert.equal((await through(sync(random(32)))).error, "revoked");
   assert.equal((await through(sync(phone, { op: "forget" }))).error, "denied");
@@ -309,6 +310,12 @@ test("relay history needs a foreground relay lease and a fresh read-only grant f
   const { sessions } = await through(phone, "syncHistory");
   const [{ chat, chatEpoch }] = sessions;
   assert.equal(chat, "read");
+  const current = await through(phone, "syncInteractive");
+  assert.deepEqual(current.sessions, sessions);
+  const readOnly = peer.lan.snapshot().devices[0];
+  assert.equal(readOnly.relayInteractive, false);
+  assert.equal(readOnly.relayLease, lease);
+  assert.throws(() => peer.lan.shareRelayHistory(a.id, "one", true, lease, "write", random(16)));
   assert.equal(sessions[1].chat, undefined);
   assert.equal((await through(phone, "sync")).sessions[0].chat, undefined);
   assert.equal((await through(other, "syncHistory")).sessions[0].chat, undefined);

@@ -5,10 +5,11 @@ pluginManagement {
                 url = uri('https://maven.aliyun.com/repository/google')
                 content { includeGroupByRegex('com[.]android([.].*)?|androidx[.].*|com[.]google[.]testing[.].*') }
             }
+            maven { url = uri('https://maven.aliyun.com/repository/public') }
         } else {
             google()
+            mavenCentral()
         }
-        mavenCentral()
     }
 }
 
@@ -20,10 +21,11 @@ dependencyResolutionManagement {
                 url = uri('https://maven.aliyun.com/repository/google')
                 content { includeGroupByRegex('com[.]android([.].*)?|androidx[.].*|com[.]google[.]testing[.].*') }
             }
+            maven { url = uri('https://maven.aliyun.com/repository/public') }
         } else {
             google()
+            mavenCentral()
         }
-        mavenCentral()
     }
 }
 rootProject.name = 'ClawdCompanion'

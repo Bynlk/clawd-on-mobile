@@ -45,6 +45,39 @@ private class RelayPeer : AutoCloseable {
 }
 
 class RelayTransportTest {
+    @Test(timeout = 40_000) fun relaySendRequiresAnExplicitGrantAndReconcilesTheOriginalReceipt() {
+        RelayPeer().use { desktop ->
+            val client = LanClient(allowLoopback = true)
+            val invite = client.parse(desktop.invite)
+            val phone = invite.credentials()
+            client.pair(phone, invite, "Fixture")
+            desktop.command("grant")
+            val route = parseRelayImport(desktop.configuration(phone.pin)).endpoint
+            fun <T> through(call: () -> T): T {
+                desktop.command("armWrites")
+                return call()
+            }
+            assertFalse(through { client.syncThroughRelay(phone, route) }.relayCanWrite)
+            desktop.command("grantWrite")
+            val view = through { client.syncThroughRelay(phone, route) }
+            assertTrue(view.relayCanWrite)
+            val row = view.sessions.single()
+            assertEquals("write", row.chat)
+            val epoch = checkNotNull(row.chatEpoch)
+            val original = "a".repeat(32)
+            assertEquals("unknown", through {
+                client.sendThroughRelay(phone, row.id, epoch, original, "Fixture message", route)
+            })
+            assertEquals("failed", through { client.resultThroughRelay(phone, row.id, epoch, "b".repeat(32), route) })
+            assertEquals("queued", through { client.resultThroughRelay(phone, row.id, epoch, original, route) })
+            desktop.command("denyHistory")
+            assertEquals("denied", assertThrows(LanFailure::class.java) {
+                through { client.resultThroughRelay(phone, row.id, epoch, original, route) }
+            }.reason)
+            assertFalse(through { client.syncThroughRelay(phone, route) }.relayCanWrite)
+        }
+    }
+
     @Test(timeout = 40_000) fun historyUsesOnlyThePairedRelayAndCurrentReadGrant() {
         RelayPeer().use { desktop ->
             val client = LanClient(allowLoopback = true)
@@ -57,7 +90,9 @@ class RelayTransportTest {
             assertNull(client.syncThroughRelay(phone, route).sessions.single().chat)
             desktop.command("grantHistory")
             desktop.command("armHistory")
-            val row = client.syncThroughRelay(phone, route).sessions.single()
+            val view = client.syncThroughRelay(phone, route)
+            assertFalse(view.relayCanWrite)
+            val row = view.sessions.single()
             assertEquals("read", row.chat)
             val epoch = checkNotNull(row.chatEpoch)
             desktop.command("armHistory")
@@ -127,12 +162,14 @@ class RelayTransportTest {
             val imported = parseRelayImport(desktop.configuration(phone.pin))
             assertEquals(phone.pin, imported.desktopPin)
             val routed = client.syncThroughRelay(phone, imported.endpoint)
+            assertFalse(routed.relayCanWrite)
             assertEquals(direct.code, routed.code)
             assertEquals(direct.sessions, routed.sessions)
 
             desktop.command("deny")
             desktop.command("arm")
             val denied = client.syncThroughRelay(phone, desktop.route())
+            assertFalse(denied.relayCanWrite)
             assertFalse(denied.allowed)
             assertTrue(denied.sessions.isEmpty())
             desktop.command("revoke")

@@ -30,6 +30,8 @@ tasks.withType(Test).configureEach {
     inputs.property('lanJourney', providers.environmentVariable('CLAWD_LAN_JOURNEY').orElse(''))
     if (!System.getenv('CLAWD_LAN_JOURNEY')) exclude '**/DesktopLanJourney.class'
     inputs.files('../../tests/lan-peer.js', '../../plugins/android/lan.js', '../../build/package-lock.json',
+        '../../tests/relay-peer.js', '../../tests/relay-certificate.js', '../../plugins/android/relay-history.js',
+        '../../relay/client.js', '../../relay/server.js',
         '../../protocol/fixtures.json', '../../protocol/desktop.js', '../../tests/protocol-peer.js')
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
@@ -63,7 +65,9 @@ if (providers.gradleProperty('uiSmoke').orNull == 'true') {
     }
     tasks.withType(Test).configureEach {
         maxHeapSize = '1600m'
-        systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+        systemProperty 'robolectric.dependency.repo.url', providers.gradleProperty('useGoogleMirror').orNull == 'true'
+            ? 'https://maven.aliyun.com/repository/public'
+            : 'https://repo.maven.apache.org/maven2'
     }
 }
 

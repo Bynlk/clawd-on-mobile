@@ -648,9 +648,9 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   function relayRead(req, stateEpochs, historyRoute) {
     const chat = historyRoute && req && Object.hasOwn(req, "chatEpoch") && !Object.hasOwn(req, "activity") &&
       (req.op === "history" || (historyRoute.writesEnabled && ["send", "result"].includes(req.op)));
-    const interactive = historyRoute?.writesEnabled && req?.op === "syncInteractive";
+    const syncOperation = ["sync", "syncHistory", "syncInteractive"].includes(req?.op);
     if (req?.v !== 1 || !secret(req.key) || (!chat && (Object.keys(req).length !== 3
-      || !interactive && !["sync", "syncHistory"].includes(req.op) && !(stateEpochs && req.op === "noticeState")))) {
+      || !syncOperation && !(stateEpochs && req.op === "noticeState")))) {
       return failure("denied");
     }
     const hash = digest(req.key);
@@ -659,8 +659,10 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     if (req.op === "noticeState") return handleNoticeState(device, stateEpochs);
     if (chat) return handleChat(req, device, historyRoute);
     let sessions = rowsFor(device);
-    if ((interactive || req.op === "syncHistory") && historyRoute) {
-      if (historyRoute.mark(device, interactive === true)) publish();
+    // A single tunnel carries one request. Negotiate down to the desktop's scope in that response.
+    if (historyRoute && (req.op === "syncHistory" || req.op === "syncInteractive")) {
+      const interactive = historyRoute.writesEnabled && req.op === "syncInteractive";
+      if (historyRoute.mark(device, interactive)) publish();
       const grants = historyRoute.current(device)?.grants;
       sessions = sessions.map(row => {
         const grant = grants?.get(row.id);

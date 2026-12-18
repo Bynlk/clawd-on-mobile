@@ -52,8 +52,8 @@ Set-Location companion/android
 .\gradlew.bat --no-daemon --max-workers=3 :app:testDebugUnitTest :app:assembleDebug
 ```
 
-默认使用 Google Maven 和 Maven Central。Google Maven 不可达时可显式追加
-`-PuseGoogleMirror=true`，仅对 Android 依赖使用阿里云 Google 镜像。
+默认使用 Google Maven 和 Maven Central。Google Maven 或 Maven Central 不可达时可显式追加
+`-PuseGoogleMirror=true`，使用阿里云 Google 与 Public 镜像解析插件和依赖，Robolectric 测试框架包也使用 Public 镜像。依赖锁和默认配置不变。
 首次解析需要联网。相同仓库和 Gradle 版本完成依赖缓存后，可再追加
 `--offline --rerun-tasks` 复验。输出为 `app/build/outputs/apk/debug/app-debug.apk`。
 以上步骤不安装应用，不启动设备，不发布产物。

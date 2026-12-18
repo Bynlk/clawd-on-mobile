@@ -205,7 +205,11 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
         validateSaved(listOf(peer))
         for (operation in listOf("syncInteractive", "syncHistory")) {
             try {
-                return exchange(peer, operation, relay = relay).copy(relayed = true, relayCanWrite = operation == "syncInteractive")
+                val snapshot = exchange(peer, operation, relay = relay)
+                val writable = operation == "syncInteractive" && snapshot.sessions.any {
+                    it.chat == "write" && it.chatEpoch != null
+                }
+                return snapshot.copy(relayed = true, relayCanWrite = writable)
             } catch (e: LanFailure) {
                 if (e.reason != "denied") throw e
             }
