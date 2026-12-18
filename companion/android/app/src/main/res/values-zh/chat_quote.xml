@@ -1,0 +1,7 @@
+<resources>
+    <string name="chat_quote_label">引用到草稿</string>
+    <string name="chat_quote_marker">引用代码</string>
+    <string name="chat_quote_too_long">加入引用后会超出草稿长度上限。</string>
+    <string name="chat_quote_unavailable">暂时无法引用此代码片段。</string>
+    <string name="chat_quote_inserted">已引用到草稿。</string>
+</resources>

@@ -7,7 +7,8 @@ internal data class ChatBlock(
     val kind: ChatBlockKind,
     val spans: List<ChatSpan>,
     val level: Int = 0,
-    val language: String = ""
+    val language: String = "",
+    val quotable: Boolean = false
 )
 
 // Small display-only subset. Do not interpret destinations, HTML or nested syntax.
@@ -56,14 +57,20 @@ internal fun parseChatMarkdown(text: String): List<ChatBlock> {
                 val info = opening.groupValues[2].trim()
                 if (marker.first() == '`' && '`' in info) return original()
                 val code = mutableListOf<String>()
+                var closed = false
                 while (index < lines.size) {
                     val content = lines[index++]
                     val closing = fence.matchEntire(content)
                     if (closing != null && closing.groupValues[1].startsWith(marker) &&
-                        closing.groupValues[2].isBlank()) break
+                        closing.groupValues[2].isBlank()) {
+                        closed = true
+                        break
+                    }
                     code += content
                 }
-                result += ChatBlock(ChatBlockKind.Code, listOf(ChatSpan(code.joinToString("\n"))), language = info)
+                val body = code.joinToString("\n")
+                result += ChatBlock(ChatBlockKind.Code, listOf(ChatSpan(body)), language = info,
+                    quotable = closed && body.isNotBlank())
             }
             title != null -> {
                 flush()

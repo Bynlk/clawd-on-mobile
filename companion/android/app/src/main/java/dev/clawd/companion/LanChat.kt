@@ -25,6 +25,23 @@ private fun validText(value: String, max: Int) = value.length <= max && value.is
 
 internal fun canSendText(value: String) = validText(value, 4000)
 
+internal enum class CodeQuoteResult { Inserted, TooLong, Unavailable }
+
+private fun quotedDraft(draft: String, label: String, body: String): String {
+    var run = 0
+    var width = 3
+    for (ch in body) {
+        run = if (ch == '`') run + 1 else 0
+        width = maxOf(width, run + 1)
+    }
+    val fence = "`".repeat(width)
+    return buildString {
+        if (draft.isNotEmpty()) append(draft).append("\n\n")
+        append(label).append('\n').append(fence).append('\n')
+        append(body).append('\n').append(fence)
+    }
+}
+
 internal fun parseHistory(obj: JsonObject): LanHistory {
     fun JsonObject.field(name: String) = getAsJsonPrimitive(name).also { require(it.isString) }.asString
     val before = if (obj.get("before").isJsonNull) null else obj.field("before").also { require(cursor.matches(it)) }
@@ -120,6 +137,8 @@ internal class ReceiptLedger(private val store: ReceiptStore) {
     }
 
     fun pending(row: SessionRow) = pending[row.deviceId to row.id]
+
+    fun canEdit(row: SessionRow) = ready && pending(row) == null
 }
 
 internal class LanChat(
@@ -143,6 +162,25 @@ internal class LanChat(
         call(row, false) { client.history(it, row.id, row.chatEpoch, before) }
 
     fun pending(row: SessionRow) = ledger.pending(row)
+
+    // The UI verifies the live viewport and window. Reparse the original message
+    // here so a caller cannot substitute rendered spans or a different block type.
+    fun insertCodeQuote(row: SessionRow, message: LanMessage, blockIndex: Int, label: String): CodeQuoteResult {
+        val unavailable = CodeQuoteResult.Unavailable
+        if (row.chat != "write" || row.activity == "attention" || !messageId.matches(row.chatEpoch.orEmpty()) ||
+            message.role != "assistant" || message.truncated || label.isBlank() || !ledger.canEdit(row)) return unavailable
+        val block = parseChatMarkdown(message.text).getOrNull(blockIndex) ?: return unavailable
+        if (!block.quotable || block.kind != ChatBlockKind.Code) return unavailable
+        val peer = authorize(row, true) ?: return unavailable
+        if (peer.pin != row.deviceId) return unavailable
+        val original = drafts[row]
+        val next = quotedDraft(original, label, block.spans.single().text)
+        if (next.length > 4000) return CodeQuoteResult.TooLong
+        if (!canSendText(next) || authorize(row, true) !== peer || !ledger.canEdit(row) ||
+            drafts[row] != original) return unavailable
+        drafts[row] = next
+        return if (drafts[row] == next) CodeQuoteResult.Inserted else unavailable
+    }
 
     suspend fun acknowledge(row: SessionRow, op: String) {
         ledger.update { entries ->

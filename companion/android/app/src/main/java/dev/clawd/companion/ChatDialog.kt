@@ -14,7 +14,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
@@ -24,6 +28,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -38,7 +44,17 @@ internal fun ChatDialog(
     nowMillis: () -> Long = System::currentTimeMillis,
     close: () -> Unit,
 ) {
+    val window = remember(chat, row.stableKey, row.chatEpoch, embedded) { QuoteWindow() }
+    DisposableEffect(window) { onDispose { window.open = false } }
+    fun dismiss() {
+        window.open = false
+        close()
+    }
     val content: @Composable () -> Unit = {
+        val view = LocalView.current
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val quoteMarker = stringResource(R.string.chat_quote_marker)
+        var quoteResult by remember { mutableStateOf<CodeQuoteResult?>(null) }
         val scope = rememberCoroutineScope()
         val colors = MaterialTheme.colorScheme
         val list = remember { LazyListState() }
@@ -60,7 +76,22 @@ internal fun ChatDialog(
         val writable = hasWriteAccess && row.activity != "attention"
         val atEnd by remember { derivedStateOf { !list.canScrollBackward && !list.isScrollInProgress } }
 
+        val canQuote = writable && messageId.matches(row.chatEpoch.orEmpty()) &&
+            !sending && operation == null && !unavailable && reading.history != null
+        val quoteSession = remember(canQuote, view, lifecycle) { QuoteWindow() }
+        DisposableEffect(quoteSession) { onDispose { quoteSession.open = false } }
+
+        fun quote(message: LanMessage, index: Int) {
+            if (!window.open || !quoteSession.open || !canQuote || sending || unavailable ||
+                !view.isShown || !view.hasWindowFocus() || lifecycle.currentState != Lifecycle.State.RESUMED ||
+                chat.pending(row) != null || list.layoutInfo.visibleItemsInfo.none { it.key == message.id } ||
+                reading.history?.messages?.singleOrNull { it.id == message.id } !== message) return
+            quoteResult = if (reading.replaced(message)) CodeQuoteResult.Unavailable
+                else chat.insertCodeQuote(row, message, index, quoteMarker)
+        }
+
         fun clear(error: Throwable? = null) {
+            quoteResult = null
             resetVersion++
             reading = ChatReading()
             sync = if (error != null) sync.failed(error) else ChatSync()
@@ -71,6 +102,7 @@ internal fun ChatDialog(
 
         fun deliver(checkOnly: Boolean, abandon: Boolean = false) {
             if (sending) return
+            quoteResult = null
             sending = true
             checking = checkOnly
             cleanupFailed = false
@@ -147,7 +179,7 @@ internal fun ChatDialog(
         Column(Modifier.fillMaxSize().background(colors.background).imePadding()) {
             Row(Modifier.fillMaxWidth().background(colors.surface).padding(vertical = 10.dp, horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = close) {
+                IconButton(onClick = ::dismiss) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.live_chat_back))
                 }
                 Column(Modifier.weight(1f)) {
@@ -181,7 +213,11 @@ internal fun ChatDialog(
                                 // The two halves of a Claude turn may straddle a page boundary.
                                 val ordered = if (row.agent == "claude-code") page.messages.sortedBy { it.at } else page.messages
                                 items(ordered.asReversed(), key = { it.id }) { message ->
-                                    MessageBubble(message, row.agent)
+                                    MessageBubble(message, row.agent,
+                                        onQuote = if (canQuote && message.role == "assistant" &&
+                                            !message.truncated && !reading.replaced(message)) {
+                                            { index -> quote(message, index) }
+                                        } else null)
                                 }
                                 if (reading.limited) {
                                     item { ChatHistoryLimit() }
@@ -234,8 +270,16 @@ internal fun ChatDialog(
                     Text(stringResource(R.string.live_chat_attention),
                         color = colors.primary, style = MaterialTheme.typography.labelLarge)
                 } else if (reading.history != null && receipt != "unknown") {
+                    quoteResult?.let { result ->
+                        Text(stringResource(when (result) {
+                            CodeQuoteResult.Inserted -> R.string.chat_quote_inserted
+                            CodeQuoteResult.TooLong -> R.string.chat_quote_too_long
+                            CodeQuoteResult.Unavailable -> R.string.chat_quote_unavailable
+                        }), Modifier.testTag("chat-quote-result").semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.labelSmall)
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(draft, { chat.drafts[row] = it }, Modifier.weight(1f),
+                        OutlinedTextField(draft, { quoteResult = null; chat.drafts[row] = it }, Modifier.weight(1f),
                             enabled = !sending, shape = RoundedCornerShape(22.dp), maxLines = 4,
                             placeholder = { Text(stringResource(R.string.live_chat_message, row.agent)) })
                         FilledIconButton(onClick = { deliver(false) }, enabled = !sending && canSendText(draft),
@@ -250,9 +294,9 @@ internal fun ChatDialog(
             }
         }
     }
-    key(row.stableKey, row.chatEpoch, row.chat, row.agent, row.project) {
+    key(window, row.chat, row.agent, row.project) {
         if (embedded) content()
-        else Dialog(onDismissRequest = close, properties = DialogProperties(
+        else Dialog(onDismissRequest = ::dismiss, properties = DialogProperties(
             usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn
         ), content = content)
     }
@@ -281,8 +325,10 @@ private fun ChatLatestRow(visible: Boolean, hasUpdates: Boolean, onClick: () -> 
     }
 }
 
+private class QuoteWindow { var open = true }
+
 @Composable
-private fun MessageBubble(message: LanMessage, agent: String) {
+private fun MessageBubble(message: LanMessage, agent: String, onQuote: ((Int) -> Unit)?) {
     val mine = message.role == "user"
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
@@ -299,7 +345,10 @@ private fun MessageBubble(message: LanMessage, agent: String) {
                 if (mine) {
                     Text(message.text, style = MaterialTheme.typography.bodyMedium, lineHeight = 23.sp)
                 } else {
-                    ChatMarkdownBody(remember(message.text) { parseChatMarkdown(message.text) })
+                    // Retire button semantics even if an edit leaves this particular block intact.
+                    key(message.text, message.at, message.truncated, message.role) {
+                        ChatMarkdownBody(remember { parseChatMarkdown(message.text) }, onQuote = onQuote)
+                    }
                 }
             }
         }

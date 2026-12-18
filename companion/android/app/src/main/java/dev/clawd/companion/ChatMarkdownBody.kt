@@ -7,9 +7,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -25,41 +31,78 @@ import androidx.compose.ui.unit.dp
 // Leave room for height in Compose's packed constraints, even with dense, large text.
 private const val MaxCodeLineWidthPx = 8190
 
+private class QuoteBlockPlacement {
+    var coordinates: LayoutCoordinates? = null
+
+    fun isVisible(): Boolean {
+        val placed = coordinates?.takeIf { it.isAttached } ?: return false
+        // Window bounds are clipped by the ancestor scroll container.
+        val bounds = placed.boundsInWindow()
+        return bounds.width > 0f && bounds.height > 0f
+    }
+}
+
 @Composable
-internal fun ChatMarkdownBody(blocks: List<ChatBlock>, modifier: Modifier = Modifier) {
+internal fun ChatMarkdownBody(
+    blocks: List<ChatBlock>,
+    modifier: Modifier = Modifier,
+    onQuote: ((Int) -> Unit)? = null,
+) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (block in blocks) {
+        for ((index, block) in blocks.withIndex()) {
             if (block.kind == ChatBlockKind.Code) {
-                Surface(shape = RoundedCornerShape(10.dp), color = colors.surfaceVariant) {
-                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        block.language.takeIf { it.isNotBlank() }?.let { language ->
-                            Text(language, style = type.labelMedium, color = colors.onSurfaceVariant)
-                        }
-                        val code = block.spans.single().text
-                        val maxLineWidth = with(LocalDensity.current) { MaxCodeLineWidthPx.toDp() }
-                        key(code) {
-                            val scroll = rememberScrollState()
-                            Text(
-                                code,
-                                // Cap the scroll content, so lines wrap only at the pixel limit.
-                                modifier = Modifier.testTag("chat-markdown-code")
-                                    .horizontalScroll(scroll)
-                                    .widthIn(max = maxLineWidth),
-                                softWrap = true,
-                                style = type.bodyMedium,
-                                fontFamily = FontFamily.Monospace,
-                                color = colors.onSurfaceVariant,
-                            )
-                            // maxValue is unknown until the scroll viewport is measured.
-                            if (scroll.maxValue in 1 until Int.MAX_VALUE) {
+                key(index, block) {
+                    val placement = remember { QuoteBlockPlacement() }
+                    DisposableEffect(placement) {
+                        onDispose { placement.coordinates = null }
+                    }
+                    Surface(
+                        modifier = if (block.quotable && onQuote != null) {
+                            Modifier.onGloballyPositioned { placement.coordinates = it }
+                        } else Modifier,
+                        shape = RoundedCornerShape(10.dp),
+                        color = colors.surfaceVariant,
+                    ) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            block.language.takeIf { it.isNotBlank() }?.let { language ->
+                                Text(language, style = type.labelMedium, color = colors.onSurfaceVariant)
+                            }
+                            val code = block.spans.single().text
+                            val maxLineWidth = with(LocalDensity.current) { MaxCodeLineWidthPx.toDp() }
+                            key(code) {
+                                val scroll = rememberScrollState()
                                 Text(
-                                    stringResource(R.string.chat_code_horizontal_hint),
-                                    modifier = Modifier.testTag("chat-code-horizontal-hint"),
-                                    style = type.labelSmall,
+                                    code,
+                                    // Cap the scroll content, so lines wrap only at the pixel limit.
+                                    modifier = Modifier.testTag("chat-markdown-code")
+                                        .horizontalScroll(scroll)
+                                        .widthIn(max = maxLineWidth),
+                                    softWrap = true,
+                                    style = type.bodyMedium,
+                                    fontFamily = FontFamily.Monospace,
                                     color = colors.onSurfaceVariant,
                                 )
+                                // maxValue is unknown until the scroll viewport is measured.
+                                if (scroll.maxValue in 1 until Int.MAX_VALUE) {
+                                    Text(
+                                        stringResource(R.string.chat_code_horizontal_hint),
+                                        modifier = Modifier.testTag("chat-code-horizontal-hint"),
+                                        style = type.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            if (block.quotable && onQuote != null) {
+                                TextButton(
+                                    onClick = {
+                                        if (placement.isVisible()) onQuote(index)
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("chat-code-quote"),
+                                ) {
+                                    Text(stringResource(R.string.chat_quote_label))
+                                }
                             }
                         }
                     }

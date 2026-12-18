@@ -1,0 +1,7 @@
+<resources>
+    <string name="chat_quote_label">Quote in draft</string>
+    <string name="chat_quote_marker">Quoted code</string>
+    <string name="chat_quote_too_long">The quote would make the draft too long.</string>
+    <string name="chat_quote_unavailable">This code can’t be quoted right now.</string>
+    <string name="chat_quote_inserted">Quote added to draft.</string>
+</resources>
