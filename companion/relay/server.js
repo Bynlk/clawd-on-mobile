@@ -153,7 +153,12 @@ function createRelay({ key, cert, waitMs = 15_000, idleMs = 60_000, listenHost =
     });
   }
 
-  return { addRoute, revoke, listen, close };
+  function stats(id) {
+    const route = routes.get(id);
+    return route ? { active: route.active, waiting: !!route.waiting } : null;
+  }
+
+  return { addRoute, revoke, listen, close, stats };
 }
 
 module.exports = { createRelay, protocol, host, digest, bridge };

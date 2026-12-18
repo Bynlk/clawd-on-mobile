@@ -2,6 +2,50 @@
 
 中继转发电脑与手机两条出站连接之间的加密流量。手机还会核对原配对电脑的证书。电脑按设备和会话控制读写权限。正常使用局域网直连无需运行中继。
 
+## 多用户私网中继
+
+需要多人分别管理设备时，可在新的私有目录初始化独立服务。使用 Node.js 24 和已安装的锁定依赖。Windows 请选仅本账户可读写的目录。Linux 使用独立普通账户和私有目录。Node 首次加载内置 SQLite 可能显示实验性接口提醒。以下 PowerShell 示例在仓库根目录运行，替换为本机的实际私网地址。
+
+```powershell
+$root = "$HOME/clawd-managed"
+node companion/relay/manager.js init $root 192.168.1.10 8443
+node companion/relay/manager.js serve $root 8444
+```
+
+第一个端口用于手机和电脑的加密连接，第二个仅用于服务器本机的管理操作。不要公开转发管理端口。保持进程运行，在另一终端完成首次绑定。初始邀请文件名由服务显示，十分钟有效。未成功绑定且已经过期时，停止后重新运行 `serve`，无需再次初始化。绑定后服务会删除初始邀请。
+
+```powershell
+$client = "companion/relay/manage-client.js"
+$admin = "$HOME/clawd-owner.json"
+$first = Read-Host '服务刚显示的 admin 开头的文件名'
+node $client 8444 enroll "$HOME/clawd-managed/$first" 管理员 $admin
+node $client 8444 list $admin
+node $client 8444 invite $admin "$HOME/one-time-invite.json"
+```
+
+管理员将一次性邀请安全交给一位受邀用户。邀请十五分钟有效，不能重复领取。用户使用自己的受保护目录，在能安全访问该管理端口的本机或等端口 SSH 本地隧道中操作。每人持有独立登录文件，文件即访问凭据。管理员登录文件请加密备份，丢失后当前版本没有自助找回入口。
+
+```powershell
+$client = "companion/relay/manage-client.js"
+$me = "$HOME/my-clawd-login.json"
+node $client 8444 enroll "$HOME/one-time-invite.json" 我的账号 $me
+$pin = Read-Host '电脑配对页的 64 位小写 SHA-256 指纹'
+node $client 8444 add $me 工作电脑 $pin "$HOME/my-clawd-device"
+node $client 8444 list $me
+```
+
+新设备目录的 `desktop.json` 与 `desktop-ca.pem` 交给电脑，`android.json` 通过下文的电脑分享或安全文件导入交给手机。一个账号最多有 8 条路由，整台服务器最多同时有 32 条。每次创建只返回一次配置。绑定或生成时中断，先用现有登录文件运行 `list` 检查结果。设备文件不完整请先撤销对应路由，再用新目录重新生成。
+
+按 `list` 返回的完整编号操作。普通用户只看到自己的路由、电脑候连状态和活动连接数。管理员额外看到未使用邀请、成员及其设备数量。撤销和停用立即断开对应路由，其他用户继续使用。
+
+```powershell
+node $client 8444 remove $me <自己的路由编号>
+node $client 8444 cancel $admin <未使用邀请编号>
+node $client 8444 disable $admin <普通用户编号>
+```
+
+以上尖括号占位符需整体替换为实际编号。持续认证失败或请求过密时可能限流一分钟，已有合法凭据仍可撤权。服务使用 90 天私网证书，`list` 返回到期时间戳。当前多用户模式尚无自动续证。用 Ctrl+C 停服，重启继续用 `serve`。保留数据库、配置、密钥及同一份最新撤权目录。旧数据库可能恢复已停用的登录权限或邀请。不要回滚用户数据库、清空或回退撤权目录。
+
 ## 私网快速启动
 
 先在电脑上启用 Android 伴侣并完成一次局域网配对，记下配对页完整的电脑 SHA-256 指纹。选择一台两端都能访问的私网主机，在仓库根目录准备好 Node 22 或更高版本和锁定依赖（首次执行 `npm ci --prefix companion/build --ignore-scripts`）。在仅当前账户可读的父目录下选一个还不存在的子目录。以下示例在 PowerShell 中运行，IP 要换成本机的实际私网地址。
