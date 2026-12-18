@@ -34,7 +34,7 @@ function fixture(t) {
     isDestroyed: () => false, send() {} };
   let host;
   const f = {
-    devices, commands: [], inputs: 0, lan: state.lan,
+    devices, session, commands: [], inputs: 0, lan: state.lan,
     publish() { host.onChange(state); },
     control(command) {
       return handlers.get("companion-plugins:android")({ sender, senderFrame: sender.mainFrame }, command);
@@ -44,6 +44,7 @@ function fixture(t) {
     request(n, op = "history") {
       return host.onRequest({ deviceId: devices[n].id, sessionId, op, operationId: "1".repeat(32), text: "test" });
     },
+    notice(n) { return host.onRequest({ deviceId: devices[n].id, op: "noticeState" }); },
   };
   const close = mod.exports.attach({
     ipcMain: { handle: (k, v) => handlers.set(k, v), removeHandler: k => handlers.delete(k) },
@@ -79,6 +80,29 @@ function fixture(t) {
 }
 
 const denied = { ok: false, error: "denied" };
+
+test("background notice reads respect the host freeze before plugin IPC and reveal no descriptions", t => {
+  const f = fixture(t);
+  f.session.badge = "running";
+  for (const d of f.devices) d.activity = true;
+  f.publish();
+  const expected = f.notice(0);
+  assert.deepEqual(expected, { ok: true, items: mobile.summaries({ sessions: [f.session] }, true)
+    .map(row => ({ id: row.id, activity: "running" })) });
+  assert.equal(expected.items.length, 1);
+  f.beforeDispatch = command => {
+    if (command.op === "activity") {
+      assert.deepEqual(f.notice(0), denied);
+      assert.deepEqual(f.notice(1), expected);
+      throw Error("IPC failed");
+    }
+  };
+  assert.throws(() => f.control({ op: "activity", id: f.devices[0].id, allowed: false }), /IPC failed/);
+  f.publish();
+  assert.deepEqual(f.notice(0), denied);
+  assert.deepEqual(f.notice(1), expected);
+});
+
 for (const op of ["grant", "revoke", "stop"]) {
   test(op + " freezes before IPC, even on failure, stale snapshots and delayed input", async t => {
     const f = fixture(t);

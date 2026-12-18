@@ -203,6 +203,13 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
         addProperty("key", peer.key)
     }))
 
+    fun noticeState(peer: LanCredentials): BackgroundNoticeState = parseBackgroundNoticeState(transmit(peer,
+        JsonObject().apply {
+            addProperty("v", 1)
+            addProperty("op", "noticeState")
+            addProperty("key", peer.key)
+        }))
+
     // A replacement address never authorizes a new phone or replaces the trusted identity.
     fun reconnect(peer: LanCredentials, invite: LanInvite): LanReconnect {
         if (invite.pin != peer.pin) throw LanFailure("untrusted")

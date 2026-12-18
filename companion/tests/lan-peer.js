@@ -7,7 +7,8 @@ const { createLan } = require("../plugins/android/lan");
 
 async function main() {
   const dir = fs.mkdtempSync(path.join(__dirname, "../android/app/build/lan-peer-"));
-  const peer = createLan({ dir, allowLoopback: true });
+  const peer = createLan({ dir, allowLoopback: true, requestNoticeState: () => ({ ok: true,
+    items: [{ id: "one", activity: "attention" }] }) });
   try {
     const { port } = await peer.start("127.0.0.1");
     for await (const command of readline.createInterface({ input: process.stdin })) {
@@ -20,6 +21,8 @@ async function main() {
           peer.grant(peer.snapshot().devices[0].id, true);
           break;
         case "deny": peer.grant(peer.snapshot().devices[0].id, false); break;
+        case "activity": peer.activity(peer.snapshot().devices[0].id, true); break;
+        case "disableActivity": peer.activity(peer.snapshot().devices[0].id, false); break;
         case "share":
           peer.shareReply(peer.snapshot().devices[0].id, {
             sessionId: "one", text: "Reply\n\t测试", truncated: true, updatedAtMillis: 42

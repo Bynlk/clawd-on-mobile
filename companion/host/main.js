@@ -109,14 +109,26 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   function onRequest(request) {
     const denied = { ok: false, error: "denied" };
     if (closed) return denied;
-    if (request?.op !== "pet") return chat?.request(request) || denied;
-    // Background pet polling is authorized separately from chat presence.
+    if (!["pet", "noticeState"].includes(request?.op)) return chat?.request(request) || denied;
+    // Background state polling is authorized separately from chat presence.
     const lan = runtime.snapshot().lan;
     const device = lan?.running && lan.devices.find(d => d.id === request.deviceId);
     if (!device || !canShare(device) || !device.activity || activityBlocked.has(device.id)) return denied;
     try {
+      if (request.op === "noticeState") {
+        if (Object.keys(request).length !== 2) return denied;
+        const snapshot = readSessions?.();
+        if (!Array.isArray(snapshot?.sessions)) return { ok: false, error: "unavailable" };
+        const items = summaries(snapshot, true, pending?.()).filter(row => row.activity)
+          .map(({ id, activity }) => ({ id, activity }));
+        const currentLan = runtime.snapshot().lan;
+        const current = currentLan?.running && currentLan.devices.find(d => d.id === request.deviceId);
+        if (closed || !current || !canShare(current) || !current.activity || activityBlocked.has(current.id)) return denied;
+        return { ok: true, items };
+      }
       return { ok: true, state: petState(readSessions?.(), pending?.(), readRuntime) };
     } catch {
+      if (request.op === "noticeState") return { ok: false, error: "unavailable" };
       return { ok: true, state: "idle" };
     }
   }

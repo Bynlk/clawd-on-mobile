@@ -50,6 +50,40 @@ private class LanPeer : AutoCloseable {
 class LanClientTest {
     private val client = LanClient(allowLoopback = true)
 
+    @Test(timeout = 60_000) fun backgroundNoticeStateRequiresWorkSharingAndRotatesBaseline() {
+        LanPeer().use { fixture ->
+            val invite = client.parse(fixture.decode())
+            val phone = invite.credentials()
+            client.pair(phone, invite, "Test phone")
+            fixture.command("grant")
+            assertEquals("denied", assertThrows(LanFailure::class.java) { client.noticeState(phone) }.reason)
+            fixture.command("activity")
+            val original = client.noticeState(phone)
+            assertEquals(mapOf("one" to NoticeActivity.Attention), original.items)
+            assertEquals(original, client.noticeState(phone))
+            fixture.command("disableActivity")
+            assertEquals("denied", assertThrows(LanFailure::class.java) { client.noticeState(phone) }.reason)
+            fixture.command("activity")
+            val restored = client.noticeState(phone)
+            assertNotEquals(original.epoch, restored.epoch)
+            assertEquals(original.items, restored.items)
+        }
+    }
+
+    @Test fun rejectsNoticeSnapshotsThatCannotSafelyEstablishABaseline() {
+        val prefix = """{"v":1,"ok":true,"epoch":"${"a".repeat(32)}","items": """
+        val valid = """{"id":"one","activity":"attention"}"""
+        fun parse(rows: String, extra: String = "") = parseBackgroundNoticeState(
+            com.google.gson.JsonParser.parseString("$prefix$rows$extra}").asJsonObject)
+        assertTrue(parse("[]").items.isEmpty())
+        assertEquals(NoticeActivity.Attention, parse("[$valid]").items["one"])
+        for (rows in listOf("[$valid,$valid]", "[$valid,null]", "{}", "[${valid.replace("attention", "approval")}]",
+            "[${valid.replace("\"one\"", "4")}]", "[${(1..65).joinToString { valid.replace("one", "s$it") }}]")) {
+            assertThrows(LanFailure::class.java) { parse(rows) }
+        }
+        assertThrows(LanFailure::class.java) { parse("[]", ",\"text\":\"private\"") }
+    }
+
     @Test(timeout = 60000) fun generatedQrImagesRoundTripWithProductionDecoder() {
         LanPeer().use { peer ->
             val tokens = mutableSetOf<String>()

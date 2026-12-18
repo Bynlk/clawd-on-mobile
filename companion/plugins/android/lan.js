@@ -115,7 +115,8 @@ function summaries(rows, withActivity = false) {
   return result;
 }
 
-function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date.now, codec, requestChat, requestPet }) {
+function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date.now, codec, requestChat, requestPet,
+  requestNoticeState }) {
   const file = path.join(dir, "lan.json");
   const name = label(os.hostname()) ? os.hostname() : "Clawd";
   const sockets = new Set();
@@ -125,6 +126,8 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   const chats = new Map();
   const rates = new Map();
   const petRequests = new Map();
+  const noticeRequests = new Map();
+  let noticeEpochs = new WeakMap();
   let state, server, invitation, timer;
   let unsavedRevocation = false;
   let pin = "";
@@ -383,31 +386,56 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     return publish();
   }
 
-  // No seen(), chat access, session cache or device mutation. A delayed reply
-  // belongs to the exact authorized device record and server that requested it.
-  async function handlePet(device) {
+  // These background reads do not call seen() or extend foreground leases.
+  // Recheck the exact device record and listener after the host round trip.
+  async function readWorkState(device, requests, request, format) {
     if (!device) return failure("revoked");
     if (!device.allowed || !device.activity) return failure("denied");
     const listener = server;
-    if (!petRequests.has(device)) {
+    if (!requests.has(device)) {
       const controller = new AbortController();
       const deadline = setTimeout(() => controller.abort(), 2000);
       const expired = new Promise(resolve => controller.signal.addEventListener("abort", () => resolve(null), { once: true }));
       const result = Promise.race([
-        Promise.resolve().then(() => requestPet?.(device.id, controller.signal)), expired,
+        Promise.resolve().then(() => request?.(device.id, controller.signal)), expired,
       ]).catch(() => null).finally(() => {
         clearTimeout(deadline);
-        if (petRequests.get(device) === result) petRequests.delete(device);
+        if (requests.get(device) === result) requests.delete(device);
       });
-      petRequests.set(device, result);
+      requests.set(device, result);
     }
-    const response = await petRequests.get(device);
+    const response = await requests.get(device);
     const current = state.devices.find(d => d.id === device.id);
     if (!current) return failure("revoked");
     if (server !== listener || current !== device || !current.allowed || !current.activity ||
         response?.error === "denied") return failure("denied");
-    const value = response?.ok === true && PET_STATES.has(response.state) ? response.state : "idle";
-    return { v: 1, ok: true, state: value };
+    return format(response);
+  }
+
+  function handlePet(device) {
+    return readWorkState(device, petRequests, requestPet, response => {
+      const value = response?.ok === true && PET_STATES.has(response.state) ? response.state : "idle";
+      return { v: 1, ok: true, state: value };
+    });
+  }
+
+  function handleNoticeState(device) {
+    return readWorkState(device, noticeRequests, requestNoticeState, response => {
+      if (response?.ok !== true || !Array.isArray(response.items) || response.items.length > 64) {
+        return failure("unavailable");
+      }
+      const seenIds = new Set();
+      const items = [];
+      for (const row of response.items) {
+        if (typeof row?.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(row.id) || seenIds.has(row.id)
+          || !ACTIVITIES.has(row.activity)) return failure("unavailable");
+        seenIds.add(row.id);
+        items.push({ id: row.id, activity: row.activity });
+      }
+      let epoch = noticeEpochs.get(device);
+      if (!epoch) noticeEpochs.set(device, epoch = random(16));
+      return { v: 1, ok: true, epoch, items };
+    });
   }
 
   function handle(req) {
@@ -420,6 +448,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     if (["history", "send", "result"].includes(req.op)) return handleChat(req, device);
     if (Object.keys(req).length !== (pair ? 5 : 3)) return failure("invalid");
     if (req.op === "pet") return handlePet(device);
+    if (req.op === "noticeState") return handleNoticeState(device);
     const response = { v: 1, ok: true, name, sessions: [] };
     if (pair) {
       if (!label(req.name) || !secret(req.token)) return failure("invalid");
@@ -477,6 +506,8 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   async function close() {
     clearInvite();
     petRequests.clear();
+    noticeRequests.clear();
+    noticeEpochs = new WeakMap();
     for (const id of presence.keys()) offline(id);
     sessions = [];
     sessionsWithActivity = [];

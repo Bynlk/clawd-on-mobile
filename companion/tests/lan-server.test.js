@@ -105,8 +105,9 @@ function fixture(t) {
   const dir = fs.mkdtempSync(path.join(base, "lan-test-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   let time = Date.now();
-  function create(onChange, codec, requestChat, requestPet) {
-    const server = createLan({ dir, codec, onChange, requestChat, requestPet, allowLoopback: true, now: () => time });
+  function create(onChange, codec, requestChat, requestPet, requestNoticeState) {
+    const server = createLan({ dir, codec, onChange, requestChat, requestPet, requestNoticeState,
+      allowLoopback: true, now: () => time });
     t.after(() => server.stop());
     return server;
   }
@@ -341,9 +342,9 @@ test("legacy summary grants never imply activity, explicit consent survives rest
   assert.deepEqual((await request(nextPeer, sync(phone))).sessions, [active]);
 });
 
-async function replyFixture(t, requestChat, requestPet) {
+async function replyFixture(t, requestChat, requestPet, requestNoticeState) {
   const { create, dir, advance } = fixture(t);
-  const lan = create(undefined, undefined, requestChat, requestPet);
+  const lan = create(undefined, undefined, requestChat, requestPet, requestNoticeState);
   const peer = await lan.start(host);
   const a = key(), b = key();
   for (const phone of [a, b]) {
@@ -823,6 +824,67 @@ test("pet suppresses delayed results after revoke and regrant, and forgets unava
   assert.equal((await waiting).error, "denied");
   fail = true;
   assert.deepEqual(await poll(), { v: 1, ok: true, state: "idle" });
+});
+
+test("notice state has its own narrow fields, grant epoch and no presence side effects", async t => {
+  let items = [{ id: "a", activity: "attention", title: "private", chatEpoch: "secret" }];
+  const { lan, peer, a, b, id, row, advance, reply } = await replyFixture(t, undefined, undefined,
+    () => ({ ok: true, items, reply }));
+  const poll = (phone = a, endpoint = peer) => request(endpoint, { ...sync(phone), op: "noticeState" });
+  assert.equal((await poll()).error, "denied");
+  lan.grant(id, true);
+  assert.equal((await poll()).error, "denied");
+  lan.activity(id, true);
+  assert.equal((await poll(b)).error, "denied");
+  lan.chat(id, row.id, "write");
+  lan.shareReply(id, reply);
+  const original = lan.snapshot().devices[0].lastSeen;
+  advance(15000);
+  const first = await poll();
+  assert.match(first.epoch, /^[a-f0-9]{32}$/);
+  assert.deepEqual(first, { v: 1, ok: true, epoch: first.epoch, items: [{ id: "a", activity: "attention" }] });
+  assert.deepEqual(await poll(), first);
+  assert.equal(lan.snapshot().devices[0].lastSeen, original);
+  advance(1000);
+  assert.deepEqual(await poll(), first);
+  const current = lan.snapshot().devices[0];
+  assert.equal(current.online, false);
+  assert.equal(current.replySessionId, null);
+  assert.deepEqual(current.chats, {});
+  assert.equal((await request(peer, { ...sync(a), op: "history", sessionId: row.id })).error, "offline");
+  items = [items[0], items[0]];
+  assert.equal((await poll()).error, "unavailable");
+  items = [{ id: "a", activity: "unknown" }];
+  assert.equal((await poll()).error, "unavailable");
+  items = [];
+  const restarted = await lan.start(host);
+  const resumed = await poll(a, restarted);
+  assert.notEqual(resumed.epoch, first.epoch);
+  assert.deepEqual(resumed.items, []);
+});
+
+test("a late notice state cannot follow revoke and regrant into a new epoch", async t => {
+  const started = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  let wait = false;
+  const { lan, peer, a, id } = await replyFixture(t, undefined, undefined, () => {
+    if (!wait) return { ok: true, items: [{ id: "a", activity: "running" }] };
+    started.resolve();
+    return gate.promise;
+  });
+  const poll = () => request(peer, { ...sync(a), op: "noticeState" });
+  lan.grant(id, true);
+  lan.activity(id, true);
+  const original = await poll();
+  wait = true;
+  const old = poll();
+  await started.promise;
+  lan.activity(id, false);
+  lan.activity(id, true);
+  gate.resolve({ ok: true, items: [{ id: "a", activity: "attention" }] });
+  assert.equal((await old).error, "denied");
+  wait = false;
+  assert.notEqual((await poll()).epoch, original.epoch);
 });
 
 test("pet host timeout aborts its IPC request and returns idle without replaying the prior result", async t => {
