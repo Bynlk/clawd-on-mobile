@@ -2,6 +2,7 @@
 
 const { createHash, timingSafeEqual } = require("node:crypto");
 const https = require("node:https");
+const { isIP } = require("node:net");
 
 const host = "127.0.0.1";
 const protocol = "clawd-relay-v1";
@@ -28,7 +29,9 @@ function bridge(first, second) {
   }
 }
 
-function createRelay({ key, cert, waitMs = 15_000, idleMs = 60_000 }) {
+function createRelay({ key, cert, waitMs = 15_000, idleMs = 60_000, listenHost = host, listenPort = 0 }) {
+  if (typeof listenHost !== "string" || !isIP(listenHost) || !Number.isInteger(listenPort)
+    || listenPort < 0 || listenPort > 65535) throw new TypeError("Invalid relay listener");
   if (!Number.isSafeInteger(waitMs) || waitMs < 1 || waitMs > 60_000
     || !Number.isSafeInteger(idleMs) || idleMs < 1 || idleMs > 120_000) {
     throw new RangeError("Invalid relay timeout");
@@ -124,7 +127,7 @@ function createRelay({ key, cert, waitMs = 15_000, idleMs = 60_000 }) {
     if (stopped || server.listening) throw new Error("Relay unavailable");
     return new Promise((resolve, rejectListen) => {
       server.once("error", rejectListen);
-      server.listen({ host, port: 0, exclusive: true }, () => {
+      server.listen({ host: listenHost, port: listenPort, exclusive: true }, () => {
         server.removeListener("error", rejectListen);
         resolve(server.address().port);
       });
