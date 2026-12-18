@@ -17,7 +17,7 @@ function fields(obj, expected) {
     Object.keys(obj).length === expected.length && expected.every(key => Object.hasOwn(obj, key));
 }
 
-function readConfig(file) {
+function readRelayConfig(file) {
   let config;
   try {
     config = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(readRegular(file, 64 * 1024)));
@@ -34,15 +34,14 @@ function readConfig(file) {
   return config;
 }
 
-function relayFromConfig(file, now = Date.now()) {
-  const config = readConfig(file);
-  const base = path.dirname(path.resolve(file));
+function prepareRelay(config, base, now = Date.now()) {
   const { host: listenHost, port: listenPort } = config.listen;
   let relay;
+  let leaf;
   try {
     const key = readRegular(path.resolve(base, config.tls.keyFile), 32 * 1024);
     const cert = readRegular(path.resolve(base, config.tls.certFile), 128 * 1024);
-    const leaf = new X509Certificate(cert);
+    leaf = new X509Certificate(cert);
     check(Number.isFinite(now) && Date.parse(leaf.validFrom) <= now && now < Date.parse(leaf.validTo), "TLS date");
     relay = createRelay({ key, cert, listenHost, listenPort });
   } catch (error) {
@@ -57,7 +56,11 @@ function relayFromConfig(file, now = Date.now()) {
   } catch {
     throw new ConfigurationError("route");
   }
-  return relay;
+  return { relay, leaf };
+}
+
+function relayFromConfig(file, now = Date.now()) {
+  return prepareRelay(readRelayConfig(file), path.dirname(path.resolve(file)), now).relay;
 }
 
 async function main(args) {
@@ -93,4 +96,4 @@ async function main(args) {
 
 if (require.main === module) void main(process.argv.slice(2));
 
-module.exports = { relayFromConfig };
+module.exports = { readRelayConfig, prepareRelay, relayFromConfig };

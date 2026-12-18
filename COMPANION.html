@@ -5,12 +5,17 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.68</small>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.69</small>
 <h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 63 次更新 · 可主动开启的后台会话提醒　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l69">2026-12-18 · 69 · 生成中继三端配置</h3>
+<ul>
+<li>本地命令按现有服务器配置生成独立的服务器、电脑和手机文件，保留现有路由，预检证书名称并拒绝覆盖已有目录。</li>
+<li>已用生成文件在隔离回环环境读取原已配对电脑的授权摘要。Node 165 项通过、2 项选跑跳过。外网部署与实体设备待验。</li>
+</ul>
 <h3 id="l68">2026-12-18 · 68 · 项目内文件读取的手机审批</h3>
 <ul>
 <li>桌面可独立启用并分享一条受支持的本机 Claude Code 文件读取请求。指定手机在安全窗口核对相对路径，选择允许一次或拒绝，再单独确认。过期、撤权和免打扰会撤卡。</li>
@@ -384,7 +389,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.68 · 2026-12-18 · 项目内文件读取的手机审批 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.69 · 2026-12-18 · 生成中继三端配置 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -868,6 +873,7 @@
 <p><strong>0.65 自部署中继独立启动。</strong> 支持由运营方指定监听、TLS 和分角色路由配置，先预检再启动。隔离进程通过回环实际转发，路由移除并重启后旧凭据遭拒，保留路由可重连。恢复旧配置可能恢复旧路由。见 <a href="PLAN-relay-self-host.md">启动规格</a> 和 <a href="companion/relay/README.md">操作说明</a>。</p>
 <p><strong>0.66 电脑开启只读中继。</strong> Android 伴侣设置可导入并确认电脑角色配置，保留已配对的内层电脑证书。中继仅允许已配对手机按授权读取摘要与工作状态，关闭时断开现存通道。隔离回环验证嵌套 TLS、撤权及 LAN 原在线授权不受查询续期。手机正式配置入口待做。见 <a href="PLAN-relay-desktop-route.md">桌面路由规格</a>。</p>
 <p><strong>0.67 手机选择只读中继。</strong> 设备页可为已配对电脑导入手机角色配置，核对证书与配对指纹后启用。每台电脑独立选择，断线仍保持选择，用户可手动恢复局域网。正式 Kotlin 客户端在隔离环境经两层真 TLS 读取授权摘要，模拟设备页验证配置确认与撤销。进程重启后恢复局域网，MuMu 完整导入、跨网和实体设备待验。见 <a href="PLAN-relay-android-route.md">手机路由规格</a>。</p>
+<p><strong>0.69 生成中继三端配置。</strong> 新命令保留已有服务器配置，预检证书名称后生成服务器、电脑与手机各自的文件。隔离测试用生成文件运行双向出站和原配对摘要请求。见 <a href="PLAN-relay-provision.md">生成规格</a> 和 <a href="companion/relay/README.md">操作说明</a>。</p>
 <p><strong>0.59 回环加密通道。</strong> 采用 HTTPS 升级作为外层传输，沿用独立的内层电脑 TLS。真实回环连接通过现有 LAN 插件，以同一配对读取合成摘要。测试覆盖外层证书、原电脑证书、角色与路由隔离、撤销拆线、拒绝提前发送、断线清理，以及中继可见的内层字节不含合成摘要或 LAN 凭据。现有伴侣接入、后台与权限行为不变。复跑及范围见 <a href="PLAN-relay-tunnel.md">隔离规格</a>。中继目前仅在回环可调用，桌面自动注册、Android 接入、跨网部署和持久撤权仍待开发。</p>
 <p><strong>目标体验。</strong> 用户有公网可达服务器即可部署。桌面插件引导 SSH 部署，另提供一条命令和 Docker，配简单 Web 管理页。无需用户手动维护数据库、反向代理或证书。建议首发 Linux 单文件 Go 服务配嵌入式 SQLite，不依赖 Redis。服务器架构范围在部署验证时确定。</p>
 <ol>
@@ -1051,7 +1057,7 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A04 自部署中继</td>
-<td data-field="当前证据">0.65 独立服务预检和重启撤路由，0.66 电脑与 0.67 Android 已接只读路由，以原配对和两层 TLS 在隔离链路验收</td>
+<td data-field="当前证据">0.65 独立服务预检和重启撤路由，0.66 电脑与 0.67 Android 已接只读路由，0.69 可生成三端配置并以原配对在隔离 TLS 验收</td>
 <td data-field="剩余与下一步验收">真机跨网及 VPN、加密保存路由、聊天与后台受控接入、SSH/单命令/Docker 部署、Web 管理、证书续期、邀请、持久撤权及备份回滚</td>
 </tr>
 <tr>

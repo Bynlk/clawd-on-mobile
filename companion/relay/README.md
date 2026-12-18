@@ -42,4 +42,23 @@ node companion/relay/self-host.js serve /path/to/relay.json
 
 核对手机弹出的配对编号、中继地址与指纹，再点「使用中继」。当前应用进程有效，断线时维持所选路由。需要使用原局域网连接或移除该配对时，先选择「恢复局域网连接」。聊天、提问、桌宠与后台通知仍按各自已有通道工作。
 
+## 自动生成三端配置
+
+已有当前服务器 JSON 和电脑配对指纹时，可以用生成工具代替手工填写两端凭据。创建一个生成参数 JSON，包含以下字段。
+
+| 字段 | 内容 |
+| --- | --- |
+| `version` | 数字 1 |
+| `serverFile` | 当前服务器配置文件路径，相对于生成参数文件 |
+| `host` 和 `port` | 两端实际访问的中继地址，须与证书名称匹配 |
+| `desktopPin` | 当初扫码核对的电脑证书 SHA-256，64 字符小写十六进制 |
+| `caFile` | 可选公开 PEM 信任锚路径，相对于生成参数文件。使用系统信任的证书时可省略 |
+
+```text
+node companion/relay/provision.js /path/to/generation.json /path/to/new-directory
+node companion/relay/self-host.js check /path/to/new-directory/server.json
+```
+
+新目录中的 `server.json` 保留旧路由并增加一条新路由。预检通过后，可将它作为下次受控重启的配置。将 `desktop.json` 交给电脑，将 `android.json` 交给手机。若生成了 `desktop-ca.pem`，让它和电脑 JSON 保留在同一目录。服务器私钥留在原位置，旧服务器配置和现有端点均保持可用直到运营方切换配置。
+
 运行 `node --test companion/tests/relay.test.js companion/tests/relay-self-host.test.js` 可用隔离证书与回环端点复跑。

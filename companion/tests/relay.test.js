@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const { once } = require("node:events");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const tls = require("node:tls");
 const test = require("node:test");
@@ -12,6 +13,9 @@ const { createLan } = require("../plugins/android/lan");
 const { createRelay, digest, host, protocol } = require("../relay/server");
 const { connectRelay, attachLocalService } = require("../relay/client");
 const { offerSummaries } = require("../relay/desktop");
+const { readDesktopRelay } = require("../relay/desktop-config");
+const { relayFromConfig } = require("../relay/self-host");
+const { provision } = require("../relay/provision");
 const { relayCertificate } = require("./relay-certificate");
 
 const random = size => crypto.randomBytes(size).toString("hex");
@@ -132,6 +136,99 @@ test("desktop relay verifies the outer certificate fingerprint before the upgrad
   await assert.rejects(connectRelay({ hostname: host, port, ca: certificate.cert, fingerprint: "0".repeat(64),
     route: route.id, role: "offer", secret: route.offer }), /certificate changed/);
   await assert.rejects(route.open("dial"), /503/);
+});
+
+test("generated server, desktop and phone files work with an existing pinned pairing", { timeout: 8000 }, async t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "clawd-provision-"));
+  const resolve = name => path.join(temp, name);
+  const output = resolve("output");
+  const second = resolve("second");
+  let relay;
+  let stop;
+  t.after(async () => {
+    stop?.();
+    await relay?.close();
+    for (const dir of [output, second]) {
+      if (!fs.existsSync(dir)) continue;
+      for (const name of ["server.json", "desktop.json", "android.json", "desktop-ca.pem"]) {
+        fs.rmSync(path.join(dir, name), { force: true });
+      }
+      fs.rmdirSync(dir);
+    }
+    for (const name of ["relay-key.pem", "relay-cert.pem", "server.json", "generate.json"]) {
+      fs.rmSync(resolve(name), { force: true });
+    }
+    fs.rmdirSync(temp);
+  });
+  const peer = await desktop(t);
+  const key = random(32);
+  const { token } = JSON.parse((await peer.lan.invite()).invite.text);
+  assert.equal((await request(peer, { v: 1, op: "pair", name: "Fixture", key, token })).ok, true);
+  peer.lan.grant(peer.lan.snapshot().devices[0].id, true);
+  peer.lan.setSessions([{ id: "one", title: "Provisioned route", agent: "Codex", project: "Example", updatedAtMillis: 42 }]);
+
+  const reserved = createRelay(certificate);
+  const port = await reserved.listen();
+  await reserved.close();
+  const existing = { id: random(16), offerDigest: random(32), dialDigest: random(32) };
+  const base = { version: 1, listen: { host, port }, tls: { keyFile: "relay-key.pem", certFile: "relay-cert.pem" },
+    routes: [existing] };
+  const input = { version: 1, host, port, serverFile: "server.json", desktopPin: peer.pin, caFile: "relay-cert.pem" };
+  const original = JSON.stringify(base);
+  fs.writeFileSync(resolve("server.json"), original);
+  fs.writeFileSync(resolve("relay-key.pem"), certificate.key);
+  fs.writeFileSync(resolve("relay-cert.pem"), certificate.cert);
+  const generate = settings => {
+    fs.writeFileSync(resolve("generate.json"), JSON.stringify(settings));
+    provision(resolve("generate.json"), output);
+  };
+
+  assert.throws(() => generate({ ...input, host: "mismatch.example" }), /certificate name/);
+  assert.throws(() => generate({ ...input, caFile: "relay-key.pem" }), /TLS or route/);
+  assert.equal(fs.existsSync(output), false);
+  fs.writeFileSync(resolve("server.json"), JSON.stringify({ ...base, routes: Array.from({ length: 32 }, () => ({
+    id: random(16), offerDigest: random(32), dialDigest: random(32),
+  })) }));
+  assert.throws(() => generate(input), /route capacity/);
+  assert.equal(fs.existsSync(output), false);
+  fs.writeFileSync(resolve("server.json"), original);
+  const cli = require("node:child_process").execFileSync(process.execPath, [
+    path.join(__dirname, "../relay/provision.js"), resolve("generate.json"), output,
+  ], { encoding: "utf8", windowsHide: true, timeout: 5000 });
+  assert.equal(cli.trim(), "Relay configuration files generated");
+  assert.throws(() => generate(input), /new output directory/);
+  assert.equal(fs.readFileSync(resolve("server.json"), "utf8"), original);
+
+  const serverFile = path.join(output, "server.json");
+  const desktopFile = path.join(output, "desktop.json");
+  const phoneFile = path.join(output, "android.json");
+  const remote = readDesktopRelay(desktopFile);
+  const phone = JSON.parse(fs.readFileSync(phoneFile, "utf8"));
+  const serverText = fs.readFileSync(serverFile, "utf8");
+  const local = JSON.parse(serverText);
+  assert.deepEqual(local.routes[0], existing);
+  assert.equal(local.routes[1].offerDigest, digest(remote.secret).toString("hex"));
+  assert.equal(local.routes[1].dialDigest, digest(phone.dialSecret).toString("hex"));
+  assert.equal(remote.fingerprint, phone.fingerprint);
+  assert.equal(phone.desktopPin, peer.pin);
+  assert.ok(!serverText.includes(phone.dialSecret) && !serverText.includes(remote.secret));
+  assert.ok(!fs.readFileSync(desktopFile, "utf8").includes(phone.dialSecret));
+  assert.ok(!fs.readFileSync(phoneFile, "utf8").includes(remote.secret));
+  assert.deepEqual(fs.readdirSync(output).sort(), ["android.json", "desktop-ca.pem", "desktop.json", "server.json"]);
+
+  provision(resolve("generate.json"), second);
+  const next = readDesktopRelay(path.join(second, "desktop.json"));
+  assert.notEqual(next.route, remote.route);
+  assert.notEqual(next.secret, remote.secret);
+  assert.notEqual(JSON.parse(fs.readFileSync(path.join(second, "android.json"), "utf8")).dialSecret, phone.dialSecret);
+
+  relay = relayFromConfig(serverFile);
+  await relay.listen();
+  stop = offerSummaries(remote, peer.lan.relayAcceptor());
+  const dial = await dialOffered({ open: role => connectRelay({ hostname: phone.host, port: phone.port,
+    ca: remote.ca, fingerprint: phone.fingerprint, route: phone.route, role, secret: phone.dialSecret, timeoutMs: 1500 }) });
+  const read = await request({ ...peer, pin: phone.desktopPin }, { v: 1, op: "sync", key }, dial);
+  assert.equal(read.sessions[0].title, "Provisioned route");
 });
 
 test("an existing pairing and its desktop pin work through two outgoing TLS connections", { timeout: 6000 }, async t => {
