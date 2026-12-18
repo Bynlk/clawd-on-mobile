@@ -184,13 +184,18 @@ internal fun DevicesPage(
                     DeviceActions(
                         status = device.status,
                         enabled = !lan.busy,
+                        allowRemove = !lan.usesRelay(device.id),
                         refresh = { if (!lan.busy) lan.refresh() },
                         remove = {
-                            if (!lan.busy && lan.pairingLoad == PairingLoad.Ready) {
+                            if (!lan.busy && !lan.usesRelay(device.id) && lan.pairingLoad == PairingLoad.Ready) {
                                 forgetting = DeviceRemovalRequest(device.id)
                             }
                         },
                     )
+                    DeviceRelayControl(lan, device, labels.getValue(device.id), active = {
+                        active() && forgetting == null && lan.pending == null &&
+                            lan.error == null && questionTarget == null
+                    })
                     if (lan.canReadQuestions(device.id)) {
                         OutlinedButton(onClick = {
                             if (active() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
@@ -328,7 +333,9 @@ private fun PairingRetry(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DeviceActions(status: LanStatus, enabled: Boolean, refresh: () -> Unit, remove: () -> Unit) {
+private fun DeviceActions(
+    status: LanStatus, enabled: Boolean, allowRemove: Boolean, refresh: () -> Unit, remove: () -> Unit,
+) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (status == LanStatus.Offline || status == LanStatus.Online) {
             val retry = status == LanStatus.Offline
@@ -339,12 +346,14 @@ private fun DeviceActions(status: LanStatus, enabled: Boolean, refresh: () -> Un
                 Text(stringResource(if (retry) R.string.link_retry else R.string.link_refresh))
             }
         }
-        TextButton(
-            onClick = remove, enabled = enabled,
-            modifier = Modifier.testTag("device-remove").heightIn(min = 48.dp),
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-        ) {
-            Text(stringResource(R.string.link_remove))
+        if (allowRemove) {
+            TextButton(
+                onClick = remove, enabled = enabled,
+                modifier = Modifier.testTag("device-remove").heightIn(min = 48.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) {
+                Text(stringResource(R.string.link_remove))
+            }
         }
     }
 }

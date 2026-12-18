@@ -16,7 +16,16 @@ private class RelayPeer : AutoCloseable {
     val invite = info["invite"].asString
 
     fun route(pin: String = info["pin"].asString, secret: String = info["secret"].asString) =
-        LoopbackRelay(info["port"].asInt, pin, info["route"].asString, secret)
+        RelayEndpoint("127.0.0.1", info["port"].asInt, pin, info["route"].asString, secret)
+
+    fun configuration(desktopPin: String): String = info.deepCopy().apply {
+        remove("invite")
+        addProperty("fingerprint", remove("pin").asString)
+        addProperty("dialSecret", remove("secret").asString)
+        addProperty("host", "127.0.0.1")
+        addProperty("desktopPin", desktopPin)
+        addProperty("version", 1)
+    }.toString()
 
     fun command(value: String) {
         writer.write("$value\n")
@@ -47,9 +56,9 @@ class RelayTransportTest {
             assertEquals("Isolated relay summary", direct.sessions.single().title)
 
             val invalidPin = "0".repeat(64)
-            assertEquals("untrusted", assertThrows(LanFailure::class.java) {
+            assertThrows(RelayIdentityFailure::class.java) {
                 client.syncThroughRelay(phone, desktop.route(pin = invalidPin))
-            }.reason)
+            }
             assertThrows(IOException::class.java) {
                 client.syncThroughRelay(phone, desktop.route(secret = invalidPin))
             }
@@ -61,7 +70,9 @@ class RelayTransportTest {
             }.reason)
 
             desktop.command("arm")
-            val routed = client.syncThroughRelay(phone, desktop.route())
+            val imported = parseRelayImport(desktop.configuration(phone.pin))
+            assertEquals(phone.pin, imported.desktopPin)
+            val routed = client.syncThroughRelay(phone, imported.endpoint)
             assertEquals(direct.code, routed.code)
             assertEquals(direct.sessions, routed.sessions)
 
@@ -72,6 +83,29 @@ class RelayTransportTest {
             assertTrue(denied.sessions.isEmpty())
             desktop.command("revoke")
             assertThrows(IOException::class.java) { client.syncThroughRelay(phone, desktop.route()) }
+        }
+    }
+
+    @Test fun relayFileRejectsUnknownFieldsDuplicateKeysAndWrongTypes() {
+        val file = """{"version":1,"host":"relay.example","port":443,"fingerprint":"${"a".repeat(64)}",
+            "route":"${"b".repeat(32)}","dialSecret":"${"c".repeat(64)}","desktopPin":"${"d".repeat(64)}"}"""
+        assertEquals("relay.example:443", parseRelayImport(file).endpoint.authority)
+        for (invalid in listOf(file.replace("relay.example", "relay.example/path"), file.replace("443", "\"443\""),
+            file.replace("\"version\":1", "\"version\":1,\"version\":1"), file.replace("dialSecret", "offerSecret"),
+            file.dropLast(1) + ",\"future\":true}", file + "{}")) {
+            assertTrue(runCatching { parseRelayImport(invalid) }.isFailure)
+        }
+    }
+
+    @Test fun relayResponseRejectsChatInformationAndUnavailableBodies() {
+        val row = """{"id":"one","agent":"Claude","project":"Projects","title":"Title","updatedAtMillis":1}"""
+        fun response(rows: String, extra: String = "", allowed: Boolean = true) =
+            JsonParser.parseString("""{"v":1,"ok":true,"name":"Studio","sessions":$rows,"allowed":$allowed$extra}""").asJsonObject
+        validateRelaySummary(response("[$row]"))
+        assertThrows(IllegalArgumentException::class.java) { validateRelaySummary(response("[$row]", allowed = false)) }
+        assertThrows(IllegalArgumentException::class.java) { validateRelaySummary(response("[]", """, "reply":{}""")) }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateRelaySummary(response("[" + row.dropLast(1) + ""","chat":"read"}]"""))
         }
     }
 

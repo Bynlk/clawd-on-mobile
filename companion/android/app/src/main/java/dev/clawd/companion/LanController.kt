@@ -156,7 +156,46 @@ internal class LanController(
     private val summaryClock: () -> Long = System::currentTimeMillis,
     sourceStore: PetSourceStore? = null,
     private val noticeClock: () -> Long = android.os.SystemClock::elapsedRealtime,
+    private val syncRelay: ((LanCredentials, RelayEndpoint) -> LanDevice)? = null,
 ) {
+    private class ActiveRelay(val peer: LanCredentials, val endpoint: RelayEndpoint)
+    private var relayRoutes by mutableStateOf(emptyMap<String, ActiveRelay>())
+
+    fun usesRelay(id: String): Boolean = id in relayRoutes
+
+    fun relayTarget(id: String): Any? {
+        if (busy || !ready || devices.singleOrNull { it.id == id }?.status == LanStatus.Revoked) return null
+        return peers.singleOrNull { it.pin == id }
+    }
+
+    fun enableRelay(id: String, target: Any, profile: RelayImport): Boolean {
+        val peer = relayTarget(id) as? LanCredentials ?: return false
+        if (!foreground || peer !== target || profile.desktopPin != peer.pin) return false
+        relayRoutes += id to ActiveRelay(peer, profile.endpoint)
+        refreshPath(peer)
+        return true
+    }
+
+    fun disableRelay(id: String, target: Any): Boolean {
+        val active = relayRoutes[id] ?: return false
+        if (!foreground || busy || active.peer !== target) return false
+        relayRoutes -= id
+        refreshPath(active.peer)
+        return true
+    }
+
+    private fun refreshPath(peer: LanCredentials) {
+        questionGeneration = Any()
+        resetNotices()
+        polling?.cancel()
+        devices = devices.map {
+            if (it.id == peer.pin && it.status != LanStatus.Revoked) {
+                peer.device().copy(summaryDenied = it.summaryDenied || it.status == LanStatus.Online && !it.allowed)
+            } else it
+        }
+        refresh()
+    }
+
     private val petStore by lazy { sourceStore ?: PetSourceStore.shared(application) }
 
     fun petSources(): PetSources {
@@ -199,7 +238,7 @@ internal class LanController(
     fun canReadQuestions(id: String): Boolean = questionPeer(id) != null
 
     private fun questionPeer(id: String): LanCredentials? {
-        if (!foreground || busy || !ready) return null
+        if (!foreground || busy || !ready || usesRelay(id)) return null
         val device = devices.singleOrNull { it.id == id } ?: return null
         if (device.status != LanStatus.Online || !device.allowed) return null
         return peers.singleOrNull { it.pin == id }
@@ -303,7 +342,7 @@ internal class LanController(
     private var expiry: Job? = null
     val chat = LanChat(client, receiptLedger) { row, write ->
         val current = visibleSessions(devices).find { it.stableKey == row.stableKey }
-        if (!foreground || busy || current?.chat == null || current.chatEpoch != row.chatEpoch || current.chat != row.chat ||
+        if (!foreground || busy || usesRelay(row.deviceId) || current?.chat == null || current.chatEpoch != row.chatEpoch || current.chat != row.chat ||
             (write && (current.chat != "write" || current.activity == "attention"))) null
         else peers.singleOrNull { it.pin == row.deviceId }
     }
@@ -411,25 +450,37 @@ internal class LanController(
             // A slow or unreachable computer must not delay updates on any other computer.
             peers.forEach { peer ->
                 if (devices.any { it.id == peer.pin && it.status == LanStatus.Revoked }) return@forEach
+                val path = relayRoutes[peer.pin]
                 launch {
                     recovery.poll(peer.pin, sync = {
                         withContext(Dispatchers.IO) {
                             runCatching {
-                                val result = syncPeer?.invoke(peer) ?: client.sync(peer)
+                                val result = if (path == null) syncPeer?.invoke(peer) ?: client.sync(peer)
+                                else {
+                                    if (path.peer !== peer) throw RelayIdentityFailure()
+                                    val routed = syncRelay?.invoke(peer, path.endpoint)
+                                        ?: client.syncThroughRelay(peer, path.endpoint)
+                                    routed.copy(sessions = routed.sessions.map {
+                                        it.copy(chat = null, chatEpoch = null, reply = null)
+                                    })
+                                }
                                 if (result.id != peer.pin || result.host != peer.host) throw LanFailure("untrusted")
                                 result
                             }
                         }
                             .getOrElse { peer.failedSync(it) }
                     }) { next ->
-                        if (!foreground || busy || peers.none { it === peer }) return@poll
+                        if (!foreground || busy || peers.none { it === peer } || relayRoutes[peer.pin] !== path) return@poll
                         devices = devices.map { if (it.id == peer.pin) it.acceptSummary(next, summaryClock) else it }
                         scheduleExpiry()
                         // Only accepted poll results advance the model, never timer or UI updates.
                         window?.accepted(peer.pin, devices)
                         publishNotice()
                         notices?.accepted(peer.pin, devices)
-                        if (next.status == LanStatus.Revoked) clearReceipts(peer.pin)
+                        if (next.status == LanStatus.Revoked) {
+                            relayRoutes -= peer.pin
+                            clearReceipts(peer.pin)
+                        }
                     }
                 }
             }
@@ -499,7 +550,10 @@ internal class LanController(
                     devices = devices.map { if (it.id == device.id) device else it }
                 }) {
                     val success = withContext(Dispatchers.IO) { runCatching { vault.save(next) }.isSuccess }
-                    if (success) peers = next
+                    if (success) {
+                        relayRoutes -= existing.pin
+                        peers = next
+                    }
                     success
                 }
                 if (!saved) error = "storage"
@@ -528,6 +582,7 @@ internal class LanController(
     }
 
     fun forget(id: String) {
+        if (usesRelay(id)) return
         val peer = peers.find { it.pin == id } ?: return
         change {
             val next = peers - peer

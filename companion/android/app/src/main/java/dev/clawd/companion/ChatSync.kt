@@ -15,7 +15,7 @@ internal class ChatSync(val lastSuccess: Long? = null, val offline: Boolean = fa
 // can keep the last success timestamp when the selected session disappears.
 private fun transportLost(error: Throwable) = when (error) {
     is LanFailure -> error.reason == "offline"
-    is SSLException, is CharacterCodingException -> false
+    is SSLException, is CharacterCodingException, is RelayIdentityFailure -> false
     else -> error is IOException
 }
 

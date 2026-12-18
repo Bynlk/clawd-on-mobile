@@ -4,6 +4,8 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.InetSocketAddress
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.Socket
 import java.security.MessageDigest
 import java.security.cert.CertificateException
@@ -12,26 +14,38 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
 
-private const val RELAY_HOST = "127.0.0.1"
 private const val RELAY_PROTOCOL = "clawd-relay-v1"
 private const val HEADER_LIMIT = 4096
 private val headerName = Regex("[A-Za-z0-9-]+")
 
-// Keep the route credential out of generated toString() output. This endpoint is
-// only injected by the isolated test harness. The app has no relay configuration yet.
-internal class LoopbackRelay(val port: Int, val pin: String, val route: String, val secret: String) {
+internal class RelayIdentityFailure : IOException("Relay identity")
+
+private val relayDnsLabel = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+private val relayIPv6Literal = Regex("[A-Fa-f0-9:.]+")
+internal val relayFingerprint = Regex("[0-9a-f]{64}")
+
+private fun validRelayHost(host: String): Boolean {
+    if (host.isEmpty() || host.length > 253) return false
+    if (':' !in host) return host.split('.').all(relayDnsLabel::matches)
+    return relayIPv6Literal.matches(host) &&
+        runCatching { InetAddress.getByName(host) is Inet6Address }.getOrDefault(false)
+}
+
+// Credentials must never appear in diagnostic toString() output.
+internal class RelayEndpoint(val host: String, val port: Int, val pin: String, val route: String, private val secret: String) {
     init {
-        require(port in 1..65535 && Regex("[0-9a-f]{64}").matches(pin) &&
-            Regex("[0-9a-f]{32}").matches(route) && Regex("[0-9a-f]{64}").matches(secret))
+        require(validRelayHost(host) && port in 1..65535 && relayFingerprint.matches(pin) &&
+            Regex("[0-9a-f]{32}").matches(route) && relayFingerprint.matches(secret))
     }
+    val authority: String get() = if (':' in host) "[$host]:$port" else "$host:$port"
 
     fun connect(raw: Socket, readTimeout: Int): SSLSocket {
-        raw.connect(InetSocketAddress(RELAY_HOST, port), 3000)
+        raw.connect(InetSocketAddress(host, port), 3000)
         raw.soTimeout = readTimeout
-        val outer = pinnedTls(raw, RELAY_HOST, port, pin)
+        val outer = pinnedTls(raw, host, port, pin)
         try {
             outer.startHandshake()
-            val request = "GET /v1/dial/$route HTTP/1.1\r\nHost: $RELAY_HOST:$port\r\n" +
+            val request = "GET /v1/dial/$route HTTP/1.1\r\nHost: $authority\r\n" +
                 "Connection: Upgrade\r\nUpgrade: $RELAY_PROTOCOL\r\nAuthorization: Bearer $secret\r\n\r\n"
             outer.outputStream.write(request.toByteArray(Charsets.US_ASCII))
             outer.outputStream.flush()
@@ -39,6 +53,8 @@ internal class LoopbackRelay(val port: Int, val pin: String, val route: String, 
             return outer
         } catch (e: Exception) {
             runCatching { outer.close() }
+            if (generateSequence<Throwable>(e) { it.cause }.any { it is CertificateException })
+                throw RelayIdentityFailure()
             throw e
         }
     }

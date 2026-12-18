@@ -6,7 +6,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
 const { createLan } = require("../plugins/android/lan");
-const { attachLocalService, connectRelay } = require("../relay/client");
+const { connectRelay } = require("../relay/client");
 const { createRelay, digest, host } = require("../relay/server");
 const { relayCertificate } = require("./relay-certificate");
 
@@ -22,7 +22,8 @@ async function main() {
   try {
     relay.addRoute(route, { offerDigest: digest(offer).toString("hex"), dialDigest: digest(dial).toString("hex") });
     const port = await relay.listen();
-    const desktop = await lan.start(host);
+    await lan.start(host);
+    const accept = lan.relayAcceptor();
     const pin = new crypto.X509Certificate(cert.cert).fingerprint256.replaceAll(":", "").toLowerCase();
     const { text } = (await lan.invite()).invite;
     console.log(JSON.stringify({ port, pin, route, secret: dial, invite: text }));
@@ -38,8 +39,8 @@ async function main() {
         lan.grant(phone, false);
         break;
       case "arm":
-        connectRelay({ port, route, role: "offer", secret: offer, ca: cert.cert })
-          .then(socket => attachLocalService(socket, desktop.port)).catch(() => {});
+        connectRelay({ port, route, role: "offer", secret: offer, ca: cert.cert, fingerprint: pin })
+          .then(socket => { if (!accept(socket)) socket.destroy(); }).catch(() => {});
         await delay(100);
         break;
       case "revoke":

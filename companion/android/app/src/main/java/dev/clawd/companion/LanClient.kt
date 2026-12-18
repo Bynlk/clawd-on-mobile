@@ -191,7 +191,7 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
 
     fun sync(peer: LanCredentials) = exchange(peer, "sync")
 
-    internal fun syncThroughRelay(peer: LanCredentials, relay: LoopbackRelay): LanDevice {
+    internal fun syncThroughRelay(peer: LanCredentials, relay: RelayEndpoint): LanDevice {
         validateSaved(listOf(peer))
         return exchange(peer, "sync", relay = relay)
     }
@@ -238,7 +238,7 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
     fun forget(peer: LanCredentials) = exchange(peer, "forget")
 
     private fun exchange(peer: LanCredentials, op: String, token: String? = null, phone: String? = null,
-        relay: LoopbackRelay? = null): LanDevice {
+        relay: RelayEndpoint? = null): LanDevice {
         val request = JsonObject().apply {
             addProperty("v", 1)
             addProperty("op", op)
@@ -248,10 +248,12 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
                 addProperty("name", phone)
             }
         }
-        return response(peer, op, transmit(peer, request, relay))
+        val result = transmit(peer, request, relay)
+        if (relay != null) validateRelaySummary(result)
+        return response(peer, op, result)
     }
 
-    private fun transmit(peer: LanCredentials, request: JsonObject, relay: LoopbackRelay? = null): JsonObject {
+    private fun transmit(peer: LanCredentials, request: JsonObject, relay: RelayEndpoint? = null): JsonObject {
         val raw = Socket()
         // Chat RPCs have a 7 s desktop deadline, separate from connecting and TLS.
         val chatRequest = request.get("op").asString in setOf("send", "history", "result")
