@@ -33,6 +33,18 @@ import java.util.concurrent.atomic.AtomicReference
 class RelayRouteSmoke {
     @get:Rule val compose = createAndroidComposeRule<BrowserFixtureActivity>()
 
+    @Test fun reviewNamesTheEncryptedLinkAndSeparateSendingPermission() {
+        for ((locale, expected) in listOf(
+            "en" to listOf("end-to-end", "history", "sending"),
+            "zh" to listOf("端到端", "历史", "发送")
+        )) {
+            val config = android.content.res.Configuration(compose.activity.resources.configuration)
+            config.setLocale(java.util.Locale.forLanguageTag(locale))
+            val explanation = compose.activity.createConfigurationContext(config).getString(R.string.device_relay_explanation)
+            expected.forEach { assertTrue("Missing $it", explanation.contains(it, ignoreCase = true)) }
+        }
+    }
+
     private class Registry(override val lifecycle: Lifecycle) : ActivityResultRegistry(), ActivityResultRegistryOwner, LifecycleOwner {
         override val activityResultRegistry get() = this
         var launched: Int? = null

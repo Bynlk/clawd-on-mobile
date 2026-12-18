@@ -1,6 +1,6 @@
 <resources>
     <string name="device_relay_import">Import relay configuration</string>
-    <string name="device_relay_active">Summaries use the relay for this app session.</string>
+    <string name="device_relay_active">Using the relay until the app closes.</string>
     <string name="device_relay_remember">Remember this relay on this phone</string>
     <string name="device_relay_remembered">This relay is saved for this computer.</string>
     <string name="device_relay_stop">Return to local connection</string>
@@ -8,7 +8,7 @@
     <string name="device_relay_forget">Remove this computer’s pairing and relay configuration from this phone? To also revoke access on the computer, remove this phone in Clawd on that computer.</string>
     <string name="device_relay_invalid">Check that this relay file is for the selected paired computer.</string>
     <string name="device_relay_confirm">Review the relay connection</string>
-    <string name="device_relay_explanation">Confirm that the relay address and certificate match your server. The relay can read summaries and authorized activity. History requires separate approval for each session on the computer.</string>
+    <string name="device_relay_explanation">Check the server address and certificate. Content is encrypted end-to-end between this phone and the computer. The computer controls access to chat history and permission for sending messages per session.</string>
     <string name="device_relay_enable">Use relay</string>
     <string name="device_relay_cancel">Cancel</string>
 </resources>

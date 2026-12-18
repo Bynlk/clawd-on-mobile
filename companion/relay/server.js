@@ -68,7 +68,40 @@ function createRelay({ key, cert, waitMs = 15_000, idleMs = 60_000, listenHost =
     credentials.add(offerDigest);
     credentials.add(dialDigest);
     routes.set(id, { offer: Buffer.from(offerDigest, "hex"), dial: Buffer.from(dialDigest, "hex"),
-      waiting: null, active: 0, sockets: new Set() });
+      waiting: null, dials: new Set(), active: 0, sockets: new Set() });
+  }
+
+  function pair(route, desktop, phone) {
+    route.active++;
+    phone.once("close", () => route.active--);
+    for (const socket of [desktop, phone]) {
+      socket.setTimeout(idleMs, () => socket.destroy());
+      socket.write(upgraded);
+    }
+    bridge(desktop, phone);
+  }
+
+  // Only authenticated, empty upgrade requests can wait for a matching socket.
+  // Use a wall-clock deadline, independent of keepalive traffic.
+  function waitForPeer(route, socket, offering) {
+    const earlyData = () => socket.destroy();
+    const timer = setTimeout(() => {
+      remove();
+      reject(socket, offering ? "408 Request Timeout" : "503 Unavailable");
+    }, offering ? waitMs : 800);
+    const pending = { socket, remove };
+    function remove() {
+      clearTimeout(timer);
+      socket.removeListener("data", earlyData);
+      socket.removeListener("close", remove);
+      if (offering) {
+        if (route.waiting === pending) route.waiting = null;
+      } else route.dials.delete(pending);
+    }
+    if (offering) route.waiting = pending;
+    else route.dials.add(pending);
+    socket.once("data", earlyData);
+    socket.once("close", remove);
   }
 
   server.on("upgrade", (request, socket, head) => {
@@ -85,35 +118,21 @@ function createRelay({ key, cert, waitMs = 15_000, idleMs = 60_000, listenHost =
       || !timingSafeEqual(route[role], digest(auth[1]))) {
       return reject(socket, "403 Forbidden");
     }
+    route.sockets.add(socket);
+    socket.once("close", () => route.sockets.delete(socket));
     if (role === "offer") {
       if (route.waiting && !route.waiting.socket.destroyed) return reject(socket, "409 Conflict");
-      const earlyData = () => socket.destroy();
-      route.waiting = { socket, earlyData };
-      route.sockets.add(socket);
-      socket.setTimeout(waitMs, () => socket.destroy());
-      socket.once("data", earlyData);
-      socket.once("close", () => {
-        if (route.waiting?.socket === socket) route.waiting = null;
-        route.sockets.delete(socket);
-      });
-      return;
+      for (const dial of route.dials) {
+        dial.remove();
+        if (!dial.socket.destroyed) return pair(route, socket, dial.socket);
+      }
+      return waitForPeer(route, socket, true);
     }
+    if (route.active + route.dials.size >= 4) return reject(socket, "503 Unavailable");
     const waiting = route.waiting;
-    if (!waiting || waiting.socket.destroyed || route.active >= 4) return reject(socket, "503 Unavailable");
-    route.waiting = null;
-    route.active++;
-    route.sockets.add(socket);
-    const desktop = waiting.socket;
-    desktop.removeListener("data", waiting.earlyData);
-    desktop.setTimeout(idleMs);
-    socket.setTimeout(idleMs, () => socket.destroy());
-    socket.once("close", () => {
-      route.active--;
-      route.sockets.delete(socket);
-    });
-    desktop.write(upgraded);
-    socket.write(upgraded);
-    bridge(desktop, socket);
+    if (!waiting || waiting.socket.destroyed) return waitForPeer(route, socket, false);
+    waiting.remove();
+    pair(route, waiting.socket, socket);
   });
 
   function close() {

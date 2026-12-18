@@ -25,8 +25,13 @@ function offerSummaries(endpoint, accept) {
           if (!attached) throw new Error("LAN listener changed");
           backoff = 1000;
         }
-      } catch {
+      } catch (error) {
         if (signal.aborted) break;
+        if (error.code === "OFFER_EXPIRED") {
+          backoff = 1000;
+          await delay(100, undefined, { signal, ref: false }).catch(() => {});
+          continue;
+        }
         await delay(backoff, undefined, { signal, ref: false }).catch(() => {});
         backoff = Math.min(backoff * 2, 15_000);
       }

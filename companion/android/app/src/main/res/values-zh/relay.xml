@@ -1,6 +1,6 @@
 <resources>
     <string name="device_relay_import">导入中继配置</string>
-    <string name="device_relay_active">本次运行的会话摘要经中继读取。</string>
+    <string name="device_relay_active">本次运行期间通过中继连接。</string>
     <string name="device_relay_remember">在此手机上记住中继</string>
     <string name="device_relay_remembered">已保存这台电脑的中继配置。</string>
     <string name="device_relay_stop">恢复局域网连接</string>
@@ -8,7 +8,7 @@
     <string name="device_relay_forget">从本手机移除这台电脑的配对和中继配置？若也要撤销电脑端授权，请在该电脑的 Clawd 中移除此手机。</string>
     <string name="device_relay_invalid">请核对中继文件与所选配对电脑是否一致。</string>
     <string name="device_relay_confirm">核对中继连接</string>
-    <string name="device_relay_explanation">请核对中继地址与服务器证书。中继可读取摘要和已授权的工作状态。读取历史需在电脑上逐会话授权。</string>
+    <string name="device_relay_explanation">请核对中继地址和服务器证书。手机与电脑之间的内容采用端到端加密。读取历史和发送消息都需要电脑为具体会话授权。</string>
     <string name="device_relay_enable">使用中继</string>
     <string name="device_relay_cancel">取消</string>
 </resources>

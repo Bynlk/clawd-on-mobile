@@ -86,6 +86,71 @@ async function request({ port, pin }, message, tunnel) {
   }
 }
 
+test("a single desktop serves four simultaneous phone handshakes without repeating any request", { timeout: 6000 }, async t => {
+  const { add, port } = await fixture(t);
+  const route = add();
+  const paired = [];
+  const stop = offerSummaries({ hostname: host, port, ca: certificate.cert, fingerprint, route: route.id,
+    secret: route.offer }, socket => {
+    paired.push(socket);
+    socket.pipe(socket);
+    return true;
+  });
+  t.after(stop);
+  const initial = await dialOffered(route);
+  initial.destroy();
+  await delay(80);
+  const phones = await Promise.all(Array.from({ length: 4 }, () => route.open("dial")));
+  const replies = phones.map((phone, index) => {
+    const read = once(phone, "data");
+    phone.write(String(index));
+    return read.then(([bytes]) => bytes.toString());
+  });
+  assert.deepEqual(await Promise.all(replies), ["0", "1", "2", "3"]);
+  assert.equal(paired.length, 5);
+  await assert.rejects(route.open("dial"), /503/);
+  phones.forEach(phone => phone.destroy());
+});
+
+test("waiting phone handshakes drop early content, expire, and close immediately on revoke", { timeout: 6000 }, async t => {
+  const { add, relay, port } = await fixture(t);
+  const route = add();
+  const early = tls.connect({ host, port, ca: certificate.cert });
+  await once(early, "secureConnect");
+  const response = [];
+  early.on("data", chunk => response.push(chunk));
+  const closed = once(early, "close");
+  early.write(`GET /v1/dial/${route.id} HTTP/1.1\r\nHost: ${host}\r\nConnection: Upgrade\r\n`
+    + `Upgrade: ${protocol}\r\nAuthorization: Bearer ${route.dial}\r\n\r\n`);
+  await delay(40);
+  early.write("early content");
+  await closed;
+  assert.equal(response.length, 0);
+  await assert.rejects(route.open("dial"), /503/);
+  const waiting = Array.from({ length: 4 }, () => assert.rejects(route.open("dial"), error =>
+    error.code === "ECONNRESET" || error.message.includes("(403)")));
+  await delay(80);
+  assert.equal(relay.revoke(route.id), true);
+  await Promise.all(waiting);
+  await assert.rejects(route.open("offer"), /403/);
+});
+
+test("a healthy idle desktop stays reachable across offer renewal", { timeout: 6000 }, async t => {
+  const { add, port } = await fixture(t, { waitMs: 150 });
+  const route = add();
+  const stop = offerSummaries({ hostname: host, port, ca: certificate.cert, fingerprint, route: route.id,
+    secret: route.offer }, socket => { socket.pipe(socket); return true; });
+  t.after(stop);
+  const initial = await dialOffered(route);
+  initial.destroy();
+  await delay(560);
+  const phone = await route.open("dial");
+  const read = once(phone, "data");
+  phone.write("ready");
+  assert.equal((await read)[0].toString(), "ready");
+  phone.destroy();
+});
+
 test("desktop offers only the existing identity and authorized summaries through nested TLS", { timeout: 8000 }, async t => {
   const { add, port } = await fixture(t);
   const route = add();

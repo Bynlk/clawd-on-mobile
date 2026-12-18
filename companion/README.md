@@ -43,6 +43,15 @@ powershell.exe -NoProfile -File .\companion\tests\lan-journey.ps1
 
 仅支持上游已识别、本机能核实记录的会话。首版验证默认配置路径。Codex 需要 queue 可用。Claude Code 发送仅在 Windows 本地、交互式控制台已完成上一轮、空白输入行和进程归属均能确认时可用，只接受单行普通文本。请勿在两端同时输入。遇到提问或审批请在电脑处理。未知结果请查询回执，避免手工重复发送。
 
+### 原生 Codex 隔离联调
+
+这是开发验收入口，不会连接用户已有会话。先设置本机 Codex 可执行文件，再用独立的临时 CODEX_HOME、只读项目和本地响应服务启动桌面夹具。API 35 模拟器从空设备列表重新配对，导入同一轮中继配置，电脑逐会话授权后发送固定的 TestMobile。回执未知时只查询原操作 ID，手机历史必须读回同一线程的新回复。
+
+PowerShell 命令如下。
+$env:COMPANION_CODEX_SMOKE = (Get-Command codex.exe).Source
+node companion/tests/relay-android-journey.js (node -p "require('./companion/host/mobile').interfaces()[0]") --native
+
+不要把该夹具输出的回复当作模型能力或用户会话验证。实体手机、真实模型、跨公网或 VPN、后台常驻仍需单独验收。
 在已准备好锁定上游依赖和 Android 离线缓存的开发机上可选下列测试。它们创建隔离配置和本地假模型，不需要账号。两项依次复用上述局域网端口，需安装 PowerShell 7、Python 和原生 Claude CLI。
 
 ```powershell

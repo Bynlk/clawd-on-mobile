@@ -39,7 +39,9 @@ function connectRelay({ hostname = host, port, ca, fingerprint, route, role, sec
       clearTimeout(timeout);
       // Rejected requests have no body worth reading or logging.
       response.destroy();
-      reject(new Error(`Relay rejected connection (${response.statusCode})`));
+      const error = new Error(`Relay rejected connection (${response.statusCode})`);
+      if (role === "offer" && response.statusCode === 408) error.code = "OFFER_EXPIRED";
+      reject(error);
     });
     request.once("upgrade", (response, socket, head) => {
       clearTimeout(timeout);
