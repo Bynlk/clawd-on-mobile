@@ -262,6 +262,7 @@ test("relay history needs a foreground relay lease and a fresh read-only grant f
   assert.equal(peer.lan.snapshot().devices[0].lastSeen, a.lastSeen);
   const target = { sessionId: "one", chatEpoch };
   assert.equal((await through(phone, "history", { sessionId: "one" })).error, "denied");
+  assert.equal((await through(phone, "history", { ...target, activity: true })).error, "denied");
   assert.equal((await through(phone, "history", { ...target, sessionId: "two" })).error, "denied");
   assert.equal((await through(other, "history", target)).error, "denied");
   assert.equal((await through(phone, "send", { ...target, text: "No write", operationId: "a".repeat(32) })).error, "denied");

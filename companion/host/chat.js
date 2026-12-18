@@ -159,7 +159,7 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
       const t = access(grant);
       if (!t) return denied;
       if (r.op === "history") {
-        const page = await history.page(t, { before: r.before });
+        const page = await history.page(t, { before: r.before, ...(r.includeActivity === true ? { includeActivity: true } : {}) });
         return access(grant) ? { ok: true, ...page } : denied;
       }
       if (grant.mode !== "write" || !/^[a-f0-9]{32}$/.test(r.operationId)) return denied;

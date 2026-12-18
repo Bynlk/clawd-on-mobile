@@ -85,6 +85,28 @@ class ChatSyncSmoke {
         compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
     }
 
+    @Test fun toolActivityStartsFoldedAndClearsWhenAccessIsDenied() {
+        show {
+            if (phase != 0) throw LanFailure("denied")
+            LanHistory(listOf(message(1)), null, listOf(ChatToolEvent("opaque", ChatToolKind.Read, clockMillis)))
+        }
+        awaitTag("chat-tool-toggle")
+        val toggle = compose.onNodeWithTag("chat-tool-toggle")
+        val content = compose.onNodeWithTag("chat-tool-content")
+        content.assertDoesNotExist()
+        toggle.performClick()
+        content.assertIsDisplayed()
+        compose.onNodeWithText("请求读取", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("opaque", substring = true).assertDoesNotExist()
+        toggle.performClick()
+        content.assertDoesNotExist()
+        toggle.performClick()
+        phase = 1
+        awaitTag("chat-unavailable")
+        toggle.assertDoesNotExist()
+        content.assertDoesNotExist()
+    }
+
     @Test fun offlineKeepsTheLastSuccessRecoveryRefreshesAndDenialClearsIt() {
         show {
             when (phase) {

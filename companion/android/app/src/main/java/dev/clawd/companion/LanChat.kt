@@ -18,7 +18,10 @@ internal val cursor = Regex("[a-f0-9]{48}")
 private val forbidden = Regex("""(?![\n\t])[\p{Cc}\p{Cf}]""")
 
 internal class LanMessage(val id: String, val role: String, val text: String, val at: Long, val truncated: Boolean)
-internal class LanHistory(val messages: List<LanMessage>, val before: String?)
+internal enum class ChatToolKind { Command, Read, Edit, Search, Other }
+internal data class ChatToolEvent(val id: String, val kind: ChatToolKind, val at: Long)
+internal const val CHAT_ACTIVITY_LIMIT = 12
+internal class LanHistory(val messages: List<LanMessage>, val before: String?, val activity: List<ChatToolEvent> = emptyList())
 
 private fun validText(value: String, max: Int) = value.length <= max && value.isNotBlank() &&
     !forbidden.containsMatchIn(value) && value.toByteArray().decodeToString() == value
@@ -42,7 +45,7 @@ private fun quotedDraft(draft: String, label: String, body: String): String {
     }
 }
 
-internal fun parseHistory(obj: JsonObject): LanHistory {
+internal fun parseHistory(obj: JsonObject, includeActivity: Boolean = false): LanHistory {
     fun JsonObject.field(name: String) = getAsJsonPrimitive(name).also { require(it.isString) }.asString
     val before = if (obj.get("before").isJsonNull) null else obj.field("before").also { require(cursor.matches(it)) }
     val list = obj.getAsJsonArray("messages")
@@ -59,15 +62,36 @@ internal fun parseHistory(obj: JsonObject): LanHistory {
         LanMessage(id, role, text, at.asString.toLong().also { require(it in 0..9007199254740991L) }, truncated.asBoolean)
     }
     require(messages.distinctBy { it.id }.size == messages.size)
-    return LanHistory(messages, before)
+    val activity = if (includeActivity) {
+        val list = obj.getAsJsonArray("activity")
+        require(list.size() <= CHAT_ACTIVITY_LIMIT)
+        list.map { item ->
+            val row = item.asJsonObject
+            require(row.keySet() == setOf("id", "kind", "at"))
+            val id = row.field("id").also { require(messageId.matches(it)) }
+            val kind = when (row.field("kind")) {
+                "command" -> ChatToolKind.Command
+                "read" -> ChatToolKind.Read
+                "edit" -> ChatToolKind.Edit
+                "search" -> ChatToolKind.Search
+                "other" -> ChatToolKind.Other
+                else -> throw IllegalArgumentException("Invalid tool type")
+            }
+            val timestamp = row.getAsJsonPrimitive("at").also { require(it.isNumber) }
+            ChatToolEvent(id, kind, timestamp.asString.toLong().also { require(it in 0..9007199254740991L) })
+        }.also { require(it.distinctBy(ChatToolEvent::id).size == it.size) }
+    } else emptyList()
+    return LanHistory(messages, before, activity)
 }
 
 // Retain only contiguous pages. A burst larger than a full page needs a fresh paging cursor.
 internal fun LanHistory.merge(page: LanHistory, older: Boolean): LanHistory {
-    if (older) return LanHistory((page.messages + messages).distinctBy { it.id }, page.before)
+    fun mergeActivity(earlier: List<ChatToolEvent>, later: List<ChatToolEvent>) =
+        (earlier + later).distinctBy(ChatToolEvent::id).takeLast(CHAT_ACTIVITY_LIMIT)
+    if (older) return LanHistory((page.messages + messages).distinctBy { it.id }, page.before, mergeActivity(page.activity, activity))
     val start = messages.indexOfFirst { it.id == page.messages.firstOrNull()?.id }
     if (start < 0 || page.before == null) return page
-    return LanHistory((messages.take(start) + page.messages).distinctBy { it.id }, before)
+    return LanHistory((messages.take(start) + page.messages).distinctBy { it.id }, before, mergeActivity(activity, page.activity))
 }
 
 internal class ChatDrafts {

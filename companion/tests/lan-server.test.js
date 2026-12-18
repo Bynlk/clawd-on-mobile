@@ -623,6 +623,30 @@ test("delayed history, send and result require the current epoch when supplied; 
   assert.ok(calls.every(c => !Object.hasOwn(c, "chatEpoch")));
 });
 
+test("tool activities are opt-in, scrubbed and scoped to the current chat grant", async t => {
+  const event = { id: "f".repeat(32), kind: "read", at: 100 };
+  let activity = [{ ...event, toolName: "private tool", input: "private input" }];
+  const { lan, peer, a, b, id, second, row } = await replyFixture(t, command => ({
+    ok: true, messages: [], before: null, ...(command.includeActivity ? { activity } : {}),
+  }));
+  lan.grant(id, true);
+  lan.grant(second.id, true);
+  lan.chat(id, row.id, "read");
+  const chatEpoch = (await request(peer, sync(a))).sessions[0].chatEpoch;
+  const history = { ...sync(a), op: "history", sessionId: row.id, chatEpoch };
+  const expanded = { ...history, activity: true };
+  assert.equal(Object.hasOwn(await request(peer, history), "activity"), false);
+  assert.deepEqual((await request(peer, expanded)).activity, [event]);
+  assert.equal((await request(peer, { ...expanded, key: b })).error, "denied");
+  assert.equal((await request(peer, { ...expanded, activity: false })).error, "invalid");
+  activity = undefined;
+  assert.equal((await request(peer, expanded)).error, "invalid");
+  activity = [{ ...event, kind: "unrecognized" }];
+  assert.equal((await request(peer, expanded)).error, "unavailable");
+  lan.chat(id, row.id, null);
+  assert.equal((await request(peer, expanded)).error, "denied");
+});
+
 test("summary removal, target loss, stale sync, restart and unpair invalidate chat", async t => {
   const { lan, peer, a, id, row, advance } = await replyFixture(t);
   const history = { ...sync(a), op: "history", sessionId: row.id };

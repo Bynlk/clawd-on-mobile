@@ -31,7 +31,7 @@ internal class ChatReading(
         val count = merged.messages.size
         if (count > CHAT_HISTORY_LIMIT || (count == CHAT_HISTORY_LIMIT && merged.before != null)) {
             // The opaque cursor belongs to the original first item. It cannot survive a trim.
-            return next(LanHistory(merged.messages.takeLast(CHAT_HISTORY_LIMIT), null), deferred, true)
+            return next(LanHistory(merged.messages.takeLast(CHAT_HISTORY_LIMIT), null, merged.activity), deferred, true)
         }
         return next(merged, deferred, clipped)
     }
@@ -46,7 +46,7 @@ internal class ChatReading(
         }
 
         // Polls deserialize fresh objects. A different cursor alone is not new content.
-        if (page.messages.isNotEmpty() && current.hasSameTail(page)) {
+        if (page.messages.isNotEmpty() && current.hasSameTail(page) && page.activity.all { it in current.activity }) {
             return if (pending == null) this else next(current, null, limited)
         }
         return next(current, page, limited)

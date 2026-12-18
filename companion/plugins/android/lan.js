@@ -27,14 +27,17 @@ const cursor = s => typeof s === "string" && /^[0-9a-f]{48}$/.test(s);
 const validText = (s, limit) => typeof s === "string" && s.length <= limit && s.trim().length > 0
   && s.isWellFormed() && !/[\p{Cc}\p{Cf}]/u.test(s.replace(/[\n\t]/g, ""));
 const errors = new Set(["denied", "busy", "offline", "invalid", "unavailable", "revoked"]);
+const toolKinds = new Set(["command", "read", "edit", "search", "other"]);
 
 function chatRequest(req, deviceId) {
   const { op, sessionId, before, operationId, text } = req;
   if (typeof sessionId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(sessionId)) return;
   const hasEpoch = Object.hasOwn(req, "chatEpoch");
+  const hasActivity = Object.hasOwn(req, "activity");
+  if (hasActivity && (op !== "history" || req.activity !== true)) return;
   if (hasEpoch && (typeof req.chatEpoch !== "string" || !/^[a-f0-9]{32}$/.test(req.chatEpoch))) return;
-  const size = Object.keys(req).length - (hasEpoch ? 1 : 0);
-  const base = { op, sessionId, deviceId };
+  const size = Object.keys(req).length - (hasEpoch ? 1 : 0) - (hasActivity ? 1 : 0);
+  const base = { op, sessionId, deviceId, ...(hasActivity ? { includeActivity: true } : {}) };
   if (op === "history") {
     if (size === 4 || (size === 5 && before === null)) return base;
     if (size === 5 && cursor(before)) return { ...base, before };
@@ -47,7 +50,7 @@ function chatRequest(req, deviceId) {
   }
 }
 
-function chatResponse(op, response) {
+function chatResponse(op, response, includeActivity) {
   if (response?.ok === false && errors.has(response.error)) return failure(response.error);
   if (response?.ok !== true) throw Error("Invalid response");
   if (op !== "history") {
@@ -59,14 +62,27 @@ function chatResponse(op, response) {
     throw Error("Invalid page");
   }
   const ids = new Set();
-  return { v: 1, ok: true, before, messages: messages.map(({ id, role, text, at, truncated }) => {
+  const messagesOut = messages.map(({ id, role, text, at, truncated }) => {
     if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id) || ids.has(id) || !["user", "assistant"].includes(role)
       || !validText(text, 4096) || !Number.isSafeInteger(at) || at < 0 || typeof truncated !== "boolean") {
       throw Error("Invalid message");
     }
     ids.add(id);
     return { id, role, text, at, truncated };
-  }) };
+  });
+  const result = { v: 1, ok: true, before, messages: messagesOut };
+  if (includeActivity) {
+    if (response.activity === undefined) return failure("invalid");
+    if (!Array.isArray(response.activity) || response.activity.length > 12) throw Error("Invalid tool activity");
+    const seen = new Set();
+    result.activity = response.activity.map(({ id, kind, at }) => {
+      if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id) || seen.has(id) || !toolKinds.has(kind) ||
+          !Number.isSafeInteger(at) || at < 0) throw Error("Invalid activity");
+      seen.add(id);
+      return { id, kind, at };
+    });
+  }
+  return result;
 }
 
 function privateIPv4(host) {
@@ -272,7 +288,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     try {
       const expired = new Promise((_, reject) => controller.signal.addEventListener("abort", () => reject(Error("Timeout"))));
       const response = await Promise.race([requestChat(command, controller.signal), expired]);
-      result = chatResponse(command.op, response);
+      result = chatResponse(command.op, response, command.includeActivity === true);
     } catch {
       result = command.op === "history" ? failure("unavailable") : { v: 1, ok: true, status: "unknown" };
     } finally {
@@ -626,7 +642,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   }
 
   function relayRead(req, stateEpochs, historyRoute) {
-    const history = historyRoute && req?.op === "history" && Object.hasOwn(req, "chatEpoch");
+    const history = historyRoute && req?.op === "history" && Object.hasOwn(req, "chatEpoch") && !Object.hasOwn(req, "activity");
     if (req?.v !== 1 || !secret(req.key) || (!history && (Object.keys(req).length !== 3
       || !["sync", "syncHistory"].includes(req.op) && !(stateEpochs && req.op === "noticeState")))) {
       return failure("denied");

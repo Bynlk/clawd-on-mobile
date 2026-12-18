@@ -400,21 +400,27 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
     }
 
     override fun history(peer: LanCredentials, sessionId: String, chatEpoch: String?, before: String?): LanHistory {
-        return readHistory(peer, sessionId, chatEpoch, before, null)
+        return try {
+            readHistory(peer, sessionId, chatEpoch, before, null, includeActivity = true)
+        } catch (error: LanFailure) {
+            if (error.reason != "invalid") throw error
+            readHistory(peer, sessionId, chatEpoch, before, null)
+        }
     }
 
     override fun historyThroughRelay(peer: LanCredentials, sessionId: String, chatEpoch: String, before: String?,
         relay: RelayEndpoint): LanHistory = readHistory(peer, sessionId, chatEpoch, before, relay)
 
     private fun readHistory(peer: LanCredentials, sessionId: String, chatEpoch: String?, before: String?,
-        relay: RelayEndpoint?): LanHistory {
+        relay: RelayEndpoint?, includeActivity: Boolean = false): LanHistory {
         val obj = chat(peer, "history", sessionId, chatEpoch, relay) {
+            if (includeActivity) addProperty("activity", true)
             if (before != null) {
                 require(cursor.matches(before))
                 addProperty("before", before)
             }
         }
-        return parseHistory(obj)
+        return parseHistory(obj, includeActivity)
     }
 
     override fun send(peer: LanCredentials, sessionId: String, chatEpoch: String?, operationId: String, text: String): String {

@@ -318,6 +318,25 @@ class LanChatTest {
         assertEquals("gap", burst.before)
     }
 
+    @Test fun toolActivityWireTypesAndReadingUpdates() {
+        val item = """{"id":"${"a".repeat(32)}","kind":"read","at":1}"""
+        val msg = """{"id":"${"b".repeat(32)}","role":"assistant","text":"body","at":1,"truncated":false}"""
+        fun parse(items: String, requested: Boolean = true) = parseHistory(JsonParser.parseString(
+            """{"messages":[$msg],"before":null,"activity":[$items]}""").asJsonObject, requested)
+        assertTrue(parse(item, requested = false).activity.isEmpty())
+        val page = parse(item)
+        assertEquals(ChatToolKind.Read, page.activity.single().kind)
+        assertThrows(IllegalArgumentException::class.java) { parse("$item,$item") }
+        assertThrows(IllegalArgumentException::class.java) { parse(item.replace("read", "raw_tool_name")) }
+        assertThrows(IllegalArgumentException::class.java) {
+            parse(item.replace("}", ""","payload":"private"}"""))
+        }
+        val reading = ChatReading().receive(parse(""), older = false, follow = true)
+            .receive(page, older = false, follow = false)
+        assertTrue(reading.history!!.activity.isEmpty())
+        assertEquals(page.activity, reading.latest().history!!.activity)
+    }
+
     @Test fun droppedReplyUsesOnlyOriginalReceiptAndNeverReplays() = runBlocking {
         for (reason in listOf("io", "offline", "denied", "revoked", "unavailable", "lostWrite", "lostRead")) {
             verifyUnknownReceipt(reason)

@@ -116,3 +116,36 @@ test("Claude may flush the answer before the corresponding question", async t =>
     line({ type: "user", timestamp: "2026-11-28T12:15:14.990Z", sessionId: uuid, message: { role: "user", content: "prompt" } }));
   assert.deepEqual((await page(target)).messages.map(m => m.text), ["prompt", "reply"]);
 });
+
+test("opted-in Codex activity is capped and omits tool details and results", async t => {
+  const { target, file, page } = fixture(t);
+  const item = payload => line({ type: "response_item", payload });
+  const names = [...Array(12).fill("read_file"), "exec_command", "internal_SECRET_tool"];
+  fs.appendFileSync(file, user("hello") +
+    names.map(name => item({ type: "function_call", name, arguments: "SECRET", call_id: "SECRET" })).join("") +
+    item({ type: "function_call", name: "request_user_input" }) +
+    item({ type: "function_call_output", output: "SECRET" }) + answer("world"));
+  const legacy = await page(target);
+  const { activity, ...messages } = await page(target, { includeActivity: true });
+  assert.deepEqual(messages, legacy);
+  assert.equal(activity.length, 12);
+  assert.deepEqual(activity.slice(-2).map(event => event.kind), ["command", "other"]);
+  assert.equal(new Set(activity.map(event => event.id)).size, 12);
+  assert.ok(activity.every(event => /^[0-9a-f]{32}$/.test(event.id) && event.at === Date.parse(timestamp)));
+  assert.ok(!JSON.stringify(activity).includes("SECRET"));
+  assert.deepEqual((await page(target, { includeActivity: true })).activity, activity);
+});
+
+test("Claude activity comes only from authorized main assistant blocks", async t => {
+  const { target, file, page } = fixture(t, false);
+  const row = { type: "assistant", sessionId: uuid, cwd: target.cwd, message: { role: "assistant",
+    content: [{ type: "tool_use", name: "Read", input: { file_path: "SECRET" } },
+      { type: "tool_use", name: "AskUserQuestion" }, { type: "tool_result", content: "SECRET" }] } };
+  fs.appendFileSync(file, line(row) + line({ ...row, isSidechain: true }) +
+    line({ ...row, sessionId: "foreign" }) + line({ ...row, cwd: path.dirname(target.cwd) }) +
+    line({ sessionId: uuid }));
+  const result = await page(target, { includeActivity: true });
+  assert.deepEqual(result.messages, []);
+  assert.deepEqual(result.activity.map(event => event.kind), ["read"]);
+  assert.ok(!JSON.stringify(result).includes("SECRET"));
+});

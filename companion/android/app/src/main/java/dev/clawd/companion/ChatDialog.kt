@@ -198,6 +198,10 @@ internal fun ChatDialog(
                 }
             }
             Column(Modifier.weight(1f).fillMaxWidth()) {
+                val activity = reading.history?.activity.orEmpty()
+                if (!unavailable && !sync.offline && activity.isNotEmpty()) {
+                    key(row.stableKey, row.chatEpoch) { ChatToolActivity(activity) }
+                }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     val page = reading.history
                     when {

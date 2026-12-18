@@ -1,0 +1,10 @@
+<resources>
+    <string name="chat_tools_show">展开工具活动</string>
+    <string name="chat_tools_hide">折叠工具活动</string>
+    <string name="chat_tool_command">请求执行命令</string>
+    <string name="chat_tool_read">请求读取</string>
+    <string name="chat_tool_edit">请求编辑</string>
+    <string name="chat_tool_search">请求搜索</string>
+    <string name="chat_tool_other">其他工具请求</string>
+    <string name="chat_tool_event">%1$s · %2$s</string>
+</resources>

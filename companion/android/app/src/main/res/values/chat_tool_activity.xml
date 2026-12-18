@@ -1,0 +1,10 @@
+<resources>
+    <string name="chat_tools_show">Show tool activity</string>
+    <string name="chat_tools_hide">Hide tool activity</string>
+    <string name="chat_tool_command">Command request</string>
+    <string name="chat_tool_read">Read request</string>
+    <string name="chat_tool_edit">Edit request</string>
+    <string name="chat_tool_search">Search request</string>
+    <string name="chat_tool_other">Other tool request</string>
+    <string name="chat_tool_event">%1$s · %2$s</string>
+</resources>

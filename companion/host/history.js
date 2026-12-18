@@ -7,6 +7,13 @@ const { createHash, createHmac, randomBytes } = require("node:crypto");
 
 const UUID = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}";
 const MAX_LINE = 8 * 1024 * 1024;
+const TOOL_LOOKBACK = 1024 * 1024;
+const TOOL_LIMIT = 12;
+const toolKinds = new Map([
+  ["exec_command", "command"], ["shell_command", "command"], ["Bash", "command"],
+  ["Read", "read"], ["read_file", "read"], ["Write", "edit"], ["Edit", "edit"], ["apply_patch", "edit"],
+  ["Grep", "search"], ["Glob", "search"], ["WebSearch", "search"], ["search", "search"],
+]);
 function check(ok) {
   if (!ok) throw Error("history_unavailable");
 }
@@ -95,10 +102,10 @@ async function verifyHeader(handle, info, size) {
 }
 
 // Walk only the needed suffix. The unfinished last line stays invisible until its LF arrives.
-async function* rows(handle, end) {
+async function* rows(handle, end, start = 0) {
   let parts = [], bytes = 0, complete = false;
-  while (end) {
-    const length = Math.min(end, 65536);
+  while (end > start) {
+    const length = Math.min(end - start, 65536);
     end -= length;
     const data = await read(handle, end, length);
     let right = length;
@@ -119,6 +126,12 @@ async function* rows(handle, end) {
   }
 }
 
+function mainClaudeRow(row, info) {
+  return row.sessionId === info.uuid && !row.isSidechain && !row.isMeta && !row.isCompactSummary &&
+    !row.toolUseResult && (row.type === "user" || row.type === "assistant") &&
+    row.message?.role === row.type && (!row.cwd || !path.relative(local(row.cwd), info.cwd));
+}
+
 function extract(row, info) {
   let role, content, mirror = false;
   if (info.codex) {
@@ -132,9 +145,7 @@ function extract(row, info) {
       ({ role, content } = p);
     }
   } else {
-    if (row.sessionId !== info.uuid || row.isSidechain || row.isMeta || row.isCompactSummary ||
-        row.toolUseResult || row.message?.role !== row.type) return;
-    if (row.cwd && path.relative(local(row.cwd), info.cwd)) return;
+    if (!mainClaudeRow(row, info)) return;
     role = row.type;
     content = row.message.content;
   }
@@ -151,6 +162,33 @@ function extract(row, info) {
   if (!text.trim() || !text.isWellFormed()) return;
   const at = Math.max(0, Date.parse(row.timestamp) || 0);
   return { mirror, value, message: { role, text, at, truncated: value.length > text.length } };
+}
+
+function toolCalls(row, info) {
+  if (info.codex) {
+    if (row.type === "response_item" && ["function_call", "custom_tool_call"].includes(row.payload?.type)) return [row.payload.name];
+    return [];
+  }
+  if (row.type !== "assistant" || !mainClaudeRow(row, info) || !Array.isArray(row.message.content)) return [];
+  return row.message.content.map(block => block?.type === "tool_use" ? block.name : null);
+}
+
+async function recentTools(handle, info, key, high, low) {
+  const activity = [];
+  for await (const { row, offset } of rows(handle, high, Math.max(0, high - TOOL_LOOKBACK, low - 1))) {
+    const at = Date.parse(row.timestamp);
+    if (!Number.isSafeInteger(at) || at < 0) continue;
+    const calls = toolCalls(row, info);
+    for (let index = calls.length - 1; index >= 0; index--) {
+      const name = calls[index];
+      if (typeof name !== "string" || !name || ["AskUserQuestion", "request_user_input"].includes(name)) continue;
+      const kind = toolKinds.get(name) ?? "other";
+      const id = createHash("sha256").update([key, offset, index, kind].join(":")).digest("hex").slice(0, 32);
+      activity.unshift({ id, kind, at });
+      if (activity.length === TOOL_LIMIT) return activity;
+    }
+  }
+  return activity;
 }
 
 // Some Codex writers emit both forms next to one another. Preserve intentional repetitions.
@@ -194,7 +232,7 @@ function createHistory({
     } catch { throw Error("history_unavailable"); }
   }
 
-  function page(target, { before } = {}) {
+  function page(target, { before, includeActivity = false } = {}) {
     return access(target, async (handle, info, size) => {
       const key = JSON.stringify([info.file, info.stat.ino.toString(), info.stat.birthtimeNs.toString(),
         target.id, target.sourcePid, info.cwd]);
@@ -208,6 +246,7 @@ function createHistory({
         end = parseInt(before.slice(0, 16), 16);
         check(end <= size && cursor(end) === before);
       }
+      const high = end;
       const result = { messages: [], before: null };
       let bytes = 128;
       for await (const { message, offset } of messages(handle, info, end)) {
@@ -225,6 +264,7 @@ function createHistory({
       // Claude can flush an assistant row before the user row for the same turn.
       // Keep pagination anchored to byte offsets, independent of display order.
       if (!info.codex) result.messages.sort((a, b) => a.at - b.at);
+      if (includeActivity) result.activity = await recentTools(handle, info, key, high, result.before === null ? 0 : end);
       return result;
     });
   }
