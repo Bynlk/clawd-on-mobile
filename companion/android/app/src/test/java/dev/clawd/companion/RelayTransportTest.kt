@@ -200,6 +200,17 @@ class RelayTransportTest {
         }
     }
 
+    @Test fun decisionScopeRequiresAnAuthorizedInteractiveRelayAndExactEpoch() {
+        fun response(epoch: String, allowed: Boolean = true) =
+            JsonParser.parseString("""{"v":1,"ok":true,"name":"Studio","sessions":[],"allowed":$allowed,"decisionEpoch":"$epoch"}""").asJsonObject
+        val valid = response("1".repeat(32))
+        validateRelaySummary(valid, interactive = true)
+        assertThrows(IllegalArgumentException::class.java) { validateRelaySummary(valid, history = true) }
+        assertThrows(IllegalArgumentException::class.java) { validateRelaySummary(valid) }
+        assertThrows(IllegalArgumentException::class.java) { validateRelaySummary(response("a".repeat(32), false), interactive = true) }
+        assertThrows(IllegalArgumentException::class.java) { validateRelaySummary(response("bad"), interactive = true) }
+    }
+
     @Test fun strictUpgradeLeavesInnerBytesUnread() {
         val header = "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: clawd-relay-v1"
         val stream = "$header\r\n\r\ninner-payload".byteInputStream(Charsets.US_ASCII)

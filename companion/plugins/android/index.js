@@ -25,6 +25,7 @@ let relayAcceptor;
 let relayNotices = false;
 let relayReads = false;
 let relayWrites = false;
+let decisionRoute = null;
 function closeRelay() {
   stopRelay?.();
   relayAcceptor?.close();
@@ -33,6 +34,7 @@ function closeRelay() {
   relayNotices = false;
   relayReads = false;
   relayWrites = false;
+  decisionRoute = null;
 }
 let queue = Promise.resolve();
 serve((message, send) => {
@@ -40,7 +42,8 @@ serve((message, send) => {
   const { op, host, id, allowed, rows } = message;
   const emit = (value, failed = false) => {
     if (!value?.running) closeRelay();
-    send({ type: "android:state", value: value ? { ...value, relayActive: Boolean(stopRelay), relayNotices, relayReads, relayWrites } : null, failed });
+    send({ type: "android:state", value: value ? { ...value, relayActive: Boolean(stopRelay), relayNotices, relayReads,
+      relayWrites, ...(decisionRoute ? { decisionRoute } : {}) } : null, failed });
   };
   queue = queue.then(async () => {
     if (op === "response") {
@@ -53,7 +56,8 @@ serve((message, send) => {
         requestChat: (request, signal) => requestHost(send, request, signal),
         requestPet: (deviceId, signal) => requestHost(send, { op: "pet", deviceId }, signal),
         requestNoticeState: (deviceId, signal) => requestHost(send, { op: "noticeState", deviceId }, signal),
-        requestDecisionNotice: (deviceId, signal) => requestHost(send, { op: "decisionNoticeState", deviceId }, signal),
+        requestDecisionNotice: (deviceId, signal, route) => requestHost(send, { op: "decisionNoticeState", deviceId,
+          ...(route ? { decisionRoute: route } : {}) }, signal),
         requestQuestion: (request, signal) => requestHost(send, request, signal),
         codec: require("./codec").profileCodec(message.profileKey) });
       await lan.start(host, 39847);
@@ -65,7 +69,8 @@ serve((message, send) => {
       const notices = message.endpoint?.backgroundNotices === true;
       const allowReads = message.endpoint?.readHistory === true;
       const allowWrites = allowReads && message.endpoint?.writeChat === true;
-      relayAcceptor = lan.relayAcceptor(notices, allowReads, allowWrites);
+      decisionRoute = message.decisionRoute ?? null;
+      relayAcceptor = lan.relayAcceptor(notices, allowReads, allowWrites, decisionRoute);
       try { stopRelay = require("../../relay/desktop").offerSummaries(message.endpoint, relayAcceptor); }
       catch (error) { closeRelay(); throw error; }
       relayNotices = notices;

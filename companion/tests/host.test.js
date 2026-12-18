@@ -87,16 +87,20 @@ test("generated host limits IPC to the settings main frame and runs only the bun
     secret: "1".repeat(64), route: "2".repeat(32) };
   let next = Promise.withResolvers();
   let prompts = 0;
+  let plugin;
   const closeRelay = attach({ ipcMain, getSettingsWindow: () => ({
     webContents: sender, isDestroyed: () => false,
   }), chooseRelay() {
     prompts++;
     return next.promise;
-  } }, () => ({
-    snapshot: () => status,
-    android(command) { sent.push(command); return status; },
-    stop() {},
-  }));
+  } }, callbacks => {
+    plugin = callbacks;
+    return {
+      snapshot: () => status,
+      android(command) { sent.push(command); return status; },
+      stop() {},
+    };
+  });
   t.after(closeRelay);
   const command = action => handlers.get("companion-plugins:android")(event, action);
   const old = command({ op: "relayStart", endpoint: { secret: "renderer-injected" } });
@@ -114,4 +118,29 @@ test("generated host limits IPC to the settings main frame and runs only the bun
   assert.equal(prompts, 2);
   assert.deepEqual(sent.at(-1), { op: "relayStart", endpoint: chosen });
   assert.ok(!shown.includes(chosen.secret) && !shown.includes(chosen.route));
+
+  next = Promise.withResolvers();
+  const scoped = command({ op: "relayStart" });
+  next.resolve({ ...chosen, managedDecisions: true, backgroundNotices: true });
+  await scoped;
+  const { decisionRoute } = sent.at(-1);
+  assert.match(decisionRoute, /^[a-f0-9]{32}$/);
+  const deviceId = "a".repeat(32), decisionEpoch = "b".repeat(32);
+  Object.assign(status.lan, { relayActive: true, relayNotices: true, decisionRoute,
+    devices: [{ id: deviceId, allowed: true, activity: true, relayOnline: true,
+      relayInteractive: true, relayLease: decisionEpoch }] });
+  plugin.onChange(status);
+  const notice = { op: "decisionNoticeState", deviceId, decisionRoute };
+  assert.equal(plugin.onRequest(notice).ok, true);
+  const view = handlers.get("companion-plugins:snapshot")(event);
+  assert.equal(view.lan.devices[0].relayDecisionAlerts, true);
+  assert.ok(!JSON.stringify(view).includes(decisionRoute) && !JSON.stringify(view).includes(decisionEpoch));
+  const list = { op: "commandApprovals", deviceId, decisionRoute, decisionEpoch };
+  assert.equal(plugin.onRequest(list).ok, true);
+  assert.equal(plugin.onRequest({ ...list, decisionEpoch: "c".repeat(32) }).error, "denied");
+  command({ op: "relayStop" });
+  plugin.onChange(status);
+  assert.equal(plugin.onRequest(notice).error, "denied");
+  assert.equal(plugin.onRequest(list).error, "denied");
+  assert.equal(handlers.get("companion-plugins:snapshot")(event).lan.devices[0].relayDecisionAlerts, undefined);
 });

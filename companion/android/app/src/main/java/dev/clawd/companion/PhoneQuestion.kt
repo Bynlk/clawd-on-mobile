@@ -16,10 +16,11 @@ internal class PhoneQuestion(
     val followUps: List<PhoneQuestion> = emptyList(),
     val agent: String = "Claude Code",
 ) {
+    internal var access: LanController.QuestionAccess? = null
     val choices get() = if (kind == DecisionKind.Question) options.size else 2
     val prompts get() = listOf(this) + followUps
     fun matches(other: PhoneQuestion): Boolean =
-        kind == other.kind && agent == other.agent && multiple == other.multiple && freeText == other.freeText && id == other.id &&
+        access == other.access && kind == other.kind && agent == other.agent && multiple == other.multiple && freeText == other.freeText && id == other.id &&
             sessionCode == other.sessionCode && question == other.question &&
             options.size == other.options.size &&
             options.zip(other.options).all { (left, right) ->

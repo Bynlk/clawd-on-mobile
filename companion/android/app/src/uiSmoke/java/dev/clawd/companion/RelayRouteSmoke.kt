@@ -63,6 +63,7 @@ class RelayRouteSmoke {
         val relayRuns = AtomicInteger(0)
         val network = AtomicBoolean(true)
         val historyEnabled = AtomicBoolean(false)
+        val decisionEpoch = AtomicReference<String?>(null)
         val writable = AtomicBoolean(true)
         val persisted = AtomicReference(listOf(a, b))
         fun controller() = LanController(activity.application, activity.lifecycleScope, loadPeers = persisted::get,
@@ -80,7 +81,7 @@ class RelayRouteSmoke {
                 assertEquals(a.pin, peer.pin)
                 relayRuns.incrementAndGet()
                 if (!network.get()) throw IOException("simulated relay disconnected")
-                peer.device(LanStatus.Online).copy(allowed = true, sessions = listOf(
+                peer.device(LanStatus.Online).copy(allowed = true, decisionEpoch = decisionEpoch.get(), sessions = listOf(
                     LanSession("one", "Codex", "Project", "Routed", 100,
                         chat = if (historyEnabled.get()) "read" else "write", chatEpoch = "b".repeat(32))))
             })
@@ -137,13 +138,26 @@ class RelayRouteSmoke {
                 assertFalse(lan.usesRelay(b.pin))
                 assertEquals(null, first.sessions.single().chat)
                 assertEquals("Direct", second.sessions.single().title)
-                assertFalse(lan.canReadQuestions(a.pin))
-                assertTrue(lan.canReadQuestions(b.pin))
+                assertNull(lan.questionAccess(a.pin))
+                assertNotNull(lan.questionAccess(b.pin))
             }
+            decisionEpoch.set("e".repeat(32))
+            compose.runOnIdle { lan.refresh() }
+            awaitSnapshot { lan.questionAccess(a.pin)?.route?.epoch == decisionEpoch.get() }
+            val access = lan.questionAccess(a.pin)
+            compose.onAllNodesWithText(activity.getString(R.string.mobile_questions_open)).assertCountEquals(2)
+            compose.onAllNodesWithText(activity.getString(R.string.mobile_command_approval_open)).assertCountEquals(2)
+            compose.onAllNodesWithText(activity.getString(R.string.mobile_approvals_open)).assertCountEquals(1)
+            decisionEpoch.set("f".repeat(32))
+            compose.runOnIdle { lan.refresh() }
+            awaitSnapshot { lan.questionAccess(a.pin)?.route?.epoch == decisionEpoch.get() }
+            assertNotEquals(access, lan.questionAccess(a.pin))
+            decisionEpoch.set(null)
             historyEnabled.set(true)
             compose.runOnIdle { lan.refresh() }
             awaitSnapshot { lan.devices.firstOrNull()?.sessions?.singleOrNull()?.chat == "read" }
             assertEquals("b".repeat(32), lan.devices.first().sessions.single().chatEpoch)
+            assertNull(lan.questionAccess(a.pin))
 
             val count = directA.get()
             network.set(false)

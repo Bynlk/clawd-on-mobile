@@ -162,7 +162,7 @@ internal fun DevicesPage(
         return
     }
     var forgetting by remember(lan) { mutableStateOf<DeviceRemovalRequest?>(null) }
-    var questionTarget by remember(lan) { mutableStateOf<Pair<String, DecisionKind>?>(null) }
+    var questionTarget by remember(lan) { mutableStateOf<Triple<String, DecisionKind, LanController.QuestionAccess>?>(null) }
     val relayRoutes by lan.relayChanges.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lan, lifecycle) {
@@ -202,17 +202,18 @@ internal fun DevicesPage(
                         active() && forgetting == null && lan.pending == null &&
                             lan.error == null && questionTarget == null
                     })
-                    if (!relayed && lan.canReadQuestions(device.id)) {
+                    val access = lan.questionAccess(device.id)
+                    if (access != null) {
                         fun openRequest(kind: DecisionKind) {
                             if (active() && lifecycle.currentState == Lifecycle.State.RESUMED &&
                                 forgetting == null && lan.pending == null && lan.error == null &&
-                                questionTarget == null && lan.canReadQuestions(device.id)
-                            ) questionTarget = device.id to kind
+                                questionTarget == null && lan.questionAccess(device.id) == access
+                            ) questionTarget = Triple(device.id, kind, access)
                         }
                         OutlinedButton(onClick = { openRequest(DecisionKind.Question) }) {
                             Text(stringResource(R.string.mobile_questions_open))
                         }
-                        OutlinedButton(onClick = { openRequest(DecisionKind.ReadApproval) }) {
+                        if (!relayed) OutlinedButton(onClick = { openRequest(DecisionKind.ReadApproval) }) {
                             Text(stringResource(R.string.mobile_approvals_open))
                         }
                         OutlinedButton(onClick = { openRequest(DecisionKind.CommandApproval) }) {
@@ -240,13 +241,13 @@ internal fun DevicesPage(
         }
     }
     questionTarget?.let { request ->
-        val (id, kind) = request
-        if (!active() || !lan.canReadQuestions(id) || forgetting != null || lan.pending != null || lan.error != null) {
+        val (id, kind, access) = request
+        if (!active() || lan.questionAccess(id) != access || forgetting != null || lan.pending != null || lan.error != null) {
             SideEffect { questionTarget = null }
         } else {
             PhoneQuestionDialog(lan, id, kind, active = {
                 active() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                    questionTarget === request && lan.canReadQuestions(id)
+                    questionTarget === request && lan.questionAccess(id) == access
             }, onClose = { if (questionTarget === request) questionTarget = null })
         }
     }

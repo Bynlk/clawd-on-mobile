@@ -248,9 +248,9 @@ class BackgroundAlertsService : Service() {
                                 if (!current() || !allowed()) return@launch
                                 withContext(Dispatchers.IO) { runCatching { client.noticeState(peer, relay) } }
                             }
-                            val decision = if (decisions && relay == null) slots.withPermit {
+                            val decision = if (decisions) slots.withPermit {
                                 if (!current() || !allowed()) return@launch
-                                withContext(Dispatchers.IO) { runCatching { client.decisionNoticeState(peer) }.getOrNull() }
+                                withContext(Dispatchers.IO) { runCatching { client.decisionNoticeState(peer, relay) }.getOrNull() }
                             } else null
                             LanVault.withStableRevision {
                                 if (isActive && current() && allowed()) {

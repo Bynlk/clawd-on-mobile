@@ -487,8 +487,10 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     });
   }
 
-  function handleDecisionNotice(device) {
-    return readWorkState(device, decisionNoticeRequests, requestDecisionNotice, response => {
+  function handleDecisionNotice(device, route) {
+    const read = (id, signal) => requestDecisionNotice?.(id, signal, route?.decisionRoute);
+    return readWorkState(device, route?.decisionRequests ?? decisionNoticeRequests, read, response => {
+      if (route && route !== relayHistory) return failure("denied");
       if (response?.ok !== true || !(response.pending === null || typeof response.pending === "string" &&
           /^[0-9a-f]{32}$/.test(response.pending))) return failure("unavailable");
       return { v: 1, ok: true, pending: response.pending };
@@ -525,7 +527,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     return answers;
   }
 
-  async function handleQuestion(req, device) {
+  async function handleQuestion(req, device, route) {
     const { op, requestId, choice } = req;
     const approval = op === "readApprovals" || op === "answerReadApproval";
     const commandApproval = op === "commandApprovals" || op === "answerCommandApproval";
@@ -537,11 +539,16 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     const answer = ["answerQuestion", "answerReadApproval", "answerCommandApproval"].includes(op) || multiAnswer || freeAnswer || formAnswer;
     if (!device) return failure("revoked");
     if (!device.allowed) return failure("denied");
-    if (!online(device)) return failure("offline");
+    const present = () => {
+      if (!route) return online(device);
+      const visit = route.current(device);
+      return route === relayHistory && visit?.interactive && visit.lease === req.decisionEpoch;
+    };
+    if (!present()) return failure(route ? "denied" : "offline");
     if (!requestQuestion) return failure("unavailable");
     const answers = formAnswer ? formResponses(req.answers) : null;
     const choiceLimit = approval || commandApproval ? 1 : multiAnswer || freeAnswer ? 255 : 7;
-    if (Object.keys(req).length !== (freeAnswer ? 6 : answer ? 5 : 3)
+    if (Object.keys(req).length !== (freeAnswer ? 6 : answer ? 5 : 3) + (route ? 1 : 0)
       || (answer && (typeof requestId !== "string" || !/^[0-9a-f]{32}$/.test(requestId)))
       || (formAnswer && !answers)
       || (answer && !formAnswer && (!Number.isInteger(choice) || choice < (multiAnswer ? 1 : 0) || choice > choiceLimit))
@@ -549,6 +556,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       return failure("invalid");
     }
     const command = { op, deviceId: device.id, ...(formAnswer ? { requestId, answers } : answer ? { requestId, choice } : {}),
+      ...(route ? { decisionRoute: route.decisionRoute, decisionEpoch: req.decisionEpoch } : {}),
       ...(freeAnswer ? { text: req.text } : {}) };
     const listener = server;
     const controller = new AbortController();
@@ -558,7 +566,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     try { response = await Promise.race([requestQuestion(command, controller.signal), expires]); }
     catch { response = null; }
     finally { clearTimeout(deadline); }
-    const unchanged = listener === server && state.devices.includes(device) && device.allowed && online(device);
+    const unchanged = listener === server && state.devices.includes(device) && device.allowed && present();
     if (answer) {
       if (response?.ok === false && response.error === "denied") return failure("denied");
       return { v: 1, ok: true, status: unchanged && response?.ok === true && response.status === "accepted"
@@ -646,30 +654,40 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   }
 
   function relayRead(req, stateEpochs, historyRoute) {
-    const chat = historyRoute && req && Object.hasOwn(req, "chatEpoch") && !Object.hasOwn(req, "activity") &&
+    if (historyRoute && historyRoute !== relayHistory) return failure("denied");
+    const chat = historyRoute?.readsEnabled && req && Object.hasOwn(req, "chatEpoch") && !Object.hasOwn(req, "activity") &&
       (req.op === "history" || (historyRoute.writesEnabled && ["send", "result"].includes(req.op)));
+    const decisions = historyRoute?.decisionRoute;
+    const decision = decisions && ["questionForms", "answerQuestion", "answerQuestionText", "answerQuestionForm",
+      "commandApprovals", "answerCommandApproval"].includes(req?.op);
     const syncOperation = ["sync", "syncHistory", "syncInteractive"].includes(req?.op);
-    if (req?.v !== 1 || !secret(req.key) || (!chat && (Object.keys(req).length !== 3
-      || !syncOperation && !(stateEpochs && req.op === "noticeState")))) {
+    const notice = stateEpochs && (req?.op === "noticeState" || decisions && req?.op === "decisionNoticeState");
+    if (req?.v !== 1 || !secret(req.key) || (!chat && !decision && (Object.keys(req).length !== 3
+      || !syncOperation && !notice))) {
       return failure("denied");
     }
     const hash = digest(req.key);
     const device = state.devices.find(d => d.hash === hash);
     if (!device) return failure("revoked");
     if (req.op === "noticeState") return handleNoticeState(device, stateEpochs);
+    if (req.op === "decisionNoticeState") return handleDecisionNotice(device, historyRoute);
+    if (decision) return handleQuestion(req, device, historyRoute);
     if (chat) return handleChat(req, device, historyRoute);
     let sessions = rowsFor(device);
+    let decisionEpoch;
     // A single tunnel carries one request. Negotiate down to the desktop's scope in that response.
     if (historyRoute && (req.op === "syncHistory" || req.op === "syncInteractive")) {
-      const interactive = historyRoute.writesEnabled && req.op === "syncInteractive";
+      const interactive = Boolean(historyRoute.writesEnabled || decisions) && req.op === "syncInteractive";
       if (historyRoute.mark(device, interactive)) publish();
-      const grants = historyRoute.current(device)?.grants;
+      const visit = historyRoute.current(device);
+      if (decisions && interactive) decisionEpoch = visit?.lease;
+      const grants = visit?.grants;
       sessions = sessions.map(row => {
         const grant = grants?.get(row.id);
         return grant ? { ...row, chat: grant.mode, chatEpoch: grant.epoch } : row;
       });
     }
-    return { v: 1, ok: true, name, sessions, allowed: device.allowed };
+    return { v: 1, ok: true, name, sessions, allowed: device.allowed, ...(decisionEpoch ? { decisionEpoch } : {}) };
   }
 
   function accept(socket, relayOwner = null, stateEpochs = null, historyRoute = null) {
@@ -710,12 +728,14 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     socket.once("close", () => { clearTimeout(deadline); sockets.delete(socket); });
   }
 
-  function relayAcceptor(backgroundNotices = false, allowHistory = false, allowWrites = false) {
+  function relayAcceptor(backgroundNotices = false, allowHistory = false, allowWrites = false, decisionRoute = null) {
     const owner = server;
     if (!owner) throw new Error("LAN inactive");
     const stateEpochs = backgroundNotices === true ? new WeakMap() : null;
     relayHistory?.close();
-    const historyRoute = allowHistory === true ? createRelayHistory(now, publish, allowWrites === true) : null;
+    const decisions = typeof decisionRoute === "string" && /^[a-f0-9]{32}$/.test(decisionRoute) ? decisionRoute : null;
+    const historyRoute = allowHistory === true || decisions
+      ? createRelayHistory(now, publish, allowHistory === true && allowWrites === true, allowHistory === true, decisions) : null;
     relayHistory = historyRoute;
     const inner = tls.createServer({ key: state.key, cert: state.cert, minVersion: "TLSv1.2", handshakeTimeout: 5000 },
       socket => accept(socket, owner, stateEpochs, historyRoute));

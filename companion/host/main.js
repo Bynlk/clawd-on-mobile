@@ -3,6 +3,7 @@
 const { pathToFileURL } = require("node:url");
 const path = require("node:path");
 const fs = require("node:fs");
+const { randomBytes } = require("node:crypto");
 const { createRuntime } = require("./host/runtime");
 
 const { interfaces, control, summaries, petState } = require("./host/mobile");
@@ -54,6 +55,7 @@ async function confirmQuestion(win, { device, request }) {
       ? (zh ? "让指定手机审批这次文件读取？" : "Share this file-read approval with this phone?")
       : (zh ? "把提问分享给指定手机？" : "Share the questions with this phone?"),
     detail: [device.name + " · " + device.code, (request.agent ?? "Claude Code") + " · " + request.target.slice(0, 8),
+      device.relay ? (zh ? "仅本次中继连接" : "Current relay connection only") : (zh ? "仅直连" : "Direct connection only"),
       ...(device.background ? [zh ? "这台手机已开启匿名后台提醒。" : "This phone has enabled anonymous background reminders."] : []),
       ...details].join("\n\n"),
   });
@@ -81,8 +83,17 @@ async function chooseDesktopRelay(win, current) {
     checkboxLabel: zh ? "允许另行授予会话中继发送权限（需选择历史）"
       : "Allow separate relay sending grants for sessions (requires history)", checkboxChecked: false,
   });
-  return [1, 2, 3, 4].includes(review.response) && current()
+  if (![1, 2, 3, 4].includes(review.response) || !current()) return null;
+  const decisions = await dialog.showMessageBox(win, {
+    type: "warning", cancelId: 0, defaultId: 0,
+    buttons: zh ? ["不开启", "允许逐次分享"] : ["Keep off", "Allow individual shares"],
+    message: zh ? "允许本次中继分享受管 Codex 提问和命令审批？" : "Allow managed Codex questions and command approvals on this relay?",
+    detail: zh ? "每次分享都要确认手机和内容。已获准提醒的手机可收到匿名提示。"
+      : "Confirm the phone and content for each share. Phones authorized for reminders can receive anonymous alerts.",
+  });
+  return current()
     ? { ...endpoint, backgroundNotices: [2, 4].includes(review.response), readHistory: review.response >= 3,
+      ...(decisions.response === 1 ? { managedDecisions: true } : {}),
       ...(review.response >= 3 && review.checkboxChecked === true ? { writeChat: true } : {}) } : null;
 }
 
@@ -142,45 +153,62 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   let approvals;
   let managed;
   const managedBackground = new Map();
+  const relayBackground = new Map();
+  const relayRecipients = new Map();
+  let decisionRoute = null;
   let choosingCodex = false;
   let codexGeneration = Symbol();
   let questionError = false;
   let approvalError = false;
-  function decisionRecipient(id, expected) {
+  function activeRelay(lan) {
+    return Boolean(decisionRoute && lan?.running && lan.relayActive && decisionRoute === lan.decisionRoute);
+  }
+  function decisionRecipient(id, expected, relay = false) {
     const lan = runtime.snapshot().lan;
     const device = lan?.running && lan.devices.find(row => row.id === id);
     if (closed || !device || !canShare(device)) return null;
-    const background = managedBackground.get(id);
-    if (device.activity && background && performance.now() < background.until && (expected === undefined || expected === background.lease)) {
-      return { name: device.name, code: device.code, lease: background.lease, background: true };
+    if (relay && !activeRelay(lan)) return null;
+    const background = (relay ? relayBackground : managedBackground).get(id);
+    if (device.activity && !activityBlocked.has(id) && (!relay || lan.relayNotices) && background &&
+        performance.now() < background.until && (expected === undefined || expected === background.lease)) {
+      return { name: device.name, code: device.code, lease: background.lease, background: true, relay };
     }
-    const lease = recipients.get(id);
-    return device.online && lease && (expected === undefined || expected === lease)
-      ? { name: device.name, code: device.code, lease } : null;
+    const lease = (relay ? relayRecipients : recipients).get(id);
+    const online = relay ? device.relayOnline && device.relayInteractive && device.relayLease === lease : device.online;
+    return online && lease && (expected === undefined || expected === lease)
+      ? { name: device.name, code: device.code, lease, relay } : null;
   }
   function publishManaged() {
     revision++;
     try { target()?.send(CHANGE, view(runtime.snapshot())); } catch { /* Settings may have closed. */ }
   }
-  function dropBackground(id) {
-    const entry = managedBackground.get(id);
+  function dropBackground(id, records = managedBackground) {
+    const entry = records.get(id);
     if (!entry) return;
     clearTimeout(entry.timer);
-    managedBackground.delete(id);
+    records.delete(id);
     managed?.revoke(id, entry.lease);
   }
-  function decisionNotice(id) {
+  function clearRelayDecisions() {
+    decisionRoute = null;
+    for (const id of relayBackground.keys()) dropBackground(id, relayBackground);
+    for (const [id, lease] of relayRecipients) managed?.revoke(id, lease);
+    relayRecipients.clear();
+  }
+  function decisionNotice(id, relay = false) {
     const lan = runtime.snapshot().lan;
     const device = lan?.running && lan.devices.find(row => row.id === id);
     if (!device || !canShare(device) || !device.activity || activityBlocked.has(id)) return { ok: false, error: "denied" };
-    let entry = managedBackground.get(id);
-    if (entry && performance.now() >= entry.until) { dropBackground(id); entry = null; }
+    if (relay && (!activeRelay(lan) || !lan.relayNotices)) return { ok: false, error: "denied" };
+    const records = relay ? relayBackground : managedBackground;
+    let entry = records.get(id);
+    if (entry && performance.now() >= entry.until) { dropBackground(id, records); entry = null; }
     const appeared = !entry;
     entry ??= { lease: Symbol() };
     clearTimeout(entry.timer);
     entry.until = performance.now() + 50_000;
-    entry.timer = setTimeout(() => { dropBackground(id); publishManaged(); }, 50_000).unref();
-    managedBackground.set(id, entry);
+    entry.timer = setTimeout(() => { dropBackground(id, records); publishManaged(); }, 50_000).unref();
+    records.set(id, entry);
     if (appeared) publishManaged();
     return { ok: true, pending: managed?.notice(id, entry.lease) ?? null };
   }
@@ -188,6 +216,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
     if (id === undefined) {
       stopped = true;
       relayGeneration = Symbol();
+      clearRelayDecisions();
       for (const id of managedBackground.keys()) dropBackground(id);
       recipients.clear();
       reopening.clear();
@@ -198,6 +227,8 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
     } else {
       blocked.add(id);
       dropBackground(id);
+      dropBackground(id, relayBackground);
+      relayRecipients.delete(id);
       reopening.delete(id);
       recipients.delete(id);
       questions?.revoke(id);
@@ -229,12 +260,33 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       const device = lan?.running && lan.devices.find(d => d.id === id);
       if (!device || !canShare(device) || !device.activity) dropBackground(id);
     }
+    const visits = new Map();
+    if (activeRelay(lan)) for (const d of lan.devices) {
+      if (canShare(d) && d.relayOnline && d.relayInteractive && d.relayLease) visits.set(d.id, d.relayLease);
+    }
+    for (const [id, lease] of relayRecipients) if (visits.get(id) !== lease) {
+      managed?.revoke(id, lease);
+      relayRecipients.delete(id);
+    }
+    for (const [id, lease] of visits) relayRecipients.set(id, lease);
+    for (const [id, entry] of relayBackground) {
+      const device = activeRelay(lan) && lan.relayNotices && lan.devices.find(d => d.id === id);
+      if (!device || !canShare(device) || !device.activity || (entry.claim && entry.claim !== visits.get(id))) {
+        dropBackground(id, relayBackground);
+      }
+    }
   }
   function view({ enabled, status, error, version, lan, failed, chatError }) {
-    const visibleLan = lan?.devices?.some(device => Object.hasOwn(device, "relayLease") || managedBackground.has(device.id))
-      ? { ...lan, devices: lan.devices.map(({ relayLease, ...device }) => ({ ...device,
-        ...(decisionRecipient(device.id)?.background ? { decisionAlerts: true } : {}),
-      })) } : lan;
+    let visibleLan = lan;
+    if (lan?.devices && (lan.decisionRoute || lan.devices.some(d => Object.hasOwn(d, "relayLease") || managedBackground.has(d.id)))) {
+      const { decisionRoute: hidden, ...publicLan } = lan;
+      visibleLan = { ...publicLan, ...(activeRelay(lan) ? { relayDecisions: true } : {}),
+        devices: lan.devices.map(({ relayLease, ...device }) => {
+          const relay = decisionRecipient(device.id, undefined, true);
+          return { ...device, ...(decisionRecipient(device.id)?.background ? { decisionAlerts: true } : {}),
+            ...(relay ? { relayDecision: true, relayDecisionAlerts: Boolean(relay.background) } : {}) };
+        }) };
+    }
     return { enabled, status, error, version, revision, lan: visibleLan, failed, chatError, choices, targets,
       questionsAvailable: Boolean(questions), questionsEnabled: questions?.enabled() === true,
       questionRows: questions?.local() ?? [], questionError,
@@ -291,6 +343,25 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   function onRequest(request) {
     const denied = { ok: false, error: "denied" };
     if (closed) return denied;
+    if (request && (Object.hasOwn(request, "decisionRoute") || Object.hasOwn(request, "decisionEpoch"))) {
+      const { decisionRoute: route, decisionEpoch, ...input } = request;
+      const { op, deviceId } = input;
+      if (!route || route !== decisionRoute || !activeRelay(runtime.snapshot().lan)) return denied;
+      if (op === "decisionNoticeState") {
+        return Object.keys(request).length === 3 ? decisionNotice(deviceId, true) : denied;
+      }
+      if (!decisionEpoch || relayRecipients.get(deviceId) !== decisionEpoch ||
+          !decisionRecipient(deviceId, decisionEpoch, true)) return denied;
+      const command = op === "commandApprovals" || op === "answerCommandApproval";
+      if (!command && (!questions?.enabled() ||
+          !["questionForms", "answerQuestion", "answerQuestionText", "answerQuestionForm"].includes(op))) return denied;
+      const item = managed?.request(input, true);
+      if (op.startsWith("answer")) return item ?? denied;
+      // Once opened, a background share may only be decided in that foreground visit.
+      const entry = relayBackground.get(deviceId);
+      if (item && entry && managed.notice(deviceId, entry.lease)) entry.claim = decisionEpoch;
+      return { ok: true, items: item ? [item] : [] };
+    }
     if (request?.op === "decisionNoticeState") return Object.keys(request).length === 2 ? decisionNotice(request.deviceId) : denied;
     if (request?.op === "commandApprovals") {
       const item = managed?.request(request);
@@ -398,13 +469,16 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
             if (endpoint && current()) {
               relayGeneration = Symbol();
               chat?.invalidateRelay();
-              runtime.android({ op: "relayStart", endpoint });
+              clearRelayDecisions();
+              if (endpoint.managedDecisions === true) decisionRoute = randomBytes(16).toString("hex");
+              runtime.android({ op: "relayStart", endpoint, ...(decisionRoute ? { decisionRoute } : {}) });
             }
             return runtime.snapshot();
           }).finally(() => { choosingRelay = false; });
       }
       if (command.op === "relayStop") {
         relayGeneration = Symbol();
+        clearRelayDecisions();
         chat?.invalidateRelay();
       }
       if (command.op === "managedCodexStart") {
@@ -445,6 +519,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       if (command.op === "activity" && !command.allowed) {
         activityBlocked.add(command.id);
         dropBackground(command.id);
+        dropBackground(command.id, relayBackground);
       }
       if (command.op === "revoke" || (command.op === "grant" && !command.allowed)) freeze(command.id);
       const token = recipients.get(command.id);
@@ -452,12 +527,14 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       const frame = owner.mainFrame;
       const sameFrame = () => !closed && target() === owner && owner.mainFrame === frame;
       const current = () => token && recipients.get(command.id) === token && sameFrame();
-      if (command.op === "shareManagedCommand") {
-        if (!managed || !decisionRecipient(command.id)) throw Error("Unavailable");
+      if (["shareManagedCommand", "shareRelayCommand", "shareRelayQuestion"].includes(command.op)) {
+        const relay = command.op !== "shareManagedCommand";
+        const question = command.op === "shareRelayQuestion";
+        if (!managed || (question && !questions?.enabled()) || !decisionRecipient(command.id, undefined, relay)) throw Error("Unavailable");
         return managed.share(command.requestId, command.id, item => reviewQuestion(getSettingsWindow(), item),
-          sameFrame, "command")
+          () => sameFrame() && (!question || questions.enabled()), question ? "question" : "command", relay)
           .catch(() => false).then(shared => {
-            approvalError = !shared;
+            if (question) questionError = !shared; else approvalError = !shared;
             return runtime.snapshot();
           });
       }
@@ -517,6 +594,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
         if (runtime.snapshot().status !== "running") throw Error("Plugin not running");
         command.profileKey = profileKey(profile, secureStorage);
         relayGeneration = Symbol();
+        clearRelayDecisions();
       }
       if (command.op === "grant" && command.allowed && blocked.has(command.id)) reopening.add(command.id);
       if (command.op === "start") stopped = false;

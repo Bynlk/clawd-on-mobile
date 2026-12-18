@@ -5,12 +5,18 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.94</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-19　·　第 94 次更新 · 一条命令启动私网中继，MuMu 完成原生会话收发　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.95</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-19　·　第 95 次更新 · 中继支持受管 Codex 提问、命令审批和匿名提醒　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l95">2026-12-19 · 95 · 中继支持受管 Codex 提问、命令审批和匿名提醒</h3>
+<ul>
+<li>电脑导入中继时可以单独允许逐次分享受管 Codex 请求，默认关闭。分享时核对手机和连接方式。手机在设备页查看提问或命令，选择后另行确认。通知栏仅提示有共享请求。使用步骤见<a href="companion/README.md#%E9%80%9A%E8%BF%87%E4%B8%AD%E7%BB%A7%E5%A4%84%E7%90%86%E5%8F%97%E7%AE%A1-codex-%E8%AF%B7%E6%B1%82">伴侣说明</a>。</li>
+<li>MuMu 1 通过私网中继收到匿名通知并返回安全窗口，原生隔离 Codex 收到一次正确答案。允许一次后看到固定输出，拒绝后线程回到就绪，没有第二次执行输出。最后一次确认前撤权，窗口关闭且提交数不变。</li>
+<li>伴侣 Node 192 项通过、2 项跳过，Android 单元 213 项通过，含界面套件 374 项通过、2 项跳过。隔离 Electron 启停两轮、APK 验签和安装哈希核对通过。桌面确认使用测试夹具，模型响应来自本机。外部会话、跨网、真机调度和锁屏待验，未发布。</li>
+</ul>
 <h3 id="l94">2026-12-19 · 94 · 一条命令启动私网中继，MuMu 完成原生会话收发</h3>
 <ul>
 <li>用本机私网地址、端口、电脑证书指纹和新目录即可启动中继。自动生成匹配地址的 90 天证书和分角色配置，在保存前完成两端加密连接及双向转发检查。占用的端口和已有目录保持原样。详见<a href="companion/relay/README.md#%E7%A7%81%E7%BD%91%E5%BF%AB%E9%80%9F%E5%90%AF%E5%8A%A8">私网快速启动</a>。</li>
@@ -522,7 +528,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.94 · 2026-12-19 · 私网中继与 MuMu 原生会话 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.95 · 2026-12-19 · 中继受管提问、命令审批与匿名提醒 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -1023,6 +1029,8 @@
 </ul>
 <p>系统桌宠测试记录见 companion/.work/mumu-overlay/pet03/report.md 与 pet04/report.md。最终调试包只调整中英文导入错误提示，复核代码与清单一致，覆盖安装后复测透明图拒绝、原宠保留、圆环首击和停止。66 项 JVM 测试通过，含界面的完整套件共 89 项，87 项通过，跳过两项截图测试。APK 验证包含服务类型、任务移除行为配置和完整权限名称。</p>
 <h2 id="s06">06　自部署中继与通信协议</h2>
+<h3>0.95 · 受管 Codex 中继请求</h3>
+<p>电脑在导入中继时单独开启受管请求，明确指定手机和本次分享。手机在设备页手动确认提问、问卷或一次性命令决定，不能借聊天授权审批。后台另需工作状态、电脑中继提醒和手机共享请求提醒，仅返回随机提示编号。MuMu 1 经私网中继实测匿名系统通知、回前台答复、允许、拒绝及确认前撤权。实测使用隔离原生线程及本机响应服务，未接入日常账号。见 <a href="PLAN-relay-managed-decisions.md">中继受管请求规格</a>。</p>
 <h3>0.94 · 私网快速启动</h3>
 <p><a href="PLAN-relay-private-start.md">私网启动规格</a> 完成限定验收。指定本机私网地址、端口、电脑指纹和新目录后，一条命令生成三端资料并验证 HTTPS 升级及双向通信。MuMu 1 不依赖端口转发，已用原生 Codex 和本地响应服务验证前台读写、断开重连、冷启动、撤权及回切。证书有效期 90 天，换证和重新导入步骤见<a href="companion/relay/README.md">操作说明</a>。</p>
 <h3>0.93 · 原生 Codex 中继收发</h3>
@@ -1222,7 +1230,7 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A04 自部署中继</td>
-<td data-field="当前证据">0.65 独立服务预检和重启撤路由，0.66–0.70 两端只读路由、生成配置和获准的匿名状态读取，0.71 手机可加密记住路由，0.75 MuMu 1 实测导入、断开和恢复，0.76 可直接移除手机配对，0.77 可逐会话授权中继只读历史，0.78 模拟器实测安全窗口、撤权和本地移除，0.90–0.91 真实 Kotlin 客户端经双层 TLS 回环验证权限分级、前台发送和原操作回执，0.92 API 35 模拟器实测导入、输入、查询、断线和恢复，0.94 私网单命令启动与 MuMu 接入</td>
+<td data-field="当前证据">0.65 独立服务预检和重启撤路由，0.66–0.70 两端只读路由、生成配置和获准的匿名状态读取，0.71 手机可加密记住路由，0.75 MuMu 1 实测导入、断开和恢复，0.76 可直接移除手机配对，0.77 可逐会话授权中继只读历史，0.78 模拟器实测安全窗口、撤权和本地移除，0.90–0.91 真实 Kotlin 客户端经双层 TLS 回环验证权限分级、前台发送和原操作回执，0.92 API 35 模拟器实测导入、输入、查询、断线和恢复，0.94 私网单命令启动与 MuMu 接入，0.95 逐次分享受管请求</td>
 <td data-field="剩余与下一步验收">真机 Keystore 和跨网及 VPN、SSH、Docker 和公网部署、Web 管理、证书续期、邀请、持久撤权及备份回滚</td>
 </tr>
 <tr>
@@ -1252,8 +1260,8 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A10 提问和审批</td>
-<td data-field="当前证据">0.64 单选、0.72 多选、0.73 自定义回答及 0.74 多题问卷按一次分享及原请求裁决，0.68 项目内读取审批已联调真实 CLI Hook，0.79 本机 Codex 原生决策隔离实测，0.80 实装受管 Codex 单选，0.81 实装受管本地命令单次审批，0.82 MuMu 实测允许与拒绝，0.83 双题问卷实际隔离联调，0.84 实装允许的自定义回答</td>
-<td data-field="剩余与下一步验收">Claude 其他工具、外部会话审批及中继审批通知，补真实桌面自动识别与实体手机</td>
+<td data-field="当前证据">0.64 单选、0.72 多选、0.73 自定义回答及 0.74 多题问卷按一次分享及原请求裁决，0.68 项目内读取审批已联调真实 CLI Hook，0.79 本机 Codex 原生决策隔离实测，0.80 实装受管 Codex 单选，0.81 实装受管本地命令单次审批，0.82 MuMu 实测允许与拒绝，0.83 双题问卷实际隔离联调，0.84 实装允许的自定义回答，0.95 MuMu 经中继回答受管提问、允许或拒绝命令和确认前撤权</td>
+<td data-field="剩余与下一步验收">Claude 其他工具、外部会话审批及其他审批通知，补真实桌面自动识别与实体手机</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A11 终端与其他 Agent</td>
@@ -1262,12 +1270,12 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A12 后台与网络</td>
-<td data-field="当前证据">部分实装，前台同步、查回执、桌宠独立查询，0.33 和 0.34 补网络恢复、逐台退避及配对读取重试，0.90 补中继前台写入的失联、离页和租约失效保护，0.91 补单次同步和只读退出保护，0.92 模拟器实测断线收起聊天，重连后原写授权失效，0.93 原生线程撤权和停服务后清理，0.94 MuMu 断线、重启及手动切回直连验证</td>
+<td data-field="当前证据">部分实装，前台同步、查回执、桌宠独立查询，0.33 和 0.34 补网络恢复、逐台退避及配对读取重试，0.90 补中继前台写入的失联、离页和租约失效保护，0.91 补单次同步和只读退出保护，0.92 模拟器实测断线收起聊天，重连后原写授权失效，0.93 原生线程撤权和停服务后清理，0.94 MuMu 断线、重启及手动切回直连验证，0.95 短期后台登记与前台处理隔离</td>
 <td data-field="剩余与下一步验收">后台聊天与审批未常驻。真机验证前后台交接、进程回收、密钥失效、弱网、换网、撤权和无重复发送。中继发送仍需实体设备与跨网回归</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A13 通知</td>
-<td data-field="当前证据">桌宠服务通知、0.57 匿名前台提醒、0.62 独立获准状态查询，0.63 后台提醒在 MuMu 1 实测，0.70 追加独立获准的中继状态读取并完成隔离传输验证，0.75 MuMu 1 经中继系统送达匿名提醒，0.85 新增直连受管请求匿名提醒，0.86 MuMu 1 实测后台送达及回前台答复</td>
+<td data-field="当前证据">桌宠服务通知、0.57 匿名前台提醒、0.62 独立获准状态查询，0.63 后台提醒在 MuMu 1 实测，0.70 追加独立获准的中继状态读取并完成隔离传输验证，0.75 MuMu 1 经中继系统送达匿名提醒，0.85 新增直连受管请求匿名提醒，0.86 MuMu 1 实测直连送达及回前台答复，0.95 在私网中继实测同一路径</td>
 <td data-field="剩余与下一步验收">实体设备后台调度、跨网送达、锁屏、节电模式、撤权和长时耗电。其他审批通知与外部推送另验</td>
 </tr>
 <tr>
@@ -1338,4 +1346,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.94</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.95</footer></main></div></body></html>

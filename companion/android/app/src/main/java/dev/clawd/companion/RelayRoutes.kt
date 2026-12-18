@@ -3,6 +3,10 @@ package dev.clawd.companion
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+internal data class DecisionRoute(val path: RelayPath, val epoch: String) {
+    init { require(questionId.matches(epoch)) }
+}
+
 internal class RelayPath(
     private val pairing: LanCredentials, private val endpoint: RelayEndpoint, val temporary: Boolean = true,
 ) {

@@ -39,9 +39,12 @@ internal fun parseRelayImport(text: String): RelayImport {
 }
 
 internal fun validateRelaySummary(result: JsonObject, history: Boolean = false, interactive: Boolean = false) {
-    require(result.keySet() == setOf("v", "ok", "name", "sessions", "allowed"))
+    require(result.keySet() - "decisionEpoch" == setOf("v", "ok", "name", "sessions", "allowed"))
     val allowed = result.getAsJsonPrimitive("allowed")
     require(allowed.isBoolean)
+    if (result.has("decisionEpoch")) {
+        require(interactive && allowed.asBoolean && questionId.matches(result.string("decisionEpoch", 32)))
+    }
     val sessions = result.getAsJsonArray("sessions")
     require(allowed.asBoolean || sessions.isEmpty)
     val required = setOf("id", "agent", "project", "title", "updatedAtMillis")

@@ -222,7 +222,8 @@
       const [relay, relayDescription, startRelay, stopRelay, relayNotices, relayHistory] =
         relayLabels[core.state.snapshot?.lang] || relayLabels.en;
       button(row(relay, lan.relayActive ? [lan.relayNotices ? relayNotices : relayDescription,
-        ...(lan.relayReads ? [relayHistory] : [])].join(" ") : ""),
+        ...(lan.relayReads ? [relayHistory] : []),
+        ...(lan.relayDecisions ? [zh ? "受管 Codex 请求可逐次分享。" : "Individual Codex request sharing enabled."] : [])].join(" ") : ""),
         lan.relayActive ? stopRelay : startRelay, "relay",
         () => act({ op: lan.relayActive ? "relayStop" : "relayStart" }));
       const pairing = row(invite, instructions);
@@ -248,7 +249,7 @@
     }
     for (const device of lan?.devices || []) {
       const active = lan.running && device.online;
-      const relayOnly = lan.relayReads && device.relayOnline && !active;
+      const relayOnly = (lan.relayReads || lan.relayDecisions) && device.relayOnline && !active;
       const connection = relayOnly ? (core.state.snapshot?.lang === "zh" ? "中继在线" : "Online via relay") : active ? online : offline;
       const item = row(device.name + " · " + device.code + " · " + connection, scope);
       const id = device.id;
@@ -266,14 +267,19 @@
         button(row(title + " · " + device.code + " · Claude Code " + item.sessionCode, item.question), shareQuestion,
           "question-" + id + "-" + item.id, () => act({ op: "shareQuestion", id, requestId: item.id }));
       }
-      if ((active || device.decisionAlerts) && device.allowed && managedQuestion && !managedQuestion.shared &&
+      if (device.allowed && managedQuestion && !managedQuestion.shared &&
           (managedQuestion.kind === "command" || state.questionsEnabled)) {
         const command = managedQuestion.kind === "command";
         const title = managedQuestion.prompts ? (zh ? "Codex 问卷 · " + managedQuestion.prompts.length + " 道题"
           : "Codex questionnaire · " + managedQuestion.prompts.length + " questions") : "Codex";
-        button(row(title + " · " + device.code + (device.decisionAlerts ? (zh ? " · 可提醒" : " · reminders enabled") : ""),
+        if (active || device.decisionAlerts) button(row(title + " · " + device.code + (zh ? " · 直连" : " · Direct") +
+          (device.decisionAlerts ? (zh ? " · 可提醒" : " · reminders enabled") : ""),
           managedQuestion.question), command ? shareApproval : shareQuestion, "codex-share-" + id,
           () => act({ op: command ? "shareManagedCommand" : "shareQuestion", id, requestId: managedQuestion.id }));
+        if (device.relayDecision) button(row(title + " · " + device.code + (zh ? " · 中继" : " · Relay") +
+          (device.relayDecisionAlerts ? (zh ? " · 可提醒" : " · reminders enabled") : ""),
+          managedQuestion.question), command ? shareApproval : shareQuestion, "codex-relay-share-" + id,
+          () => act({ op: command ? "shareRelayCommand" : "shareRelayQuestion", id, requestId: managedQuestion.id }));
       }
       if (active && device.allowed && state.approvalsEnabled) for (const item of state.approvalRows ?? []) {
         button(row(approval + " · " + device.code + " · Claude Code " + item.sessionCode, item.question), shareApproval,

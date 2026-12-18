@@ -4,7 +4,7 @@ const { randomBytes } = require("node:crypto");
 
 // Foreground relay presence is evidence for that route only. It must never
 // make a phone online for LAN chat, replies, or approvals.
-function createRelayHistory(now, changed, writesEnabled = false) {
+function createRelayHistory(now, changed, writesEnabled = false, readsEnabled = true, decisionRoute = null) {
   const visits = new Map();
   let closed = false;
 
@@ -45,7 +45,7 @@ function createRelayHistory(now, changed, writesEnabled = false) {
   function grant(device, id, allowed, lease, mode, epoch) {
     const visit = current(device);
     if (!allowed) return visit?.grants.delete(id);
-    if (!visit || lease !== visit.lease) throw Error("Relay history unavailable");
+    if (!readsEnabled || !visit || lease !== visit.lease) throw Error("Relay history unavailable");
     if (mode === "write" && (!writesEnabled || !visit.interactive || !/^[a-f0-9]{32}$/.test(epoch))) {
       throw Error("Relay chat unavailable");
     }
@@ -74,7 +74,7 @@ function createRelayHistory(now, changed, writesEnabled = false) {
     for (const [id, visit] of visits) expire(id, visit);
   }
 
-  return { mark, current, grant, prune, close, writesEnabled };
+  return { mark, current, grant, prune, close, writesEnabled, readsEnabled, decisionRoute, decisionRequests: new Map() };
 }
 
 module.exports = { createRelayHistory };

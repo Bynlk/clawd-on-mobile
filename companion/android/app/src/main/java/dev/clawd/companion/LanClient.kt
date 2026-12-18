@@ -45,6 +45,7 @@ internal data class LanDevice(
     val summaryDenied: Boolean = false,
     val relayed: Boolean = false,
     val relayCanWrite: Boolean = false,
+    val decisionEpoch: String? = null,
 )
 
 internal class LanInvite(
@@ -231,12 +232,12 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
             addProperty("key", peer.key)
         }, path?.endpointFor(peer)))
 
-    fun decisionNoticeState(peer: LanCredentials): String? {
+    fun decisionNoticeState(peer: LanCredentials, path: RelayPath? = null): String? {
         val result = transmit(peer, JsonObject().apply {
             addProperty("v", 1)
             addProperty("op", "decisionNoticeState")
             addProperty("key", peer.key)
-        })
+        }, path?.endpointFor(peer))
         require(result.keySet() == setOf("v", "ok", "pending"))
         return result.get("pending").takeUnless { it.isJsonNull }?.let {
             require(it.isJsonPrimitive && it.asJsonPrimitive.isString && questionId.matches(it.asString))
@@ -244,12 +245,13 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
         }
     }
 
-    fun questions(peer: LanCredentials, kind: DecisionKind = DecisionKind.Question): List<PhoneQuestion> = when (kind) {
+    fun questions(peer: LanCredentials, kind: DecisionKind = DecisionKind.Question,
+        route: DecisionRoute? = null): List<PhoneQuestion> = when (kind) {
         DecisionKind.Question -> {
             try {
-                parsePhoneQuestions(transmit(peer, questionRequest(peer, "questionForms")), varied = true, forms = true)
+                parsePhoneQuestions(decision(peer, "questionForms", route), varied = true, forms = true)
             } catch (error: LanFailure) {
-                if (error.reason != "invalid") throw error
+                if (route != null || error.reason != "invalid") throw error
                 try {
                     parsePhoneQuestions(transmit(peer, questionRequest(peer, "questionsV2")), varied = true)
                 } catch (legacy: LanFailure) {
@@ -258,12 +260,13 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
                 }
             }
         }
-        DecisionKind.ReadApproval -> parsePhoneReadApprovals(transmit(peer, questionRequest(peer, "readApprovals")))
-        DecisionKind.CommandApproval -> parsePhoneCommandApprovals(transmit(peer, questionRequest(peer, "commandApprovals")))
+        DecisionKind.ReadApproval -> parsePhoneReadApprovals(decision(peer, "readApprovals", route))
+        DecisionKind.CommandApproval -> parsePhoneCommandApprovals(decision(peer, "commandApprovals", route))
     }
 
     fun answerQuestion(peer: LanCredentials, id: String, choice: Int,
-        kind: DecisionKind = DecisionKind.Question, multiple: Boolean = false, custom: String? = null): QuestionAnswer {
+        kind: DecisionKind = DecisionKind.Question, multiple: Boolean = false, custom: String? = null,
+        route: DecisionRoute? = null): QuestionAnswer {
         val operation = when {
             kind == DecisionKind.ReadApproval -> "answerReadApproval"
             kind == DecisionKind.CommandApproval -> "answerCommandApproval"
@@ -279,17 +282,17 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
         }
         require(questionId.matches(id) && choice in allowed &&
             ((!multiple && custom == null) || kind == DecisionKind.Question))
-        val response = transmit(peer, questionRequest(peer, operation).apply {
+        val response = decision(peer, operation, route) {
             addProperty("requestId", id)
             addProperty("choice", choice)
             if (custom != null) addProperty("text", custom)
-        })
+        }
         return decisionStatus(response)
     }
 
-    fun answerQuestionForm(peer: LanCredentials, id: String, answers: List<FormAnswer>): QuestionAnswer {
+    fun answerQuestionForm(peer: LanCredentials, id: String, answers: List<FormAnswer>, route: DecisionRoute? = null): QuestionAnswer {
         require(questionId.matches(id) && answers.size in 2..4)
-        val response = transmit(peer, questionRequest(peer, "answerQuestionForm").apply {
+        val response = decision(peer, "answerQuestionForm", route) {
             addProperty("requestId", id)
             add("answers", JsonArray().apply {
                 answers.forEach { answer ->
@@ -299,8 +302,19 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
                     })
                 }
             })
-        })
+        }
         return decisionStatus(response)
+    }
+
+    private fun decision(peer: LanCredentials, operation: String, route: DecisionRoute?,
+        populate: JsonObject.() -> Unit = {}): JsonObject {
+        val request = questionRequest(peer, operation).apply(populate)
+        if (route != null) {
+            require(operation in setOf("questionForms", "answerQuestion", "answerQuestionText", "answerQuestionForm",
+                "commandApprovals", "answerCommandApproval"))
+            request.addProperty("decisionEpoch", route.epoch)
+        }
+        return transmit(peer, request, route?.path?.endpointFor(peer))
     }
 
     private fun decisionStatus(response: JsonObject) =
@@ -333,8 +347,9 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
             }
         }
         val result = transmit(peer, request, relay)
-        if (relay != null) validateRelaySummary(result, history = op == "syncHistory", interactive = op == "syncInteractive")
-        return response(peer, op, result)
+        if (relay == null) return response(peer, op, result)
+        validateRelaySummary(result, history = op == "syncHistory", interactive = op == "syncInteractive")
+        return response(peer, op, result).copy(decisionEpoch = result.get("decisionEpoch")?.asString)
     }
 
     private fun transmit(peer: LanCredentials, request: JsonObject, relay: RelayEndpoint? = null): JsonObject {

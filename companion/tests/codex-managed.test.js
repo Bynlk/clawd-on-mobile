@@ -77,6 +77,23 @@ test("managed Codex answers the exact question once on its original native conne
   assert.deepEqual(f.outgoing.filter(value => value.id === 17), [{ id: 17, result: { answers: { choice: { answers: ["Second"] } } } }]);
 });
 
+test("a managed relay ticket cannot be opened or decided via direct transport", async t => {
+  const f = fixture(t, true);
+  await f.codex.start(f.config);
+  await f.codex.prompt("Plan a fixture");
+  f.question();
+  const { id } = f.codex.snapshot().question;
+  assert.equal(await f.codex.share(id, phone, async () => true, () => true, "question", true), true);
+  const list = { op: "questionForms", deviceId: phone };
+  assert.equal(f.codex.request(list), null);
+  assert.equal(f.codex.request(list, true).id, id);
+  const answer = { op: "answerQuestion", deviceId: phone, requestId: id, choice: 1 };
+  assert.equal(f.codex.request(answer), null);
+  assert.equal(f.codex.request(answer, true).status, "accepted");
+  assert.equal(f.codex.request(answer, true), null);
+  assert.equal(f.outgoing.filter(value => value.id === 17).length, 1);
+});
+
 test("managed Codex does not forward approval requests or stale phone decisions", async t => {
   const f = fixture(t);
   await f.codex.start(f.config);

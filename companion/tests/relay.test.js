@@ -287,6 +287,53 @@ test("decision notices are anonymous, direct, and restricted to an authorized pa
   assert.equal((await request(peer, packet)).error, "denied");
 });
 
+test("managed relay decisions require fresh foreground presence and isolated anonymous notices", { timeout: 15000 }, async t => {
+  const calls = [];
+  let now = Date.now();
+  const run = random(16), pending = random(16);
+  const peer = await desktop(t, { now: () => now,
+    requestDecisionNotice: (deviceId, signal, route) => ({ ok: true, pending: route === run ? pending : null, private: "hidden" }),
+    requestQuestion: async command => { calls.push(command); return { ok: true, items: [] }; } });
+  const { add, port } = await fixture(t);
+  const route = add();
+  const phone = random(32), other = random(32);
+  for (const key of [phone, other]) {
+    const { token } = JSON.parse((await peer.lan.invite()).invite.text);
+    await request(peer, { v: 1, op: "pair", name: "Same phone", key, token });
+  }
+  const [a, b] = peer.lan.snapshot().devices;
+  for (const d of [a, b]) peer.lan.grant(d.id, true);
+  now += 16001;
+  const accept = peer.lan.relayAcceptor(true, false, false, run);
+  const stop = offerSummaries({ hostname: host, port, ca: certificate.cert, fingerprint, route: route.id, secret: route.offer }, accept);
+  t.after(() => { stop(); accept.close(); });
+  const through = async (op, fields = {}) => request(peer, { v: 1, key: phone, op, ...fields }, await dialOffered(route));
+  assert.equal((await through("decisionNoticeState")).error, "denied");
+  peer.lan.activity(a.id, true);
+  assert.deepEqual(await through("decisionNoticeState"), { v: 1, ok: true, pending });
+  assert.equal((await request(peer, { v: 1, op: "decisionNoticeState", key: phone })).pending, null);
+  assert.equal(peer.lan.snapshot().devices[0].online, false);
+  assert.equal(peer.lan.snapshot().devices[0].relayOnline, false);
+  assert.equal((await through("syncHistory")).decisionEpoch, undefined);
+  const { decisionEpoch } = await through("syncInteractive");
+  assert.match(decisionEpoch, /^[0-9a-f]{32}$/);
+  assert.notEqual((await through("syncInteractive", { key: other })).decisionEpoch, decisionEpoch);
+  assert.equal((await through("questionForms")).error, "denied");
+  assert.equal((await through("questionForms", { key: other, decisionEpoch })).error, "denied");
+  assert.equal((await through("readApprovals", { decisionEpoch })).error, "denied");
+  assert.equal((await through("history", { decisionEpoch })).error, "denied");
+  assert.equal((await through("commandApprovals", { decisionEpoch })).ok, true);
+  assert.deepEqual(calls, [{ op: "commandApprovals", deviceId: a.id, decisionRoute: run, decisionEpoch }]);
+  now += 16001;
+  assert.equal((await through("questionForms", { decisionEpoch })).error, "denied");
+  const fresh = (await through("syncInteractive")).decisionEpoch;
+  assert.notEqual(fresh, decisionEpoch);
+  peer.lan.grant(a.id, false);
+  assert.equal((await through("questionForms", { decisionEpoch: fresh })).error, "denied");
+  assert.equal((await through("decisionNoticeState")).error, "denied");
+  assert.equal(calls.length, 1);
+});
+
 test("relay sending requires an interactive lease and its exact write epoch inside TLS", { timeout: 12000 }, async t => {
   const calls = [];
   const peer = await desktop(t, { requestChat: async command => {

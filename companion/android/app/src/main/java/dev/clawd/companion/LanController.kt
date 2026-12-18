@@ -280,13 +280,21 @@ internal class LanController(
     private var questionGeneration = Any()
     private val attemptedQuestions = mutableMapOf<Pair<String, String>, Long>()
 
-    fun canReadQuestions(id: String): Boolean = questionPeer(id) != null
+    internal data class QuestionAccess(val peer: LanCredentials, val route: DecisionRoute?, val generation: Any)
 
-    private fun questionPeer(id: String): LanCredentials? {
-        if (!foreground || busy || !ready || usesRelay(id)) return null
+    fun questionAccess(id: String): QuestionAccess? {
+        if (!foreground || busy || !ready) return null
         val device = devices.singleOrNull { it.id == id } ?: return null
         if (device.status != LanStatus.Online || !device.allowed) return null
-        return peers.singleOrNull { it.pin == id }
+        val peer = peers.singleOrNull { it.pin == id } ?: return null
+        val path = relayPath(id)
+        if (device.relayed != (path != null)) return null
+        val route = path?.let {
+            val epoch = device.decisionEpoch?.takeIf(questionId::matches) ?: return null
+            if (!it.matches(peer)) return null
+            DecisionRoute(it, epoch)
+        }
+        return QuestionAccess(peer, route, questionGeneration)
     }
 
     private fun expireQuestionAttempts(now: Long) {
@@ -294,19 +302,18 @@ internal class LanController(
     }
 
     suspend fun questions(id: String, kind: DecisionKind): List<PhoneQuestion>? {
-        val peer = questionPeer(id) ?: return null
-        val generation = questionGeneration
+        val access = questionAccess(id) ?: return null
         val revision = pairingRevision()
         val cards = try {
-            withContext(Dispatchers.IO) { client.questions(peer, kind) }
+            withContext(Dispatchers.IO) { client.questions(access.peer, kind, access.route) }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
             return null
         }
-        if (questionPeer(id) !== peer || generation !== questionGeneration || revision != pairingRevision()) return null
+        if (questionAccess(id) != access || revision != pairingRevision()) return null
         expireQuestionAttempts(android.os.SystemClock.elapsedRealtime())
-        return cards.filterNot { (id to it.id) in attemptedQuestions }
+        return cards.filterNot { (id to it.id) in attemptedQuestions }.onEach { it.access = access }
     }
 
     suspend fun answerQuestion(id: String, request: PhoneQuestion, draft: QuestionDraft): QuestionAnswer {
@@ -314,7 +321,7 @@ internal class LanController(
         val answer = draft.encode(request) ?: return QuestionAnswer.Unavailable
         val choice = if (request.multiple || answer.text != null) answer.mask else Integer.numberOfTrailingZeros(answer.mask)
         return sendQuestionDecision(id, request) {
-            client.answerQuestion(it, request.id, choice, request.kind, request.multiple, answer.text)
+            client.answerQuestion(it.peer, request.id, choice, request.kind, request.multiple, answer.text, it.route)
         }
     }
 
@@ -326,14 +333,14 @@ internal class LanController(
         val answers = prompts.zip(drafts).map { (prompt, draft) ->
             draft.encode(prompt) ?: return QuestionAnswer.Unavailable
         }
-        return sendQuestionDecision(id, request) { client.answerQuestionForm(it, request.id, answers) }
+        return sendQuestionDecision(id, request) { client.answerQuestionForm(it.peer, request.id, answers, it.route) }
     }
 
     private suspend fun sendQuestionDecision(
-        id: String, request: PhoneQuestion, send: (LanCredentials) -> QuestionAnswer,
+        id: String, request: PhoneQuestion, send: (QuestionAccess) -> QuestionAnswer,
     ): QuestionAnswer {
-        val peer = questionPeer(id) ?: return QuestionAnswer.Unavailable
-        val generation = questionGeneration
+        val access = questionAccess(id) ?: return QuestionAnswer.Unavailable
+        if (request.access != access) return QuestionAnswer.Unavailable
         val revision = pairingRevision()
         val now = android.os.SystemClock.elapsedRealtime()
         expireQuestionAttempts(now)
@@ -341,7 +348,7 @@ internal class LanController(
         if (key in attemptedQuestions || attemptedQuestions.size >= 64) return QuestionAnswer.Unavailable
         attemptedQuestions[key] = now + 60_000L
         val outcome = try {
-            withContext(Dispatchers.IO) { send(peer) }
+            withContext(Dispatchers.IO) { send(access) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: LanFailure) {
@@ -350,7 +357,7 @@ internal class LanController(
         } catch (_: Exception) {
             QuestionAnswer.Unknown
         }
-        if (questionPeer(id) !== peer || generation !== questionGeneration || revision != pairingRevision())
+        if (questionAccess(id) != access || revision != pairingRevision())
             return QuestionAnswer.Unknown
         return outcome
     }

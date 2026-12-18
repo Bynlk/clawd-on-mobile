@@ -225,16 +225,16 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
     return item.prompts.length > 1 ? { ...base, prompts: item.prompts.map(promptWire) } : { ...base, ...promptWire(item) };
   }
 
-  async function share(token, deviceId, confirm, ownerStillCurrent, kind = "question") {
+  async function share(token, deviceId, confirm, ownerStillCurrent, kind = "question", relay = false) {
     const item = current(token);
-    const device = recipient(deviceId);
+    const device = recipient(deviceId, undefined, relay);
     if (!item || item.kind !== kind || item.device || !device) return false;
     const request = { kind, agent: "Codex", target: wire(item).sessionId, question: item.question, freeText: item.freeText,
       options: item.options, cwd: item.cwd,
       ...(item.prompts?.length > 1 ? { prompts: item.prompts.map(({ question, options, freeText }) => ({ question, options, freeText })) } : {}) };
     if (await confirm({ device, request }) !== true || current(token) !== item || item.device || !ownerStillCurrent() ||
-        recipient(deviceId, device.lease)?.lease !== device.lease) return false;
-    item.device = { id: deviceId, lease: device.lease, notice: device.background ? randomBytes(16).toString("hex") : null };
+        recipient(deviceId, device.lease, relay)?.lease !== device.lease) return false;
+    item.device = { id: deviceId, lease: device.lease, relay, notice: device.background ? randomBytes(16).toString("hex") : null };
     notify();
     return true;
   }
@@ -274,9 +274,10 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
     notify();
   }
 
-  function request(input) {
+  function request(input, relay = false) {
     const item = question && current(question.token);
-    if (!item?.device || input.deviceId !== item.device.id || recipient(input.deviceId, item.device.lease)?.lease !== item.device.lease) return null;
+    if (!item?.device || item.device.relay !== relay || input.deviceId !== item.device.id ||
+        recipient(input.deviceId, item.device.lease, relay)?.lease !== item.device.lease) return null;
     const command = item.kind === "command";
     const grouped = item.prompts?.length > 1;
     if (inboxOps.has(input.op) && (input.op === "commandApprovals") === command && Object.keys(input).length === 2)
