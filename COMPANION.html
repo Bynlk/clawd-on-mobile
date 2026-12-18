@@ -5,12 +5,18 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.95</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-19　·　第 95 次更新 · 中继支持受管 Codex 提问、命令审批和匿名提醒　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.96</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-19　·　第 96 次更新 · 双击启动 Windows 完整增强版　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l96">2026-12-19 · 96 · 双击启动 Windows 完整增强版</h3>
+<ul>
+<li>双击 <a href="Start-Clawd-Mobile.cmd">Start-Clawd-Mobile.cmd</a> 可打开完整桌面的设置，进入插件管理后启用 Android 伴侣。完整版使用独立设置，保留上游本机 Hook 同步和会话监测。首次使用和隔离自检见<a href="companion/README.md#windows-%E5%AE%8C%E6%95%B4%E7%89%88%E5%90%AF%E5%8A%A8">启动说明</a>。</li>
+<li>同一版复用核验过的增强副本，重复启动受到保护。完整 Electron 使用隔离配置连续启动两次，主窗口、设置、插件和配对码均可用。MuMu 1 配对并授权摘要，重启后同一手机自动连回，电脑证书和配对编号一致，手机移除后电脑同步清除。</li>
+<li>伴侣 Node 195 项通过、2 项选跑跳过。日常账号、旧版迁移、物理机、跨网和正式发布仍未验。没有启动用户的日常实例。</li>
+</ul>
 <h3 id="l95">2026-12-19 · 95 · 中继支持受管 Codex 提问、命令审批和匿名提醒</h3>
 <ul>
 <li>电脑导入中继时可以单独允许逐次分享受管 Codex 请求，默认关闭。分享时核对手机和连接方式。手机在设备页查看提问或命令，选择后另行确认。通知栏仅提示有共享请求。使用步骤见<a href="companion/README.md#%E9%80%9A%E8%BF%87%E4%B8%AD%E7%BB%A7%E5%A4%84%E7%90%86%E5%8F%97%E7%AE%A1-codex-%E8%AF%B7%E6%B1%82">伴侣说明</a>。</li>
@@ -528,7 +534,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.95 · 2026-12-19 · 中继受管提问、命令审批与匿名提醒 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.96 · 2026-12-19 · Windows 完整桌面与手机重连 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -572,6 +578,8 @@
 <li>2026-12-16 在上游执行队列、会话定位、Windows 输入、远程发送和 OpenCode 接入五组现有测试，38 + 87 通过。未向真实会话发消息。开发机桌面内置 Codex 支持 queue，npm 入口缺 Windows 原生依赖；实施时按实际能力探测。</li>
 </ul>
 <h2 id="s02">02　仓库与构建接入</h2>
+<h3>0.96 · Windows 完整增强版</h3>
+<p><a href="Start-Clawd-Mobile.cmd">双击入口</a> 使用固定快照与核验后的运行副本，打开完整桌面设置。完整应用使用独立桌面配置，沿用上游的本机集成同步和会话监测。隔离自检用 <code>.\Start-Clawd-Mobile.cmd --check</code>。已在 Windows 完整主进程联调 MuMu 1 配对、退出后重启、手机自动连回和移除。详细限制见 <a href="PLAN-companion-desktop-start.md">完整启动规格</a>。</p>
 <h3>Windows 构建收尾</h3>
 <p>第 18 和 19 次合入复检均遇到 Windows 将临时目录 pending 重命名为 enhanced 时返回 EPERM，复跑后成功。修改 companion/build 的收尾逻辑与 companion/tests 构建测试，限 Windows 对可能短暂的占用错误做有限重试，不覆盖已有输出、不重做注入、永久失败保留原始错误。验收模拟短暂和持续故障、非 Windows、其他异常、目标已存在，再串行跑多次真实隔离构建及伴侣回归。风险为持续权限失败被延迟报告，累计等待不超过两秒。</p>
 <p><strong>第 22 次更新，构建收尾验收 100%。</strong> Windows 下遇到 EPERM、EBUSY、EACCES 最多重试六次，等待合计 1575 毫秒。目标已存在时直接退出。20 项构建测试、连续三次隔离宿主构建通过，伴侣回归 132 项通过、两项可选原生 CLI 跳过。故障通过模拟验证，未定位之前占用目录的具体进程。</p>
@@ -1175,7 +1183,7 @@
 <td data-field="完成条件">锁定上游，干净构建和历史样本接入；验证双同名会话、真实回复、不关闭终端和未知投递结果</td>
 </tr>
 <tr>
-<td data-field="编号与状态">P1 · Electron 隔离验证通过，整机联调待测</td>
+<td data-field="编号与状态">P1 · Windows 完整桌面已隔离联调，长期共存待测</td>
 <td data-field="交付与主要目录">host、sdk、plugins/android</td>
 <td data-field="完成条件">内置插件默认关，启停与崩溃隔离；管理和侧栏可用；禁用后原 PWA、主题、审批正常</td>
 </tr>
@@ -1215,17 +1223,17 @@
 <tbody>
 <tr>
 <td data-field="编号与范围">A01 上游接入与更新</td>
-<td data-field="当前证据">联调，companion/build 锁定 bb0f7767，隔离构建原版与增强版</td>
+<td data-field="当前证据">联调，companion/build 锁定 bb0f7767，隔离构建原版与增强版，0.96 双击启动与运行副本核验</td>
 <td data-field="剩余与下一步验收">干净升级、锚点变动时阻止误注入、对比回归，授权后才启用自动同步 PR，禁止自动合并</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A02 插件宿主</td>
-<td data-field="当前证据">联调，host、sdk 与 plugins/android 在隔离 Electron 中启停及加载侧栏</td>
+<td data-field="当前证据">联调，host、sdk 与 plugins/android 在隔离 Electron 中启停及加载侧栏，0.96 完整桌面主进程独立启动两轮</td>
 <td data-field="剩余与下一步验收">验证完整桌面长期共存、故障恢复、原生审批和 PWA 不受影响。停用即收权、退订并移除入口，扩权重确认，卸载与清理。第三方插件包与 GitHub 安装、来源校验、权限、升级回滚、声明式扩展页仍待开发</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A03 设备连接</td>
-<td data-field="当前证据">联调及 MuMu，LanClient、lan.js 与二维码图片配对，固定证书，电脑逐设备授权和撤销，0.40 补设备页大字号与移除确认隔离，0.41 补各电脑最近摘要读取时间，0.92 API 35 模拟器实测过期码、新码图片配对、指纹核对和移除</td>
+<td data-field="当前证据">联调及 MuMu，LanClient、lan.js 与二维码图片配对，固定证书，电脑逐设备授权和撤销，0.40 补设备页大字号与移除确认隔离，0.41 补各电脑最近摘要读取时间，0.92 API 35 模拟器实测过期码、新码图片配对、指纹核对和移除，0.96 MuMu 1 与完整增强版重启后重新连接并移除</td>
 <td data-field="剩余与下一步验收">真机相机、手动配对、重复邀请、设备改址和诊断、双物理电脑并行与互不串权</td>
 </tr>
 <tr>
@@ -1290,7 +1298,7 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A16 稳定性和交付</td>
-<td data-field="当前证据">Windows 隔离 Electron、Node、JVM 与 MuMu 部分流程，调试签名 APK，0.47 补最终二进制清单校验，0.91 已复验 Android 构建、签名、隔离 Electron 及 API 35 模拟器首次导航，0.92 APK 签名与模拟器实际安装包哈希核对通过，0.94 MuMu 复核安装包和安全窗口</td>
+<td data-field="当前证据">Windows 隔离 Electron、Node、JVM 与 MuMu 部分流程，调试签名 APK，0.47 补最终二进制清单校验，0.91 已复验 Android 构建、签名、隔离 Electron 及 API 35 模拟器首次导航，0.92 APK 签名与模拟器实际安装包哈希核对通过，0.94 MuMu 复核安装包和安全窗口，0.96 Windows 完整入口、重复启动保护及重启验证</td>
 <td data-field="剩余与下一步验收">最低系统与真机矩阵、低内存和长时运行、跨平台、升级卸载和回滚、正式身份签名与更新源，发布另行授权</td>
 </tr>
 </tbody>
@@ -1346,4 +1354,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.95</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.96</footer></main></div></body></html>

@@ -1,3 +1,19 @@
+# Windows 完整版启动
+
+在仓库根目录双击 [Start-Clawd-Mobile.cmd](../Start-Clawd-Mobile.cmd)，等待 Clawd 打开设置。首次需要 Node 24、npm、Git、Windows 自带的 tar 和 PowerShell，以及联网准备缺少的依赖。运行时请保留命令窗口，结束时从托盘退出。已有 Clawd 在运行时先从托盘退出，避免同时同步本机集成。
+
+**这是日常使用入口。** 它运行完整上游主程序，按本机设置同步已启用的 Agent Hook、读取会话状态并安装上游支持的终端扩展。按上游默认设置，新配置会启用 Claude Code 和 Codex。需要仅检查安装时请用下面的隔离自检命令。
+
+1. 在「插件管理」开启 Android 伴侣，进入 Android 页选择手机可达的私网地址，生成配对码。每次打开完整应用需重新启用插件和监听。
+2. 在手机「设备」中扫码或选择二维码图片。两端核对电脑证书和配对编号，在电脑上按需开放摘要、工作状态以及具体会话的读取和发送。
+3. 使用私网中继时，先按[中继说明](relay/README.md#私网快速启动)生成配置，在电脑和手机上分别导入各自的文件。受管请求需[单独开启](#通过中继处理受管-codex-请求)。
+
+完整桌面的设置和配对保存在 `companion/.work/desktop-user`。请保留这个目录和运行时，勿提交、共享或在运行中清理。首次进入使用独立配置，不迁移旧版本和预览配对。启动器校验对应源码生成的副本，同版复用，升级产生新副本。提示副本损坏时，退出 Clawd 后仅重命名提示中的 `desktop-哈希` 目录和对应 `.sha256` 文件，再启动。不要改动 `desktop-user`。
+
+从项目根目录运行 `.\Start-Clawd-Mobile.cmd --check` 会使用临时用户配置完成两轮完整启动、主窗口、设置、插件、二维码、证书和退出检查。需要仅准备依赖和构建时用 `powershell.exe -NoProfile -File .\companion\desktop.ps1 -PrepareOnly`。
+
+开发验收可在隔离测试手机上用 `powershell.exe -NoProfile -File .\companion\desktop.ps1 -CheckPhone 本机私网IPv4`，等待输出的 `companion/.work/desktop-check-…` 目录出现 `pair.gif`。核对后在该目录的 `confirm` 写入测试手机显示的 12 位编号。桌面核对相同编号后授予摘要并重启，第二次连接成功会出现 `online` 文件。此时从手机移除测试电脑并清除测试图片，让脚本正常退出。
+
 # Windows 隔离试运行
 
 从仓库根目录运行，使用 Node 24、npm、Git、Windows 自带的 tar 和 PowerShell。首次运行需要网络。命令在新的 PowerShell 进程内设置临时目录，不改变用户的全局配置。

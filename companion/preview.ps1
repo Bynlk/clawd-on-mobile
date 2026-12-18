@@ -1,6 +1,6 @@
 # Run in a new PowerShell process so environment changes cannot escape.
 [CmdletBinding()]
-param([switch]$Open, [switch]$CheckLatest, [switch]$Prepare, [switch]$Capture)
+param([switch]$Open, [switch]$CheckLatest, [switch]$Prepare, [switch]$Capture, [switch]$RuntimeOnly)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 function Invoke-Checked([string]$Program, [string[]]$Arguments) {
@@ -46,6 +46,7 @@ if ($Prepare -or !(Test-Path "$runtime/node_modules/electron/dist/electron.exe")
 $expected = node -e "console.log(require(process.argv[1]).packages['node_modules/electron'].version)" "$runtime/package-lock.json"
 $actual = (Get-Content -LiteralPath "$runtime/node_modules/electron/dist/version" -Raw).Trim().TrimStart('v')
 if (!$expected -or $actual -ne $expected) { throw 'Runtime mismatch. Run again with -Prepare.' }
+if ($RuntimeOnly) { return }
 Invoke-Checked node @('--test','companion/tests/build.test.js','companion/tests/host.test.js')
 $options = @('companion/tests/electron-smoke.js',$runtime)
 if ($Open) { $options += '--preview' }
