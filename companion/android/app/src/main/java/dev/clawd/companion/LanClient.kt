@@ -218,15 +218,31 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
         }, path?.endpointFor(peer)))
 
     fun questions(peer: LanCredentials, kind: DecisionKind = DecisionKind.Question): List<PhoneQuestion> = when (kind) {
-        DecisionKind.Question -> parsePhoneQuestions(transmit(peer, questionRequest(peer, "questions")))
+        DecisionKind.Question -> {
+            try {
+                parsePhoneQuestions(transmit(peer, questionRequest(peer, "questionsV2")), varied = true)
+            } catch (error: LanFailure) {
+                if (error.reason != "invalid") throw error
+                parsePhoneQuestions(transmit(peer, questionRequest(peer, "questions")))
+            }
+        }
         DecisionKind.ReadApproval -> parsePhoneReadApprovals(transmit(peer, questionRequest(peer, "readApprovals")))
     }
 
     fun answerQuestion(peer: LanCredentials, id: String, choice: Int,
-        kind: DecisionKind = DecisionKind.Question): QuestionAnswer {
-        val approval = kind == DecisionKind.ReadApproval
-        require(questionId.matches(id) && choice in 0..(if (approval) 1 else 7))
-        val response = transmit(peer, questionRequest(peer, if (approval) "answerReadApproval" else "answerQuestion").apply {
+        kind: DecisionKind = DecisionKind.Question, multiple: Boolean = false): QuestionAnswer {
+        val operation = when {
+            kind == DecisionKind.ReadApproval -> "answerReadApproval"
+            multiple -> "answerMultiQuestion"
+            else -> "answerQuestion"
+        }
+        val allowed = when (operation) {
+            "answerReadApproval" -> 0..1
+            "answerMultiQuestion" -> 1..255
+            else -> 0..7
+        }
+        require(questionId.matches(id) && choice in allowed && (!multiple || kind == DecisionKind.Question))
+        val response = transmit(peer, questionRequest(peer, operation).apply {
             addProperty("requestId", id)
             addProperty("choice", choice)
         })

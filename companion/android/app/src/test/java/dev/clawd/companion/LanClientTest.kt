@@ -91,6 +91,21 @@ class LanClientTest {
         }
     }
 
+    @Test(timeout = 60_000) fun sharedMultipleChoiceUsesItsOwnSelectionMask() {
+        LanPeer().use { fixture ->
+            val invite = client.parse(fixture.decode())
+            val phone = invite.credentials()
+            client.pair(phone, invite, "Test phone")
+            fixture.command("grant")
+            fixture.command("multiple")
+            val card = client.questions(phone).single { it.multiple }
+            assertEquals(listOf("First", "Second", "Third"), card.options.map { it.label })
+            assertEquals("denied", assertThrows(LanFailure::class.java) { client.answerQuestion(phone, card.id, 1) }.reason)
+            assertEquals(QuestionAnswer.Accepted, client.answerQuestion(phone, card.id, 5, multiple = true))
+            assertFalse(client.questions(phone).single().multiple)
+        }
+    }
+
     @Test(timeout = 60_000) fun backgroundNoticeStateRequiresWorkSharingAndRotatesBaseline() {
         LanPeer().use { fixture ->
             val invite = client.parse(fixture.decode())

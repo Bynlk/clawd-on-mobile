@@ -11,10 +11,12 @@ internal enum class DecisionKind { Question, ReadApproval }
 internal class PhoneQuestion(
     val id: String, val sessionCode: String, val question: String, val options: List<QuestionOption>,
     val kind: DecisionKind = DecisionKind.Question,
+    val multiple: Boolean = false,
 ) {
     val choices get() = if (kind == DecisionKind.ReadApproval) 2 else options.size
     fun matches(other: PhoneQuestion): Boolean =
-        kind == other.kind && id == other.id && sessionCode == other.sessionCode && question == other.question &&
+        kind == other.kind && multiple == other.multiple && id == other.id &&
+            sessionCode == other.sessionCode && question == other.question &&
             options.size == other.options.size &&
             options.zip(other.options).all { (left, right) ->
                 left.label == right.label && left.description == right.description
@@ -23,7 +25,7 @@ internal class PhoneQuestion(
 
 internal enum class QuestionAnswer { Accepted, Unknown, Unavailable }
 
-internal fun parsePhoneQuestions(envelope: JsonObject): List<PhoneQuestion> {
+internal fun parsePhoneQuestions(envelope: JsonObject, varied: Boolean = false): List<PhoneQuestion> {
     val items = envelope.getAsJsonArray("items")
     require(items.size() <= 32)
     val ids = mutableSetOf<String>()
@@ -33,15 +35,16 @@ internal fun parsePhoneQuestions(envelope: JsonObject): List<PhoneQuestion> {
         val session = obj.questionText("sessionId", 64)
         require(questionId.matches(id) && ids.add(id) && sessionId.matches(session))
         val question = obj.questionText("question", 400)
+        val multiple = if (varied) obj.getAsJsonPrimitive("multiple").also { require(it.isBoolean) }.asBoolean else false
         val options = obj.getAsJsonArray("options")
         require(options.size() in 2..8)
         val labels = mutableSetOf<String>()
         PhoneQuestion(id, session.take(8), question, options.map { option ->
             val value = option.asJsonObject
             val label = value.questionText("label", 100)
-            require(labels.add(label))
+            require(labels.add(label) && (!multiple || ',' !in label))
             QuestionOption(label, if (value.has("description")) value.questionText("description", 240) else null)
-        })
+        }, multiple = multiple)
     }
 }
 

@@ -40,7 +40,8 @@ async function confirmQuestion(win, { device, request }) {
     buttons: zh ? ["取消", "分享一次"] : ["Cancel", "Share once"],
     message: approval
       ? (zh ? "让指定手机审批这次文件读取？" : "Share this file-read approval with this phone?")
-      : (zh ? "把这条提问分享给指定手机？" : "Share this question with this phone?"),
+      : request.multiple ? (zh ? "把这条多选提问分享给指定手机？" : "Share this multiple-choice question with this phone?")
+        : (zh ? "把这条提问分享给指定手机？" : "Share this question with this phone?"),
     detail: [device.name + " · " + device.code, "Claude Code · " + request.target.slice(0, 8),
       ...(approval ? ["Read · " + request.detail] : [
         request.question, ...request.options.map(({ label, description }) => description ? label + " — " + description : label),
@@ -190,7 +191,9 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   function onRequest(request) {
     const denied = { ok: false, error: "denied" };
     if (closed) return denied;
-    if (["questions", "answerQuestion"].includes(request?.op)) return questions?.request(request) ?? denied;
+    if (["questions", "questionsV2", "answerQuestion", "answerMultiQuestion"].includes(request?.op)) {
+      return questions?.request(request) ?? denied;
+    }
     if (["readApprovals", "answerReadApproval"].includes(request?.op)) return approvals?.request(request) ?? denied;
     if (!["pet", "noticeState"].includes(request?.op)) return chat?.request(request) || denied;
     // Background state polling is authorized separately from chat presence.

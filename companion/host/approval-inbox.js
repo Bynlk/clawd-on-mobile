@@ -9,22 +9,25 @@ const validId = value => typeof value === "string" && idPattern.test(value);
 const safe = (value, limit) => typeof value === "string" && value.length > 0 && value.length <= limit
   && value === value.trim() && value.isWellFormed() && !/[\p{Cc}\p{Cf}]/u.test(value);
 
-function singleQuestion(entry) {
+function supportedQuestion(entry) {
   if (entry.agentId !== "claude-code" || entry.toolName !== "AskUserQuestion") return null;
   const questions = (entry.elicitationWireInput || entry.toolInput)?.questions;
   if (!Array.isArray(questions) || questions.length !== 1) return null;
   const question = questions[0];
-  if (!safe(question?.question, 400) || (question.multiSelect !== undefined && question.multiSelect !== false)
+  if (!safe(question?.question, 400) || Object.hasOwn(Object.prototype, question.question)
+    || (question.multiSelect !== undefined && typeof question.multiSelect !== "boolean")
     || !Array.isArray(question.options) || question.options.length < 2 || question.options.length > 8) return null;
   const options = [];
   const labels = new Set();
   for (const option of question.options) {
     const { label, description } = option ?? {};
-    if (!safe(label, 100) || labels.has(label) || (description && !safe(description, 240))) return null;
+    if (!safe(label, 100) || labels.has(label) || (question.multiSelect && label.includes(","))
+      || (description && !safe(description, 240))) return null;
     labels.add(label);
     options.push(Object.freeze({ label, ...(description ? { description } : {}) }));
   }
-  return Object.freeze({ question: question.question, options: Object.freeze(options) });
+  return Object.freeze({ question: question.question, options: Object.freeze(options),
+    ...(question.multiSelect ? { multiple: true } : {}) });
 }
 
 // These dependencies belong to the desktop host. A renderer or phone cannot
@@ -58,7 +61,7 @@ function createApprovalInbox({ pending, isPermissionEntryLive, targetOf, grantOf
   }
 
   function currentView(kind, entry) {
-    if (kind === "question") return singleQuestion(entry);
+    if (kind === "question") return supportedQuestion(entry);
     const view = describeApproval(entry);
     if (!safe(view?.tool, 80) || !safe(view?.detail, 400)) return null;
     return Object.freeze({ tool: view.tool, detail: view.detail });
@@ -152,8 +155,14 @@ function createApprovalInbox({ pending, isPermissionEntryLive, targetOf, grantOf
     if (!shared(record, device, epoch)) return false;
     let decision;
     if (record.kind === "approval" && (choice === "allow" || choice === "deny")) decision = choice;
-    if (record.kind === "question" && Number.isInteger(choice) && choice >= 0 && choice < record.view.options.length) {
-      decision = { type: "elicitation-submit", answers: { 0: record.view.options[choice].label } };
+    if (record.kind === "question") {
+      const { multiple, options } = record.view;
+      if (!multiple && Number.isInteger(choice) && choice >= 0 && choice < options.length) {
+        decision = { type: "elicitation-submit", answers: { 0: options[choice].label } };
+      } else if (multiple && Number.isInteger(choice?.mask) && choice.mask > 0 && choice.mask < (1 << options.length)) {
+        const labels = options.filter((_option, index) => (choice.mask & (1 << index)) !== 0).map(option => option.label);
+        decision = { type: "elicitation-submit", answers: { 0: labels.join(", ") } };
+      }
     }
     if (decision === undefined || !shared(record, device, epoch)) return false;
     return finish(record, decision);

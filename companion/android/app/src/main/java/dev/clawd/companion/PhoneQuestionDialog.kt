@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -43,7 +45,7 @@ internal fun PhoneQuestionDialog(lan: LanController, id: String, kind: DecisionK
     val currentActive by rememberUpdatedState(active)
     var cards by remember(lan, id, kind) { mutableStateOf<List<PhoneQuestion>?>(null) }
     var loaded by remember(lan, id, kind) { mutableStateOf(false) }
-    var selected by remember(lan, id, kind) { mutableStateOf<Pair<PhoneQuestion, Int>?>(null) }
+    var selected by remember(lan, id, kind) { mutableStateOf<Pair<PhoneQuestion, Set<Int>>?>(null) }
     var answering by remember(lan, id, kind) { mutableStateOf(false) }
     var result by remember(lan, id, kind) { mutableStateOf<QuestionAnswer?>(null) }
     val scope = rememberCoroutineScope()
@@ -81,10 +83,16 @@ internal fun PhoneQuestionDialog(lan: LanController, id: String, kind: DecisionK
                     else -> if (approval) R.string.mobile_approvals_explanation else R.string.mobile_questions_explanation
                 }))
                 if (!answering) cards.orEmpty().forEach { card ->
-                    val choice = selected?.takeIf { it.first.matches(card) }?.second
-                    PhoneQuestionChoices(card, choice, onChoose = { index ->
+                    val initial = selected?.takeIf { it.first.matches(card) }?.second.orEmpty()
+                    PhoneQuestionChoices(card, initial, onChoose = { index ->
                         if (currentActive() && !answering && cards?.any { it.matches(card) } == true) {
-                            selected = card to index
+                            val current = selected?.takeIf { it.first.matches(card) }?.second.orEmpty()
+                            val next = when {
+                                !card.multiple -> setOf(index)
+                                index in current -> current - index
+                                else -> current + index
+                            }
+                            selected = if (next.isEmpty()) null else card to next
                             result = null
                         }
                     }, onSubmit = submit@{
@@ -123,24 +131,29 @@ internal fun SecurePhoneQuestions(onClose: () -> Unit, content: @Composable () -
 @Composable
 internal fun PhoneQuestionChoices(
     card: PhoneQuestion,
-    selected: Int?,
+    selected: Set<Int>,
     onChoose: (Int) -> Unit,
     onSubmit: () -> Unit,
 ) {
     val approval = card.kind == DecisionKind.ReadApproval
     Text("Claude Code · ${card.sessionCode}", style = MaterialTheme.typography.labelMedium)
     Text(card.question, style = MaterialTheme.typography.titleMedium)
+    if (card.multiple) Text(stringResource(R.string.mobile_questions_multiple))
     val options = if (approval) listOf(
         QuestionOption(stringResource(R.string.mobile_approvals_allow), null),
         QuestionOption(stringResource(R.string.mobile_approvals_deny), null),
     ) else card.options
-    Column(Modifier.selectableGroup()) {
+    Column(if (card.multiple) Modifier else Modifier.selectableGroup()) {
         options.forEachIndexed { index, option ->
+            val checked = index in selected
+            val selection = if (card.multiple) Modifier.toggleable(checked, role = Role.Checkbox, onValueChange = { onChoose(index) })
+                else Modifier.selectable(checked, role = Role.RadioButton, onClick = { onChoose(index) })
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("question-choice-$index")
-                .selectable(selected == index, role = Role.RadioButton, onClick = { onChoose(index) }),
+                .then(selection),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                RadioButton(selected = selected == index, onClick = null)
+                if (card.multiple) Checkbox(checked = checked, onCheckedChange = null)
+                else RadioButton(selected = checked, onClick = null)
                 Column(Modifier.weight(1f)) {
                     Text(option.label)
                     option.description?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -148,7 +161,7 @@ internal fun PhoneQuestionChoices(
             }
         }
     }
-    Button(onSubmit, enabled = selected != null, modifier = Modifier.testTag("question-confirm")) {
+    Button(onSubmit, enabled = selected.isNotEmpty(), modifier = Modifier.testTag("question-confirm")) {
         Text(stringResource(if (approval) R.string.mobile_approvals_confirm else R.string.mobile_questions_confirm))
     }
 }

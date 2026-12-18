@@ -78,8 +78,8 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
   }
 
   const unshared = () => inbox?.localRequests(false) ?? [];
-  const local = () => unshared().filter(item => item.kind === kind).map(({ id, target, question, detail }) => ({
-    id, sessionCode: target.slice(0, 8), question: approval ? detail : question,
+  const local = () => unshared().filter(item => item.kind === kind).map(({ id, target, question, detail, multiple }) => ({
+    id, sessionCode: target.slice(0, 8), question: approval ? detail : question, ...(multiple ? { multiple } : {}),
   }));
 
   async function share(requestId, deviceId, confirm, ownerStillCurrent) {
@@ -103,16 +103,20 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
     const current = recipient(deviceId);
     if (!current) return reject();
     const epoch = grantOf(deviceId);
-    if (op === listOp && Object.keys(input).length === 2) {
+    const variedList = !approval && op === "questionsV2";
+    if ((op === listOp || variedList) && Object.keys(input).length === 2) {
       const items = epoch ? inbox?.requestsFor(deviceId, epoch) ?? [] : [];
-      return { ok: true, items: items.filter(item => item.kind === kind).map(item => ({
+      return { ok: true, items: items.filter(item => item.kind === kind && (variedList || !item.multiple)).map(item => ({
         id: item.id, sessionId: item.target.split(":")[0],
-        ...(approval ? { tool: "Read", path: item.detail } : { question: item.question, options: item.options }),
+        ...(approval ? { tool: "Read", path: item.detail } : { question: item.question, options: item.options,
+          ...(variedList ? { multiple: item.multiple === true } : {}) }),
       })) };
     }
-    if (op === answerOp && Object.keys(input).length === 4 && id(requestId)
+    const multiAnswer = !approval && op === "answerMultiQuestion";
+    if ((op === answerOp || multiAnswer) && Object.keys(input).length === 4 && id(requestId)
       && Number.isInteger(choice) && epoch
-      && inbox?.decide(requestId, deviceId, epoch, approval ? ["allow", "deny"][choice] : choice)) {
+      && inbox?.decide(requestId, deviceId, epoch,
+        approval ? ["allow", "deny"][choice] : multiAnswer ? { mask: choice } : choice)) {
       return { ok: true, status: "accepted" };
     }
     return reject();

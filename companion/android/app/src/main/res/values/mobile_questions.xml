@@ -1,6 +1,7 @@
 <resources>
     <string name="mobile_questions_open">Shared questions</string>
-    <string name="mobile_questions_explanation">Choose one answer, then confirm to send it to the computer.</string>
+    <string name="mobile_questions_explanation">Choose your answer, then confirm to send it to the computer.</string>
+    <string name="mobile_questions_multiple">Select one or more options.</string>
     <string name="mobile_questions_loading">Checking for questions…</string>
     <string name="mobile_questions_empty">No questions shared with this phone. Share a pending question from the computer.</string>
     <string name="mobile_questions_unavailable">The question is unavailable here. Check the computer.</string>

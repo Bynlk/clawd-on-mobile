@@ -137,7 +137,8 @@
           "activity-" + id, () => act({ op: "activity", id, allowed: !device.activity }));
       }
       if (active && device.allowed && state.questionsEnabled) for (const item of state.questionRows ?? []) {
-        button(row(question + " · " + device.code + " · Claude Code " + item.sessionCode, item.question), shareQuestion,
+        const title = item.multiple ? (core.state.snapshot?.lang === "zh" ? "手机多选提问" : "Multiple-choice question") : question;
+        button(row(title + " · " + device.code + " · Claude Code " + item.sessionCode, item.question), shareQuestion,
           "question-" + id + "-" + item.id, () => act({ op: "shareQuestion", id, requestId: item.id }));
       }
       if (active && device.allowed && state.approvalsEnabled) for (const item of state.approvalRows ?? []) {

@@ -10,12 +10,23 @@ async function main() {
   const card = { id: "a".repeat(32), sessionId: "b".repeat(64), question: "Choose one",
     options: [{ label: "A" }, { label: "B", description: "Second option" }] };
   const approval = { id: "c".repeat(32), sessionId: card.sessionId, tool: "Read", path: "src/example.txt" };
+  const multiple = { id: "d".repeat(32), sessionId: card.sessionId, multiple: true, question: "Choose several",
+    options: [{ label: "First" }, { label: "Second" }, { label: "Third" }] };
   let answered = false;
   let reviewed = false;
+  let multipleAvailable = false;
   const peer = createLan({ dir, allowLoopback: true, requestNoticeState: () => ({ ok: true,
     items: [{ id: "one", activity: "attention" }] }),
     requestQuestion(command) {
       if (command.op === "questions") return { ok: true, items: answered ? [] : [card] };
+      if (command.op === "questionsV2") return { ok: true, items: [
+        ...(answered ? [] : [{ ...card, multiple: false }]), ...(multipleAvailable ? [multiple] : []),
+      ] };
+      if (command.op === "answerMultiQuestion") {
+        if (!multipleAvailable || command.requestId !== multiple.id || command.choice !== 5) return { ok: false, error: "denied" };
+        multipleAvailable = false;
+        return { ok: true, status: "accepted" };
+      }
       if (command.op === "readApprovals") return { ok: true, items: reviewed ? [] : [approval] };
       if (command.op === "answerReadApproval") {
         if (reviewed || command.requestId !== approval.id || command.choice !== 1) return { ok: false, error: "denied" };
@@ -41,6 +52,7 @@ async function main() {
         case "deny": peer.grant(peer.snapshot().devices[0].id, false); break;
         case "activity": peer.activity(peer.snapshot().devices[0].id, true); break;
         case "disableActivity": peer.activity(peer.snapshot().devices[0].id, false); break;
+        case "multiple": multipleAvailable = true; break;
         case "share":
           peer.shareReply(peer.snapshot().devices[0].id, {
             sessionId: "one", text: "Reply\n\t测试", truncated: true, updatedAtMillis: 42

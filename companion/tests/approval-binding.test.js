@@ -168,6 +168,37 @@ test("desktop explicitly shares one live local single-choice question with one p
   assert.equal(sameTitle.replies.length, 0);
 });
 
+test("multi-select hides from old phones and resolves only a nonempty subset by original order", async t => {
+  const h = harness();
+  const id = "00000000-0000-0000-0000-000000000021";
+  const phone = "a".repeat(32);
+  const lease = Symbol();
+  const row = { id, rawSessionId: id, agentId: "claude-code", cwd: "/fixture/project" };
+  const runtime = { ...row, agentPid: 10 };
+  const mobile = createMobileQuestions({ ...h.deps, readSessions: () => ({ sessions: [row] }),
+    readRuntime: () => runtime, recipient: () => ({ lease }) });
+  mobile.enable(true);
+  t.after(() => mobile.enable(false));
+  h.others.push(...mobile.clients());
+  const candidate = h.start(id, true);
+  candidate.entry.toolInput.questions[0].multiSelect = true;
+  candidate.entry.toolInput.questions[0].options.push({ label: "C" });
+  await turn();
+  const [card] = mobile.local();
+  assert.equal(card.multiple, true);
+  assert.equal(await mobile.share(card.id, phone, async () => true, () => true), true);
+  const list = op => mobile.request({ op, deviceId: phone });
+  const answer = (op, choice) => mobile.request({ op, deviceId: phone, requestId: card.id, choice });
+  assert.deepEqual(list("questions").items, []);
+  assert.equal(list("questionsV2").items[0].multiple, true);
+  assert.equal(answer("answerQuestion", 0).ok, false);
+  for (const invalid of [0, 8, 1.25, "5", -1]) assert.equal(answer("answerMultiQuestion", invalid).ok, false);
+  assert.equal(answer("answerMultiQuestion", 5).status, "accepted");
+  assert.equal(answer("answerMultiQuestion", 1).ok, false);
+  await turn();
+  assert.equal(upstreamDecision(candidate).updatedInput.answers["same question"], "A, C");
+});
+
 test("independent file-read approval binds to the desktop, file and one explicitly selected phone", async t => {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "clawd-local-read-")));
   const source = path.join(dir, "source.txt");
@@ -314,6 +345,7 @@ test("changed or unsupported choices do not share or execute, and grant epochs n
   const { start, inbox, a, epochA, grants } = inboxHarness(t);
   const multi = start("multi", true);
   multi.entry.toolInput.questions[0].multiSelect = true;
+  multi.entry.toolInput.questions[0].options[0].label = "Ambiguous, label";
   const animated = start("mutable-choice", true);
   const approval = start("epoch-change");
   await turn();
