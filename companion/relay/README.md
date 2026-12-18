@@ -114,3 +114,7 @@ node companion/relay/self-host.js check /path/to/new-directory/server.json
 新目录中的 `server.json` 保留旧路由并增加一条新路由。预检通过后，可将它作为下次受控重启的配置。将 `desktop.json` 交给电脑，将 `android.json` 交给手机。若生成了 `desktop-ca.pem`，让它和电脑 JSON 保留在同一目录。服务器私钥留在原位置，旧服务器配置和现有端点均保持可用直到运营方切换配置。
 
 运行 `node --test companion/tests/relay.test.js companion/tests/relay-self-host.test.js` 可用隔离证书与回环端点复跑。
+
+## Linux 隔离跨子网验收
+
+Linux 或 WSL 2 需要 Node 24、util-linux 的 unshare、iproute2 和已安装的 companion/build 依赖。使用允许非特权用户命名空间的普通账户，在仓库根目录执行 `node companion/tests/relay-networks.js`。脚本在临时网络中创建电脑端、手机协议端和中继，确认两个端点没有默认路由、彼此无法直连。分别核对证书和设备授权，检查中继重启、一次合成投递、查询原操作和撤权。退出时释放临时网络和测试配对资料。此项不连接实际手机、外部服务器或用户会话。
