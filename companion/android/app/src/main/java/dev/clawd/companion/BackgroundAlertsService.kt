@@ -111,10 +111,14 @@ private fun noticeTextContext(context: Context): Context {
     return context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(locale) })
 }
 
+internal const val OPEN_SHARED_REQUESTS = "dev.clawd.companion.OPEN_SHARED_REQUESTS"
+
 internal fun backgroundAlertNotification(context: Context, running: Boolean, decision: Boolean = false): Notification {
     val words = noticeTextContext(context)
-    val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+    val requests = decision && !running
+    val open = PendingIntent.getActivity(context, if (requests) 2 else 0, Intent(context, MainActivity::class.java)
+        .apply { if (requests) action = OPEN_SHARED_REQUESTS }
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     val builder = NotificationCompat.Builder(context, if (running) BACKGROUND_STATUS_CHANNEL else BACKGROUND_ALERT_CHANNEL)
         .setSmallIcon(android.R.drawable.ic_dialog_info)

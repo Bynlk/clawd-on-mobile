@@ -121,7 +121,7 @@ internal fun SuppressForegroundNotices() {
 }
 
 @Composable
-internal fun BranchApp(prefs: Preferences, lan: LanController) {
+internal fun BranchApp(prefs: Preferences, lan: LanController, decisionEntry: Any? = null, consume: (Any) -> Unit = {}) {
     var tab by rememberSaveable { mutableStateOf(Tab.Sessions) }
     val filters = remember { BrowserFilter() }
     val pages = rememberSaveableStateHolder()
@@ -180,6 +180,15 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
             lan.clearError()
         }
         tab = next
+    }
+    LaunchedEffect(decisionEntry, resumed) {
+        if (decisionEntry != null && resumed) {
+            consume(decisionEntry)
+            // Never wait for a protected window to close and then navigate underneath it.
+            if (!protectedDetail && noticeModals.isEmpty() && !lan.busy && lan.pending == null && lan.error == null &&
+                lifecycle.currentState == Lifecycle.State.RESUMED
+            ) selectTab(Tab.Devices)
+        }
     }
     BackHandler(tab != Tab.Sessions) { selectTab(Tab.Sessions) }
     CompositionLocalProvider(LocalNoticeModalBoundary provides boundary) {

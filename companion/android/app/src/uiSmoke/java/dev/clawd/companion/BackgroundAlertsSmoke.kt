@@ -27,6 +27,17 @@ class BackgroundAlertsSmoke {
         assertNull(note.actions)
         assertNull(shadowOf(note.contentIntent).savedIntent.extras)
         assertTrue(note.contentIntent.isImmutable)
+        val target = shadowOf(note.contentIntent).savedIntent
+        assertEquals(OPEN_SHARED_REQUESTS, target.action)
+        assertEquals(MainActivity::class.java.name, target.component?.className)
+        assertNull(target.data)
+        assertTrue(target.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP != 0)
+        val normal = backgroundAlertNotification(context, running = false)
+        val ongoing = backgroundAlertNotification(context, running = true)
+        assertNotEquals(note.contentIntent, normal.contentIntent)
+        assertNotEquals(note.contentIntent, ongoing.contentIntent)
+        assertNull(shadowOf(normal.contentIntent).savedIntent.action)
+        assertNull(shadowOf(ongoing.contentIntent).savedIntent.action)
     }
     @Test fun notificationHasSeparateChannelNoSensitivePayloadAndOnlyOpensTheApp() {
         val context = RuntimeEnvironment.getApplication()

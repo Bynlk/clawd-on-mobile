@@ -1,6 +1,7 @@
 package dev.clawd.companion
 
 import androidx.activity.viewModels
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -41,6 +42,12 @@ class MainActivity : ComponentActivity() {
     private val model by viewModels<BranchModel>()
     private val networkMonitor by lazy { LanNetworkMonitor(this) { model.lan.networkAvailable() } }
     private val visibilityToken = Any()
+    private var decisionEntry by mutableStateOf<Any?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        decisionEntry = if (intent.action == OPEN_SHARED_REQUESTS && intent.data == null) Any() else null
+    }
 
     override fun onStart() {
         super.onStart()
@@ -60,6 +67,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null && intent.action == OPEN_SHARED_REQUESTS && intent.data == null) decisionEntry = Any()
         val prefs = model.preferences
         setContent {
             val theme = prefs.theme
@@ -89,7 +97,9 @@ class MainActivity : ComponentActivity() {
                 LocalTimestampLocale provides localized.resources.configuration.timestampLocale(),
             ) {
                 MaterialTheme(colorScheme = colors) {
-                    BranchApp(prefs, model.lan)
+                    BranchApp(prefs, model.lan, decisionEntry) { handled ->
+                        if (decisionEntry === handled) decisionEntry = null
+                    }
                 }
             }
         }
