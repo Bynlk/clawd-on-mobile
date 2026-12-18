@@ -1,0 +1,25 @@
+services:
+  relay:
+    build: .
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    ports:
+      - target: 8443
+        published: "${RELAY_PORT:-8443}"
+        host_ip: "${RELAY_BIND:-127.0.0.1}"
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: "${RELAY_CONFIG:?Set RELAY_CONFIG to the exported directory}"
+        target: /config
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${RELAY_REVOCATIONS:?Set RELAY_REVOCATIONS to the live v2 revocations directory}"
+        target: /revocations
+        read_only: true
+        bind:
+          create_host_path: false

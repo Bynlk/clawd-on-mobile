@@ -18,6 +18,27 @@ node companion/relay/private-start.js 192.168.1.10 8443 $pin "$HOME/clawd-privat
 3. 将 `android.json` 安全交给手机，在设备页给原电脑导入。不要分享整个目录。导入成功后清理传输副本。只在需要时选择记住中继。
 4. 用 Ctrl+C 停止。后续用 `node companion/relay/self-host.js serve "$HOME/clawd-private/server.json"` 启动原配置。地址变更或证书到期前，使用新目录重新生成配置，停用旧路由后在两端核对并重新导入。私网快速启动尚无自动续证，也没有验证公网可用性。
 
+## Docker 私网中继
+
+在 Linux 私网主机上准备 Docker Engine 28 及以上版本、Compose v2 和 Node.js 22 及以上版本。先按私网快速启动生成两端配置，再按下文「启用持续撤权」创建 v2 配置。停止原进程后，在仓库根目录运行以下命令。示例使用普通 Linux Docker Engine、UID 1000 的专用账户及其私有目录。文件权限保持为目录 700、文件 600。若使用用户映射或其他账号，请先确认容器内 UID 1000 能读取两个目录及日后新建的撤权记录。不要开放私钥给其他用户。
+
+```bash
+export RELAY_CONFIG="$HOME/clawd-container"
+export RELAY_REVOCATIONS="$HOME/clawd-protected/revocations"
+node companion/relay/container.js export "$HOME/clawd-protected/server.json" "$RELAY_CONFIG"
+docker compose -f companion/relay/compose.yaml config --quiet
+docker compose -f companion/relay/compose.yaml up --build --wait
+docker compose -f companion/relay/compose.yaml ps
+```
+
+默认仅在本机 127.0.0.1 的 8443 端口接入。要供手机和电脑访问，在启动前将 `RELAY_BIND` 和 `RELAY_PORT` 分别设为两端配置中原有的服务器私网 IPv4 和端口。如 `export RELAY_BIND=192.168.1.10 RELAY_PORT=8443`。确认防火墙仅允许可信私网，不要绑定公网或所有网卡。健康检查核对服务和证书，路由授权需用两端单独验证。停止时在相同环境运行 `docker compose -f companion/relay/compose.yaml down`。
+
+导出只接受仍有可用路由的 v2 配置，目标必须是新目录。容器只读挂载服务器专用副本和**原始实时撤权目录**，请勿挂载含手机或电脑凭据的目录。撤权仍对宿主机的 v2 文件执行 `self-host.js revoke`。启动失败时核对权限、目录身份、证书有效期和端口。记录异常会停服，须先找回完整最新记录，禁止清空或改回 v1。
+
+更新或续期后先检查新 v2 配置，选择新的导出目录并保留最新撤权目录，重新执行导出和启动命令。换证还需两端重新导入。要回退，使用仍有效的旧服务器导出目录和同一份最新撤权目录。不要回滚撤权记录。
+
+开发验收仅在独立临时引擎执行。以 UID 1000 设置指向该引擎的 `DOCKER_HOST=unix:///绝对路径`，使用 `docker build -t isolated-relay companion/relay` 构建后，执行 `node companion/tests/relay-container-smoke.js --isolated-engine`。脚本创建临时配置和容器，检查健康、双向加密转发、在线撤权、重启和故障恢复，结束时清理该次测试容器及文件。
+
 ## 私网证书续期
 
 私网快速启动生成的单路由配置可用以下命令检查和续签。示例使用已经启用持续撤权的服务器文件，第二个路径是含原始 `desktop.json`、`desktop-ca.pem` 和 `android.json` 的受控目录。尚未升级到 v2 时可直接指定原始服务器文件。请将两端凭据保存在安全位置，避免从不受信任的路径导入。
