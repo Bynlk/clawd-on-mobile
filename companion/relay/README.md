@@ -44,7 +44,28 @@ node companion/relay/self-host.js serve /path/to/relay.json
 
 `check` 检查文件、监听配置、TLS 和路由，成功输出 `Relay configuration valid`，不会占用端口。`serve` 通过同样检查后监听，成功输出 `Relay listening`。证书有效期检查使用服务器时间。TLS 对端信任和证书域名还须由客户端握手校验。启动失败的输出只包含故障类别，可通过退出码交给进程管理器处理。
 
-服务在前台运行，使用 Ctrl+C 或由进程管理器停止。更新证书、监听配置或路由后，先预检再受控重启。撤销路由时从当前配置去除该条，重启会断开所有活动通道。复查被移除的旧凭据遭拒绝及保留路由重新连接。恢复旧配置可能重新启用旧凭据，防止旧备份复活撤权仍待独立验收。
+服务在前台运行，使用 Ctrl+C 或由进程管理器停止。更新证书、监听配置或路由后，先预检再受控重启。旧版 v1 手动删除路由只在当前配置生效，恢复旧配置会恢复它。
+
+## 启用持续撤权
+
+首次升级在服务器本机执行。选择仅服务账户可写、支持硬链接的本地磁盘和一个尚不存在的新目录。旧服务器、证书和两端文件保持原样。预检通过后先停止旧进程，再用新的 v2 配置启动。
+
+```powershell
+node companion/relay/self-host.js protect "$HOME/clawd-private/server.json" "$HOME/clawd-protected"
+node companion/relay/self-host.js check "$HOME/clawd-protected/server.json"
+node companion/relay/self-host.js serve "$HOME/clawd-protected/server.json"
+```
+
+手机遗失时，先在电脑端撤销该手机的配对。再从对应的电脑配置中核对 `route` 字段，在服务器的另一窗口执行以下命令。使用同一路由的所有设备都会断开。需要继续使用的设备可另行生成新路由。
+
+```powershell
+$routeId = Read-Host '路由编号，32 位小写十六进制'
+node companion/relay/self-host.js revoke "$HOME/clawd-protected/server.json" $routeId
+```
+
+服务通常每 500 毫秒检查一次，已撤销的路由和两端凭据不能重新接入。重复执行同一撤权只保留一条记录。新增路由时用 v2 文件作为生成来源，后续所有受保护配置都要指向同一份最新撤权目录。恢复服务器配置时保留该目录，勿一同回退。运行中发现记录损坏、身份变化或已读记录消失时会停止服务。
+
+保护仅在使用 v2 服务和同一撤权目录时有效。不要再运行旧 v1 服务。管理员直接删除记录或将撤权目录整体回滚后重新启动，服务无法凭旧备份识别所有丢失的记录。请独立备份最新撤权目录，限制访问权限。
 
 ## 启用电脑端
 

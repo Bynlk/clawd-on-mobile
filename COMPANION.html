@@ -5,12 +5,18 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.96</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-19　·　第 96 次更新 · 双击启动 Windows 完整增强版　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.97</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-19　·　第 97 次更新 · 中继可在线撤销指定路由并保留记录　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l97">2026-12-19 · 97 · 中继可在线撤销指定路由并保留记录</h3>
+<ul>
+<li>服务器可将原配置升级为独立保存撤权记录的 v2 配置。撤权通常在 500 毫秒后生效，其他路由继续使用。手机遗失时还要在电脑上解除该手机的配对。操作见<a href="companion/relay/README.md#%E5%90%AF%E7%94%A8%E6%8C%81%E7%BB%AD%E6%92%A4%E6%9D%83">持续撤权</a>。</li>
+<li>双路由回环 TLS 验证活动连接断开、保留连接继续通信、配置回退、凭据复用拒绝和新路由接入。四进程同时撤权只保留一条记录，运行中记录损坏会停服。证书或私钥暂时不可读时仍可撤权。</li>
+<li>自部署专项 8 项、伴侣 Node 199 项通过，另有 2 项选跑跳过。仅使用同一份最新撤权目录的 v2 配置受保护。旧 v1 或整体回滚撤权目录后重启仍可能恢复已撤销路由。未进行公网部署或发布。</li>
+</ul>
 <h3 id="l96">2026-12-19 · 96 · 双击启动 Windows 完整增强版</h3>
 <ul>
 <li>双击 <a href="Start-Clawd-Mobile.cmd">Start-Clawd-Mobile.cmd</a> 可打开完整桌面的设置，进入插件管理后启用 Android 伴侣。完整版使用独立设置，保留上游本机 Hook 同步和会话监测。首次使用和隔离自检见<a href="companion/README.md#windows-%E5%AE%8C%E6%95%B4%E7%89%88%E5%90%AF%E5%8A%A8">启动说明</a>。</li>
@@ -534,7 +540,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.96 · 2026-12-19 · Windows 完整桌面与手机重连 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.97 · 2026-12-19 · 中继在线撤权与配置恢复 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -1037,6 +1043,8 @@
 </ul>
 <p>系统桌宠测试记录见 companion/.work/mumu-overlay/pet03/report.md 与 pet04/report.md。最终调试包只调整中英文导入错误提示，复核代码与清单一致，覆盖安装后复测透明图拒绝、原宠保留、圆环首击和停止。66 项 JVM 测试通过，含界面的完整套件共 89 项，87 项通过，跳过两项截图测试。APK 验证包含服务类型、任务移除行为配置和完整权限名称。</p>
 <h2 id="s06">06　自部署中继与通信协议</h2>
+<h3>0.97 · 中继在线撤权与配置恢复</h3>
+<p>v2 服务独立保存撤权记录，按编号关闭指定路由和对应凭据，其他路由继续运行。受保护配置回退时保留最新的撤权目录。请勿回退到 v1 或整体恢复旧撤权目录。双路由 TLS 及四进程重复撤销已通过隔离验证。详见 <a href="PLAN-relay-persistent-revocation.md">持续撤权规格</a>。</p>
 <h3>0.95 · 受管 Codex 中继请求</h3>
 <p>电脑在导入中继时单独开启受管请求，明确指定手机和本次分享。手机在设备页手动确认提问、问卷或一次性命令决定，不能借聊天授权审批。后台另需工作状态、电脑中继提醒和手机共享请求提醒，仅返回随机提示编号。MuMu 1 经私网中继实测匿名系统通知、回前台答复、允许、拒绝及确认前撤权。实测使用隔离原生线程及本机响应服务，未接入日常账号。见 <a href="PLAN-relay-managed-decisions.md">中继受管请求规格</a>。</p>
 <h3>0.94 · 私网快速启动</h3>
@@ -1238,8 +1246,8 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A04 自部署中继</td>
-<td data-field="当前证据">0.65 独立服务预检和重启撤路由，0.66–0.70 两端只读路由、生成配置和获准的匿名状态读取，0.71 手机可加密记住路由，0.75 MuMu 1 实测导入、断开和恢复，0.76 可直接移除手机配对，0.77 可逐会话授权中继只读历史，0.78 模拟器实测安全窗口、撤权和本地移除，0.90–0.91 真实 Kotlin 客户端经双层 TLS 回环验证权限分级、前台发送和原操作回执，0.92 API 35 模拟器实测导入、输入、查询、断线和恢复，0.94 私网单命令启动与 MuMu 接入，0.95 逐次分享受管请求</td>
-<td data-field="剩余与下一步验收">真机 Keystore 和跨网及 VPN、SSH、Docker 和公网部署、Web 管理、证书续期、邀请、持久撤权及备份回滚</td>
+<td data-field="当前证据">0.65 独立服务预检和重启撤路由，0.66–0.70 两端只读路由、生成配置和获准的匿名状态读取，0.71 手机可加密记住路由，0.75 MuMu 1 实测导入、断开和恢复，0.76 可直接移除手机配对，0.77 可逐会话授权中继只读历史，0.78 模拟器实测安全窗口、撤权和本地移除，0.90–0.91 真实 Kotlin 客户端经双层 TLS 回环验证权限分级、前台发送和原操作回执，0.92 API 35 模拟器实测导入、输入、查询、断线和恢复，0.94 私网单命令启动与 MuMu 接入，0.95 逐次分享受管请求，0.97 v2 在线撤权及保留最新撤权记录的配置回退</td>
+<td data-field="剩余与下一步验收">真机 Keystore 和跨网及 VPN、SSH、Docker 和公网部署、Web 管理、证书续期、邀请、独立撤权目录备份及灾难恢复</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A05 Branch 导航</td>
@@ -1354,4 +1362,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.96</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.97</footer></main></div></body></html>

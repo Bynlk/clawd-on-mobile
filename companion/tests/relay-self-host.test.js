@@ -12,6 +12,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { createRelay, digest, host } = require("../relay/server");
 const { connectRelay } = require("../relay/client");
 const { relayFromConfig } = require("../relay/self-host");
+const { provision } = require("../relay/provision");
 const { readDesktopRelay } = require("../relay/desktop-config");
 const { relayCertificate } = require("./relay-certificate");
 
@@ -47,8 +48,8 @@ async function configuration(t) {
   return { dir, file, config, write, a, b, port };
 }
 
-function run(command, file) {
-  const result = spawnSync(process.execPath, [script, command, file], { encoding: "utf8", timeout: 5000, windowsHide: true });
+function run(command, file, ...extra) {
+  const result = spawnSync(process.execPath, [script, command, file, ...extra], { encoding: "utf8", timeout: 5000, windowsHide: true });
   assert.ifError(result.error);
   return result;
 }
@@ -122,6 +123,120 @@ test("restarting with the updated route file disconnects old sockets and rejects
   const next = once(nextDial, "data");
   nextOffer.write("synthetic next route");
   assert.equal((await next)[0].toString(), "synthetic next route");
+});
+
+async function protectedFixture(t) {
+  const fixture = await configuration(t);
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), "clawd-protected-"));
+  t.after(() => fs.rmSync(output, { recursive: true, force: true }));
+  const destination = path.join(output, "protected");
+  const protectedFile = path.join(destination, "server.json");
+  const result = run("protect", fixture.file, destination);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(run("protect", fixture.file, destination).status, 1);
+  assert.deepEqual(JSON.parse(fs.readFileSync(fixture.file)), fixture.config);
+  const protectedConfig = JSON.parse(fs.readFileSync(protectedFile));
+  assert.equal(protectedConfig.version, 2);
+  assert.equal(run("check", protectedFile).status, 0);
+  return { ...fixture, protectedFile, protectedConfig, destination };
+}
+
+test("live revocation ends only its own TLS route and survives a protected configuration rollback", { timeout: 13000 }, async t => {
+  const { protectedFile, protectedConfig, port, a, b, file } = await protectedFixture(t);
+  const first = relayFromConfig(protectedFile);
+  t.after(() => first.close());
+  await first.listen();
+  const denied = await channel(port, a);
+  const [offer, dial] = await channel(port, b);
+  const closed = denied.map(socket => once(socket, "close"));
+  assert.equal(run("revoke", file, a.row.id).status, 1);
+  assert.equal(run("revoke", protectedFile, randomBytes(16).toString("hex")).status, 1);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = run("revoke", protectedFile, a.row.id);
+    assert.equal(result.status, 0, result.stderr);
+    for (const value of [a.row.id, a.dial, a.row.offerDigest, a.row.dialDigest]) {
+      assert.ok(!(result.stdout + result.stderr).includes(value));
+    }
+  }
+  await Promise.all(closed);
+  for (const role of ["offer", "dial"]) await assert.rejects(connect(port, a, role), /403/);
+  const next = once(dial, "data");
+  offer.write("surviving route");
+  assert.equal((await next)[0].toString(), "surviving route");
+  await first.close();
+  const variant = route();
+  variant.row.offerDigest = a.row.dialDigest;
+  variant.offer = a.dial;
+  for (const record of [a, variant]) {
+    fs.writeFileSync(protectedFile, JSON.stringify({ ...protectedConfig, routes: [record.row, b.row] }));
+    const restarted = relayFromConfig(protectedFile);
+    try {
+      await restarted.listen();
+      for (const role of ["offer", "dial"]) await assert.rejects(connect(port, record, role), /403/);
+      const pair = await channel(port, b);
+      for (const socket of pair) socket.destroy();
+    } finally { await restarted.close(); }
+  }
+});
+
+test("concurrent revocation is idempotent and new profiles retain the protected store", { timeout: 8000 }, async t => {
+  const { protectedFile, protectedConfig, port, a, destination } = await protectedFixture(t);
+  const workers = Array.from({ length: 4 }, () => spawn(process.execPath,
+    [script, "revoke", protectedFile, a.row.id], { windowsHide: true, stdio: "ignore" }));
+  const results = await Promise.all(workers.map(child => once(child, "exit")));
+  assert.ok(results.every(([code]) => code === 0));
+  const store = protectedConfig.revocations.directory;
+  assert.equal(fs.readdirSync(store).length, 2);
+  const input = path.join(destination, "generate.json");
+  const output = path.join(destination, "added");
+  fs.writeFileSync(input, JSON.stringify({ version: 1, serverFile: "server.json", host, port, desktopPin: "e".repeat(64) }));
+  provision(input, output);
+  const file = path.join(output, "server.json");
+  const current = JSON.parse(fs.readFileSync(file));
+  assert.deepEqual(current.revocations, protectedConfig.revocations);
+  const desktop = readDesktopRelay(path.join(output, "desktop.json"));
+  const phone = JSON.parse(fs.readFileSync(path.join(output, "android.json")));
+  const relay = relayFromConfig(file);
+  t.after(() => relay.close());
+  await relay.listen();
+  await assert.rejects(connect(port, a, "offer"), /403/);
+  const pair = await channel(port, { row: current.routes.at(-1), offer: desktop.secret, dial: phone.dialSecret });
+  const closed = pair.map(socket => once(socket, "close"));
+  const published = fs.readdirSync(store).find(name => name.endsWith(".json"));
+  fs.unlinkSync(path.join(store, published));
+  await Promise.all(closed);
+  await assert.rejects(connect(port, a, "offer"), /ECONNREFUSED/);
+});
+
+test("revocations are independent of certificate availability and validate the complete route list", async t => {
+  const { protectedFile, protectedConfig, a, b } = await protectedFixture(t);
+  const offline = { ...protectedConfig, tls: { ...protectedConfig.tls, keyFile: "missing.pem" } };
+  fs.writeFileSync(protectedFile, JSON.stringify(offline));
+  assert.equal(run("check", protectedFile).status, 1);
+  assert.equal(run("revoke", protectedFile, a.row.id).status, 0);
+  fs.writeFileSync(protectedFile, JSON.stringify({ ...offline, routes: [b.row, { ...a.row, id: b.row.id }] }));
+  assert.equal(run("revoke", protectedFile, b.row.id).status, 1);
+  assert.equal(fs.readdirSync(protectedConfig.revocations.directory).length, 2);
+});
+
+test("missing revocation identity or malformed records close the listener and prevent restart", { timeout: 8000 }, async t => {
+  const { protectedFile, protectedConfig, port, b } = await protectedFixture(t);
+  const relay = relayFromConfig(protectedFile);
+  t.after(() => relay.close());
+  await relay.listen();
+  const sockets = await channel(port, b);
+  const closed = sockets.map(socket => once(socket, "close"));
+  const state = protectedConfig.revocations.directory;
+  const malformed = path.join(state, "a".repeat(64) + ".json");
+  fs.writeFileSync(malformed, "{}");
+  await Promise.all(closed);
+  await assert.rejects(connect(port, b, "offer"), /ECONNREFUSED/);
+  assert.equal(run("check", protectedFile).status, 1);
+  fs.unlinkSync(malformed);
+  fs.writeFileSync(path.join(state, "identity"), "0".repeat(32));
+  assert.equal(run("check", protectedFile).status, 1);
+  fs.unlinkSync(path.join(state, "identity"));
+  assert.equal(run("check", protectedFile).status, 1);
 });
 
 test("the standalone serve command starts an actual TLS listener", { timeout: 5000 }, async t => {
