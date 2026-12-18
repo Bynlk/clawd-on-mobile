@@ -181,7 +181,8 @@ internal fun DevicesPage(
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         lan.devices.forEach { device ->
             key(device.id) {
-                val relayed = device.id in relayRoutes
+                val route = relayRoutes[device.id]
+                val relayed = route != null
                 DeviceCard(Modifier.testTag("device-card")) {
                     DeviceStatus(device, labels.getValue(device.id))
                     DeviceActions(
@@ -195,7 +196,7 @@ internal fun DevicesPage(
                             }
                         },
                     )
-                    DeviceRelayControl(lan, device, labels.getValue(device.id), relayed, active = {
+                    DeviceRelayControl(lan, device, labels.getValue(device.id), route, active = {
                         active() && forgetting == null && lan.pending == null &&
                             lan.error == null && questionTarget == null
                     })

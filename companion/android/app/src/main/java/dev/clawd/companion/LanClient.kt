@@ -54,8 +54,14 @@ internal class LanInvite(
 }
 
 internal class LanCredentials(
-    val host: String, val port: Int, val pin: String, val name: String, val key: String
+    val host: String, val port: Int, val pin: String, val name: String, val key: String,
+    val rememberedRelay: RelayEndpoint? = null,
 ) {
+    fun withRelay(endpoint: RelayEndpoint?) = LanCredentials(host, port, pin, name, key, endpoint)
+
+    fun samePairing(other: LanCredentials) =
+        pin == other.pin && key == other.key && host == other.host && port == other.port
+
     fun device(status: LanStatus = LanStatus.Connecting): LanDevice {
         val code = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8)).hex().take(12)
         return LanDevice(pin, name, host, status, code = code)
@@ -122,6 +128,7 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
             require(peer.port in 1..65535)
             require(hex64.matches(peer.pin) && pins.add(peer.pin) && hex64.matches(peer.key))
             require(peer.name.isNotBlank() && peer.name.length <= 64 && !unsafe.containsMatchIn(peer.name))
+            peer.rememberedRelay?.validate()
         }
         return peers
     }

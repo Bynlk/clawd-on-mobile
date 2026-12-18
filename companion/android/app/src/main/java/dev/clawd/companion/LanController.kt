@@ -23,8 +23,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Persist credentials only. Never save a QR token, grants or session summaries. */
-internal class LanVault(app: Application) {
+/** Persist pairing credentials and explicitly remembered routes. No QR tokens, grants or summaries. */
+internal class LanVault(app: Application, private val keyOverride: (() -> SecretKey)? = null) {
     companion object {
         private val files = Any()
         private val version = kotlinx.coroutines.flow.MutableStateFlow(0L)
@@ -38,6 +38,7 @@ internal class LanVault(app: Application) {
     private val alias = "companion-lan-v1"
 
     private fun key(create: Boolean): SecretKey {
+        keyOverride?.let { return it() }
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(alias, null) as? SecretKey)?.let { return it }
         check(create)
@@ -73,6 +74,12 @@ internal class LanVault(app: Application) {
         check(file.readFully().contentEquals(bytes))
         withStableRevision { version.value = version.value + 1 }
     }
+
+    fun saveRememberedRelay(peer: LanCredentials, endpoint: RelayEndpoint?, revision: Long): List<LanCredentials> =
+        synchronized(files) {
+            check(version.value == revision)
+            load().rememberRelay(peer, endpoint).also(::save)
+        }
 }
 
 // A failed open is not proof of absence. AtomicFile may also have a recoverable backup.
@@ -158,6 +165,7 @@ internal class LanController(
     private val noticeClock: () -> Long = android.os.SystemClock::elapsedRealtime,
     private val syncRelay: ((LanCredentials, RelayEndpoint) -> LanDevice)? = null,
     private val relayRoutes: RelayRoutes = RelayRoutes(),
+    private val saveRemembered: ((LanCredentials, RelayEndpoint?, Long) -> List<LanCredentials>)? = null,
 ) {
     val relayChanges get() = relayRoutes.changes
     fun usesRelay(id: String): Boolean = id in relayRoutes.current
@@ -167,21 +175,57 @@ internal class LanController(
         return peers.singleOrNull { it.pin == id }
     }
 
-    fun enableRelay(id: String, target: Any, profile: RelayImport): Boolean {
+    fun enableRelay(id: String, target: Any, profile: RelayImport, remember: Boolean = false): Boolean {
         val peer = relayTarget(id) as? LanCredentials ?: return false
         if (!foreground || usesRelay(id) || peer !== target || profile.desktopPin != peer.pin ||
             devices.singleOrNull { it.id == id }?.status == LanStatus.Revoked) return false
-        relayRoutes.enable(peer, profile.endpoint)
-        refreshPath(peer)
+        if (remember) changeRememberedRelay(peer, profile.endpoint)
+        else {
+            relayRoutes.enable(peer, profile.endpoint)
+            refreshPath(peer)
+        }
         return true
     }
 
     fun disableRelay(id: String, target: Any): Boolean {
         val peer = relayTarget(id) as? LanCredentials ?: return false
         if (!foreground || peer !== target || !usesRelay(id)) return false
-        relayRoutes.disable(id)
-        refreshPath(peer)
+        if (peer.rememberedRelay != null) changeRememberedRelay(peer, null)
+        else {
+            relayRoutes.disable(id)
+            refreshPath(peer)
+        }
         return true
+    }
+
+    private fun changeRememberedRelay(peer: LanCredentials, endpoint: RelayEndpoint?) {
+        val revision = pairingRevision()
+        change {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching { saveRemembered?.invoke(peer, endpoint, revision)
+                    ?: vault.saveRememberedRelay(peer, endpoint, revision) }
+            }.getOrElse {
+                error = "storage"
+                return@change
+            }
+            val previous = peers.associateBy { it.pin }
+            val visible = devices.associateBy { it.id }
+            peers = saved
+            relayRoutes.retain(saved)
+            devices = saved.map { current ->
+                val before = previous[current.pin]
+                val beforeRoute = before?.rememberedRelay
+                val sameRoute = if (beforeRoute == null) current.rememberedRelay == null
+                    else beforeRoute.matches(current.rememberedRelay)
+                val prior = visible[current.pin]
+                when {
+                    before == null || prior == null || !before.samePairing(current) -> current.device()
+                    current.pin != peer.pin && !sameRoute -> current.device()
+                    else -> prior
+                }
+            }
+            refreshPath(peers.single { it.pin == peer.pin })
+        }
     }
 
     private fun refreshPath(peer: LanCredentials) {

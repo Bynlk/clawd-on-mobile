@@ -3,8 +3,10 @@ package dev.clawd.companion
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-internal class RelayPath(private val pairing: LanCredentials, private val endpoint: RelayEndpoint) {
-    fun matches(peer: LanCredentials): Boolean = pairing.pin == peer.pin && pairing.key == peer.key
+internal class RelayPath(
+    private val pairing: LanCredentials, private val endpoint: RelayEndpoint, val temporary: Boolean = true,
+) {
+    fun matches(peer: LanCredentials): Boolean = pairing.samePairing(peer)
 
     fun endpointFor(peer: LanCredentials): RelayEndpoint {
         if (!matches(peer)) throw RelayIdentityFailure()
@@ -27,6 +29,22 @@ internal class RelayRoutes {
     }
 
     fun retain(peers: List<LanCredentials>) {
-        routes.value = current.filter { (id, path) -> peers.any { it.pin == id && path.matches(it) } }
+        val existing = current
+        routes.value = peers.mapNotNull { peer ->
+            val persisted = peer.rememberedRelay
+            val path = if (persisted != null) RelayPath(peer, persisted, temporary = false)
+                else existing[peer.pin]?.takeIf { it.temporary && it.matches(peer) }
+            path?.let { peer.pin to it }
+        }.toMap()
     }
+}
+
+internal fun backgroundRelay(peer: LanCredentials, routes: Map<String, RelayPath>): RelayPath? =
+    peer.rememberedRelay?.let { RelayPath(peer, it, temporary = false) } ?:
+        routes[peer.pin]?.takeIf { it.temporary }
+
+internal fun List<LanCredentials>.rememberRelay(expected: LanCredentials, endpoint: RelayEndpoint?): List<LanCredentials> {
+    val target = singleOrNull { it.samePairing(expected) } ?: throw LanFailure("untrusted")
+    endpoint?.validate()
+    return map { if (it === target) it.withRelay(endpoint) else it }
 }

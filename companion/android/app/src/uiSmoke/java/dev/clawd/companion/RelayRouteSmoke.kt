@@ -26,6 +26,7 @@ import org.robolectric.annotation.Config
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "zh-rCN-w390dp-h844dp-port-mdpi")
@@ -49,20 +50,27 @@ class RelayRouteSmoke {
         val directA = AtomicInteger(0)
         val relayRuns = AtomicInteger(0)
         val network = AtomicBoolean(true)
-        val lan = LanController(activity.application, activity.lifecycleScope, loadPeers = { listOf(a, b) },
+        val writable = AtomicBoolean(true)
+        val persisted = AtomicReference(listOf(a, b))
+        fun controller() = LanController(activity.application, activity.lifecycleScope, loadPeers = persisted::get,
             receiptLedger = ReceiptLedger(TestReceipts()),
+            saveRemembered = { peer, endpoint, _ ->
+                if (!writable.get()) throw IOException("simulated write failure")
+                persisted.get().rememberRelay(peer, endpoint).also(persisted::set)
+            },
             syncPeer = { peer ->
-                if (peer === a) directA.incrementAndGet()
+                if (peer.pin == a.pin) directA.incrementAndGet()
                 peer.device(LanStatus.Online).copy(allowed = true, sessions = listOf(
                     LanSession("one", "Codex", "Project", "Direct", 100, chat = "read", chatEpoch = "a".repeat(32))))
             },
             syncRelay = { peer, _ ->
-                assertSame(a, peer)
+                assertEquals(a.pin, peer.pin)
                 relayRuns.incrementAndGet()
                 if (!network.get()) throw IOException("simulated relay disconnected")
                 peer.device(LanStatus.Online).copy(allowed = true, sessions = listOf(
                     LanSession("one", "Codex", "Project", "Routed", 100, chat = "write", chatEpoch = "b".repeat(32))))
             })
+        val lan = controller()
         val registry = Registry(activity.lifecycle)
         val preferences = Preferences(activity)
         val pets = PetLibrary(activity.application, activity.lifecycleScope)
@@ -108,6 +116,7 @@ class RelayRouteSmoke {
             openAndRead()
             compose.onNodeWithTag("device-relay-confirm").performScrollTo().performClick()
             awaitSnapshot { lan.devices.firstOrNull()?.sessions?.singleOrNull()?.title == "Routed" }
+            assertNull(persisted.get().first().rememberedRelay)
             compose.runOnIdle {
                 val (first, second) = lan.devices
                 assertTrue(lan.usesRelay(a.pin))
@@ -127,6 +136,35 @@ class RelayRouteSmoke {
             awaitSnapshot { lan.devices.firstOrNull()?.sessions?.singleOrNull()?.title == "Direct" }
             assertFalse(lan.usesRelay(a.pin))
             assertTrue(directA.get() > count)
+
+            network.set(true)
+            openAndRead()
+            compose.onNodeWithTag("device-relay-remember").performScrollTo().assertIsOff().performClick().assertIsOn()
+            compose.onNodeWithTag("device-relay-confirm").performScrollTo().performClick()
+            awaitSnapshot { persisted.get().first().rememberedRelay != null &&
+                lan.devices.firstOrNull()?.sessions?.singleOrNull()?.title == "Routed" }
+            assertNull(persisted.get().last().rememberedRelay)
+            writable.set(false)
+            compose.onNodeWithTag("device-relay-stop").performScrollTo().performClick()
+            awaitSnapshot { lan.error == "storage" && !lan.busy }
+            assertTrue(lan.usesRelay(a.pin))
+            assertNotNull(persisted.get().first().rememberedRelay)
+            compose.runOnIdle { lan.clearError(); lan.stop() }
+
+            val restored = controller()
+            try {
+                compose.runOnIdle { restored.start() }
+                awaitSnapshot { restored.devices.firstOrNull()?.sessions?.singleOrNull()?.title == "Routed" }
+                assertTrue(restored.usesRelay(a.pin))
+                assertFalse(restored.usesRelay(b.pin))
+                writable.set(true)
+                compose.runOnIdle { assertTrue(restored.disableRelay(a.pin, checkNotNull(restored.relayTarget(a.pin)))) }
+                awaitSnapshot { restored.devices.firstOrNull()?.sessions?.singleOrNull()?.title == "Direct" }
+                assertFalse(restored.usesRelay(a.pin))
+                assertNull(persisted.get().first().rememberedRelay)
+            } finally {
+                compose.runOnIdle { restored.stop() }
+            }
         } finally {
             compose.runOnIdle { lan.stop() }
         }

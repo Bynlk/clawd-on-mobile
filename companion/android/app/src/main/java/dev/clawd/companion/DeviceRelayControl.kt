@@ -6,20 +6,26 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -55,7 +61,7 @@ private class RelayProposal(val target: Any, val imported: RelayImport)
 
 @Composable
 internal fun DeviceRelayControl(lan: LanController, device: LanDevice, label: String,
-    relayed: Boolean, active: () -> Boolean) {
+    route: RelayPath?, active: () -> Boolean) {
     val id = device.id
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -100,8 +106,8 @@ internal fun DeviceRelayControl(lan: LanController, device: LanDevice, label: St
         }
     }
     val target = lan.relayTarget(id)
-    if (relayed) {
-        Text(stringResource(R.string.device_relay_active))
+    if (route != null) {
+        Text(stringResource(if (route.temporary) R.string.device_relay_active else R.string.device_relay_remembered))
         OutlinedButton(onClick = {
             if (pageActive() && target != null && lan.relayTarget(id) === target) lan.disableRelay(id, target)
         }, enabled = target != null, modifier = Modifier.testTag("device-relay-stop")) {
@@ -123,14 +129,14 @@ internal fun DeviceRelayControl(lan: LanController, device: LanDevice, label: St
     }
     if (rejected) Text(stringResource(R.string.device_relay_invalid), color = MaterialTheme.colorScheme.error)
     proposal?.let { candidate ->
-        if (!pageActive() || target !== candidate.target || relayed) {
+        if (!pageActive() || target !== candidate.target || route != null) {
             SideEffect { if (proposal === candidate) proposal = null }
         } else {
             RelayConfirmation(label, device.code, candidate.imported.endpoint, onClose = {
                 if (proposal === candidate) proposal = null
-            }, onEnable = {
+            }, onEnable = { remember ->
                 if (proposal === candidate && pageActive() && lifecycle.currentState == Lifecycle.State.RESUMED) {
-                    rejected = !lan.enableRelay(id, candidate.target, candidate.imported)
+                    rejected = !lan.enableRelay(id, candidate.target, candidate.imported, remember)
                     proposal = null
                 }
             })
@@ -140,8 +146,9 @@ internal fun DeviceRelayControl(lan: LanController, device: LanDevice, label: St
 
 @Composable
 internal fun RelayConfirmation(
-    label: String, code: String, endpoint: RelayEndpoint, onClose: () -> Unit, onEnable: () -> Unit,
+    label: String, code: String, endpoint: RelayEndpoint, onClose: () -> Unit, onEnable: (Boolean) -> Unit,
 ) {
+    var rememberRoute by remember(endpoint) { mutableStateOf(false) }
     SuppressForegroundNotices()
     Dialog(onDismissRequest = onClose, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
         Surface(shape = MaterialTheme.shapes.large, modifier = Modifier.testTag("device-relay-review")) {
@@ -152,7 +159,13 @@ internal fun RelayConfirmation(
                 Text(endpoint.authority)
                 Text("SHA-256 · ${endpoint.pin}")
                 Text(stringResource(R.string.device_relay_explanation))
-                Button(onClick = onEnable, modifier = Modifier.testTag("device-relay-confirm")) {
+                Row(Modifier.heightIn(min = 48.dp).testTag("device-relay-remember")
+                    .toggleable(rememberRoute, role = Role.Checkbox, onValueChange = { rememberRoute = it }),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = rememberRoute, onCheckedChange = null)
+                    Text(stringResource(R.string.device_relay_remember), modifier = Modifier.weight(1f))
+                }
+                Button(onClick = { onEnable(rememberRoute) }, modifier = Modifier.testTag("device-relay-confirm")) {
                     Text(stringResource(R.string.device_relay_enable))
                 }
                 TextButton(onClick = onClose) { Text(stringResource(R.string.device_relay_cancel)) }

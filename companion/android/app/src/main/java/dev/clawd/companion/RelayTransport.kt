@@ -33,10 +33,15 @@ private fun validRelayHost(host: String): Boolean {
 
 // Credentials must never appear in diagnostic toString() output.
 internal class RelayEndpoint(val host: String, val port: Int, val pin: String, val route: String, private val secret: String) {
-    init {
+    init { validate() }
+
+    fun validate() {
         require(validRelayHost(host) && port in 1..65535 && relayFingerprint.matches(pin) &&
             Regex("[0-9a-f]{32}").matches(route) && relayFingerprint.matches(secret))
     }
+    fun matches(other: RelayEndpoint?) = other != null && host == other.host && port == other.port &&
+        pin == other.pin && route == other.route && secret == other.secret
+
     val authority: String get() = if (':' in host) "[$host]:$port" else "$host:$port"
 
     fun connect(raw: Socket, readTimeout: Int): SSLSocket {

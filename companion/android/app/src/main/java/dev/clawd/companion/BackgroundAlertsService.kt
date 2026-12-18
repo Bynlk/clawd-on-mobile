@@ -220,11 +220,12 @@ class BackgroundAlertsService : Service() {
                 }
                 coroutineScope {
                     for (peer in targets) launch {
+                        val relay = backgroundRelay(peer, routes)
                         var retry = 30_000L
                         while (isActive && current() && allowed()) {
                             val result = slots.withPermit {
                                 if (!current() || !allowed()) return@launch
-                                withContext(Dispatchers.IO) { runCatching { client.noticeState(peer, routes[peer.pin]) } }
+                                withContext(Dispatchers.IO) { runCatching { client.noticeState(peer, relay) } }
                             }
                             LanVault.withStableRevision {
                                 if (isActive && current() && allowed()) {
