@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="background_alert_title">Background session alerts</string>
-    <string name="background_alert_explanation">When you leave Clawd, check enabled computers about every 30 seconds when connected. Alerts never include computer names or session content.</string>
+    <string name="background_alert_explanation">When you leave Clawd, check enabled computers about every 30 seconds when connected. If you use a relay, enable background alerts for it on the computer. Alerts never include computer names or session content.</string>
     <string name="background_alert_running">Background alerts are running</string>
     <string name="background_alert_running_body">Checks begin when you leave Clawd. You can stop them here.</string>
     <string name="background_alert_status_channel">Background alerts status</string>

@@ -55,11 +55,11 @@ async function dialOffered(route) {
   throw new Error("No companion offer");
 }
 
-async function desktop(t) {
+async function desktop(t, options = {}) {
   const base = path.join(__dirname, "../.work");
   fs.mkdirSync(base, { recursive: true });
   const dir = fs.mkdtempSync(path.join(base, "relay-lan-test-"));
-  const lan = createLan({ dir, allowLoopback: true });
+  const lan = createLan({ dir, allowLoopback: true, ...options });
   t.after(async () => {
     await lan.stop();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -115,6 +115,7 @@ test("desktop offers only the existing identity and authorized summaries through
   assert.equal((await through(sync(random(32)))).error, "revoked");
   assert.equal((await through(sync(phone, { op: "forget" }))).error, "denied");
   assert.equal((await through(sync(phone, { op: "history" }))).error, "denied");
+  assert.equal((await through(sync(phone, { op: "noticeState" }))).error, "denied");
   assert.equal((await through(sync(phone, { op: "pair", token: random(32), name: "Unknown" }))).error, "denied");
   assert.equal(peer.lan.snapshot().devices[0].lastSeen, seen);
   const direct = await request(peer, sync(phone));
@@ -128,6 +129,58 @@ test("desktop offers only the existing identity and authorized summaries through
   stop();
   await ended;
   await assert.rejects(route.open("dial"), /503/);
+});
+
+test("relay background notices require explicit desktop scope and rotate their own baseline", { timeout: 8000 }, async t => {
+  let calls = 0;
+  let inFlight;
+  const peer = await desktop(t, { requestNoticeState: async () => {
+    calls++;
+    if (inFlight) await inFlight.promise;
+    return { ok: true, items: [{ id: "one", activity: "attention", body: "never transported" }] };
+  } });
+  const { add, port } = await fixture(t);
+  const route = add();
+  const key = random(32);
+  const { token } = JSON.parse((await peer.lan.invite()).invite.text);
+  assert.equal((await request(peer, { v: 1, op: "pair", name: "Fixture", key, token })).ok, true);
+  const [phone] = peer.lan.snapshot().devices;
+  peer.lan.grant(phone.id, true);
+  const offer = backgroundNotices => offerSummaries({ hostname: host, port, ca: certificate.cert, fingerprint,
+    route: route.id, secret: route.offer }, peer.lan.relayAcceptor(backgroundNotices));
+  const notice = { v: 1, op: "noticeState", key };
+  const through = async () => request(peer, notice, await dialOffered(route));
+  const stopSummary = offer(false);
+  t.after(stopSummary);
+  assert.equal((await through()).error, "denied");
+  assert.equal(calls, 0);
+  stopSummary();
+
+  const stopNotice = offer(true);
+  t.after(stopNotice);
+  assert.equal((await through()).error, "denied");
+  assert.equal(calls, 0);
+  peer.lan.activity(phone.id, true);
+  const initial = await through();
+  assert.deepEqual(initial.items, [{ id: "one", activity: "attention" }]);
+  assert.equal((await through()).epoch, initial.epoch);
+  assert.notEqual((await request(peer, notice)).epoch, initial.epoch);
+  assert.equal(peer.lan.snapshot().devices[0].lastSeen, phone.lastSeen);
+
+  inFlight = Promise.withResolvers();
+  const before = calls;
+  const late = through();
+  for (let i = 0; i < 50 && calls === before; i++) await delay(10);
+  assert.ok(calls > before);
+  peer.lan.activity(phone.id, false);
+  inFlight.resolve();
+  assert.equal((await late).error, "denied");
+  inFlight = null;
+  peer.lan.activity(phone.id, true);
+  stopNotice();
+  const reopened = offer(true);
+  t.after(reopened);
+  assert.notEqual((await through()).epoch, initial.epoch);
 });
 
 test("desktop relay verifies the outer certificate fingerprint before the upgrade", async t => {

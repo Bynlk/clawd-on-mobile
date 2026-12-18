@@ -53,6 +53,7 @@ internal object BackgroundAlertsRuntime {
     val visibility: StateFlow<Visibility> = mutableVisibility
     private val mutableRun = MutableStateFlow(BackgroundAlertRun.Off)
     val run: StateFlow<BackgroundAlertRun> = mutableRun
+    val relayRoutes = RelayRoutes()
 
     fun visible(token: Any, open: Boolean) {
         if (open) activities.add(token) else activities.remove(token)
@@ -192,11 +193,15 @@ class BackgroundAlertsService : Service() {
     private suspend fun observe() {
         val slots = Semaphore(4)
         val vault = LanVault(application)
-        LanVault.revisions.combine(BackgroundAlertsRuntime.visibility) { revision, visibility -> revision to visibility }
+        val relayRoutes = BackgroundAlertsRuntime.relayRoutes
+        combine(LanVault.revisions, BackgroundAlertsRuntime.visibility, relayRoutes.changes) { revision, visibility, routes ->
+            Triple(revision, visibility, routes)
+        }
             .onEach { notices.cancel(BACKGROUND_ALERT_ID) }
-            .collectLatest { (revision, visibility) ->
+            .collectLatest { (revision, visibility, routes) ->
                 if (visibility.open) return@collectLatest
-                fun current() = LanVault.revisions.value == revision && BackgroundAlertsRuntime.visibility.value == visibility
+                fun current() = LanVault.revisions.value == revision && BackgroundAlertsRuntime.visibility.value == visibility &&
+                    relayRoutes.current === routes
                 fun allowed(): Boolean {
                     if (canNotify()) return true
                     stopMonitoring()
@@ -219,7 +224,7 @@ class BackgroundAlertsService : Service() {
                         while (isActive && current() && allowed()) {
                             val result = slots.withPermit {
                                 if (!current() || !allowed()) return@launch
-                                withContext(Dispatchers.IO) { runCatching { client.noticeState(peer) } }
+                                withContext(Dispatchers.IO) { runCatching { client.noticeState(peer, routes[peer.pin]) } }
                             }
                             LanVault.withStableRevision {
                                 if (isActive && current() && allowed()) {

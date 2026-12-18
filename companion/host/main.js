@@ -63,11 +63,12 @@ async function chooseDesktopRelay(win, current) {
   catch { throw new Error("Invalid relay configuration"); }
   const review = await dialog.showMessageBox(win, {
     type: "warning", cancelId: 0, defaultId: 0,
-    buttons: zh ? ["取消", "启用"] : ["Cancel", "Enable"],
-    message: zh ? "通过此中继提供获准手机的会话摘要？" : "Use this relay for summaries on paired, authorized phones?",
+    buttons: zh ? ["取消", "仅摘要", "摘要与后台提醒"] : ["Cancel", "Summaries only", "Summaries and background alerts"],
+    message: zh ? "通过此中继向获准手机提供哪些信息？" : "What may paired, authorized phones read through this relay?",
     detail: endpoint.hostname + ":" + endpoint.port + "\nSHA-256 · " + endpoint.fingerprint,
   });
-  return review.response === 1 && current() ? endpoint : null;
+  return [1, 2].includes(review.response) && current()
+    ? { ...endpoint, backgroundNotices: review.response === 2 } : null;
 }
 
 function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessions, readRuntime, pending,

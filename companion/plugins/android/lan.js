@@ -421,7 +421,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     });
   }
 
-  function handleNoticeState(device) {
+  function handleNoticeState(device, epochs = noticeEpochs) {
     return readWorkState(device, noticeRequests, requestNoticeState, response => {
       if (response?.ok !== true || !Array.isArray(response.items) || response.items.length > 64) {
         return failure("unavailable");
@@ -434,8 +434,8 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
         seenIds.add(row.id);
         items.push({ id: row.id, activity: row.activity });
       }
-      let epoch = noticeEpochs.get(device);
-      if (!epoch) noticeEpochs.set(device, epoch = random(16));
+      let epoch = epochs.get(device);
+      if (!epoch) epochs.set(device, epoch = random(16));
       return { v: 1, ok: true, epoch, items };
     });
   }
@@ -544,17 +544,19 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     return response;
   }
 
-  function relaySummary(req) {
-    if (req?.v !== 1 || req.op !== "sync" || !secret(req.key) || Object.keys(req).length !== 3) {
+  function relayRead(req, stateEpochs) {
+    if (req?.v !== 1 || !secret(req.key) || Object.keys(req).length !== 3
+      || (req.op !== "sync" && !(stateEpochs && req.op === "noticeState"))) {
       return failure("denied");
     }
     const hash = digest(req.key);
     const device = state.devices.find(d => d.hash === hash);
     if (!device) return failure("revoked");
+    if (req.op === "noticeState") return handleNoticeState(device, stateEpochs);
     return { v: 1, ok: true, name, sessions: rowsFor(device), allowed: device.allowed };
   }
 
-  function accept(socket, relayOwner = null) {
+  function accept(socket, relayOwner = null, stateEpochs = null) {
     const buffer = Buffer.alloc(LIMIT);
     let length = 0;
     socket.on("error", () => socket.destroy());
@@ -571,7 +573,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
       let response;
       try {
         if (relayOwner && relayOwner !== server) return socket.destroy();
-        response = relayOwner ? relaySummary(request) : await handle(request);
+        response = await (relayOwner ? relayRead(request, stateEpochs) : handle(request));
       } catch {
         response = request?.op === "send" ? { v: 1, ok: true, status: "unknown" } : failure("busy");
       }
@@ -592,11 +594,12 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     socket.once("close", () => { clearTimeout(deadline); sockets.delete(socket); });
   }
 
-  function relayAcceptor() {
+  function relayAcceptor(backgroundNotices = false) {
     const owner = server;
     if (!owner) throw new Error("LAN inactive");
+    const stateEpochs = backgroundNotices === true ? new WeakMap() : null;
     const inner = tls.createServer({ key: state.key, cert: state.cert, minVersion: "TLSv1.2", handshakeTimeout: 5000 },
-      socket => accept(socket, owner));
+      socket => accept(socket, owner, stateEpochs));
     return tunnel => {
       if (server !== owner || tunnel.destroyed || sockets.size >= 32) return false;
       trackSocket(tunnel);

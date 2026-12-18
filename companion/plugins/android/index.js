@@ -21,9 +21,11 @@ async function requestHost(send, request, signal) {
 // Loading the extension does not open a socket or read a profile.
 let lan;
 let stopRelay;
+let relayNotices = false;
 function closeRelay() {
   stopRelay?.();
   stopRelay = undefined;
+  relayNotices = false;
 }
 let queue = Promise.resolve();
 serve((message, send) => {
@@ -31,7 +33,7 @@ serve((message, send) => {
   const { op, host, id, allowed, rows } = message;
   const emit = (value, failed = false) => {
     if (!value?.running) closeRelay();
-    send({ type: "android:state", value: value ? { ...value, relayActive: Boolean(stopRelay) } : null, failed });
+    send({ type: "android:state", value: value ? { ...value, relayActive: Boolean(stopRelay), relayNotices } : null, failed });
   };
   queue = queue.then(async () => {
     if (op === "response") {
@@ -52,7 +54,9 @@ serve((message, send) => {
       await lan.stop();
     } else if (op === "relayStart") {
       closeRelay();
-      stopRelay = require("../../relay/desktop").offerSummaries(message.endpoint, lan.relayAcceptor());
+      const notices = message.endpoint?.backgroundNotices === true;
+      stopRelay = require("../../relay/desktop").offerSummaries(message.endpoint, lan.relayAcceptor(notices));
+      relayNotices = notices;
       emit(lan.snapshot());
     } else if (op === "relayStop") {
       closeRelay();

@@ -203,12 +203,12 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
         addProperty("key", peer.key)
     }))
 
-    fun noticeState(peer: LanCredentials): BackgroundNoticeState = parseBackgroundNoticeState(transmit(peer,
+    fun noticeState(peer: LanCredentials, path: RelayPath? = null): BackgroundNoticeState = parseBackgroundNoticeState(transmit(peer,
         JsonObject().apply {
             addProperty("v", 1)
             addProperty("op", "noticeState")
             addProperty("key", peer.key)
-        }))
+        }, path?.endpointFor(peer)))
 
     fun questions(peer: LanCredentials, kind: DecisionKind = DecisionKind.Question): List<PhoneQuestion> = when (kind) {
         DecisionKind.Question -> parsePhoneQuestions(transmit(peer, questionRequest(peer, "questions")))

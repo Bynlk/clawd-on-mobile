@@ -54,7 +54,8 @@ private suspend fun readRelayFile(resolver: ContentResolver, uri: Uri): RelayImp
 private class RelayProposal(val target: Any, val imported: RelayImport)
 
 @Composable
-internal fun DeviceRelayControl(lan: LanController, device: LanDevice, label: String, active: () -> Boolean) {
+internal fun DeviceRelayControl(lan: LanController, device: LanDevice, label: String,
+    relayed: Boolean, active: () -> Boolean) {
     val id = device.id
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -99,14 +100,14 @@ internal fun DeviceRelayControl(lan: LanController, device: LanDevice, label: St
         }
     }
     val target = lan.relayTarget(id)
-    if (lan.usesRelay(id)) {
+    if (relayed) {
         Text(stringResource(R.string.device_relay_active))
         OutlinedButton(onClick = {
             if (pageActive() && target != null && lan.relayTarget(id) === target) lan.disableRelay(id, target)
         }, enabled = target != null, modifier = Modifier.testTag("device-relay-stop")) {
             Text(stringResource(R.string.device_relay_stop))
         }
-    } else if (target != null) {
+    } else if (target != null && device.status != LanStatus.Revoked) {
         OutlinedButton(onClick = {
             if (pageActive() && lifecycle.currentState == Lifecycle.State.RESUMED && lan.relayTarget(id) === target &&
                 reading == null && pickerTarget == null && proposal == null
@@ -122,7 +123,7 @@ internal fun DeviceRelayControl(lan: LanController, device: LanDevice, label: St
     }
     if (rejected) Text(stringResource(R.string.device_relay_invalid), color = MaterialTheme.colorScheme.error)
     proposal?.let { candidate ->
-        if (!pageActive() || target !== candidate.target || lan.usesRelay(id)) {
+        if (!pageActive() || target !== candidate.target || relayed) {
             SideEffect { if (proposal === candidate) proposal = null }
         } else {
             RelayConfirmation(label, device.code, candidate.imported.endpoint, onClose = {

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="background_alert_title">后台会话提醒</string>
-    <string name="background_alert_explanation">离开 Clawd 后，在线时约每 30 秒检查已开启工作状态共享的电脑。提醒不展示电脑名称或会话内容。</string>
+    <string name="background_alert_explanation">离开 Clawd 后，在线时约每 30 秒检查已授权的电脑。使用中继时，还需在电脑上为中继启用后台提醒。提醒不展示电脑名称或会话内容。</string>
     <string name="background_alert_running">后台会话提醒已开启</string>
     <string name="background_alert_running_body">离开 Clawd 后开始检查，可在这里停止。</string>
     <string name="background_alert_status_channel">后台提醒运行状态</string>

@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 
 private fun LanSession.activeReply(now: Long) =
@@ -162,6 +163,7 @@ internal fun DevicesPage(
     }
     var forgetting by remember(lan) { mutableStateOf<DeviceRemovalRequest?>(null) }
     var questionTarget by remember(lan) { mutableStateOf<Pair<String, DecisionKind>?>(null) }
+    val relayRoutes by lan.relayChanges.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lan, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -179,12 +181,13 @@ internal fun DevicesPage(
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         lan.devices.forEach { device ->
             key(device.id) {
+                val relayed = device.id in relayRoutes
                 DeviceCard(Modifier.testTag("device-card")) {
                     DeviceStatus(device, labels.getValue(device.id))
                     DeviceActions(
                         status = device.status,
                         enabled = !lan.busy,
-                        allowRemove = !lan.usesRelay(device.id),
+                        allowRemove = !relayed,
                         refresh = { if (!lan.busy) lan.refresh() },
                         remove = {
                             if (!lan.busy && !lan.usesRelay(device.id) && lan.pairingLoad == PairingLoad.Ready) {
@@ -192,11 +195,11 @@ internal fun DevicesPage(
                             }
                         },
                     )
-                    DeviceRelayControl(lan, device, labels.getValue(device.id), active = {
+                    DeviceRelayControl(lan, device, labels.getValue(device.id), relayed, active = {
                         active() && forgetting == null && lan.pending == null &&
                             lan.error == null && questionTarget == null
                     })
-                    if (lan.canReadQuestions(device.id)) {
+                    if (!relayed && lan.canReadQuestions(device.id)) {
                         fun openRequest(kind: DecisionKind) {
                             if (active() && lifecycle.currentState == Lifecycle.State.RESUMED &&
                                 forgetting == null && lan.pending == null && lan.error == null &&

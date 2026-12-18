@@ -45,6 +45,36 @@ private class RelayPeer : AutoCloseable {
 }
 
 class RelayTransportTest {
+    @Test(timeout = 40_000) fun anonymousBackgroundRouteRequiresTheSamePairingAndBothSettings() {
+        RelayPeer().use { desktop ->
+            val client = LanClient(allowLoopback = true)
+            val invite = client.parse(desktop.invite)
+            val phone = invite.credentials()
+            client.pair(phone, invite, "Test phone")
+            desktop.command("grant")
+            desktop.command("activity")
+            val direct = client.noticeState(phone)
+            val routes = RelayRoutes()
+            routes.enable(phone, desktop.route())
+            val route = routes.current[phone.pin]
+            val wrongPairing = LanCredentials(phone.host, phone.port, phone.pin, phone.name, "0".repeat(64))
+            assertThrows(RelayIdentityFailure::class.java) { client.noticeState(wrongPairing, route) }
+            desktop.command("arm")
+            assertEquals("denied", assertThrows(LanFailure::class.java) { client.noticeState(phone, route) }.reason)
+            desktop.command("armNotices")
+            val via = client.noticeState(phone, route)
+            assertEquals(direct.items, via.items)
+            assertNotEquals(direct.epoch, via.epoch)
+            desktop.command("denyActivity")
+            desktop.command("armNotices")
+            assertEquals("denied", assertThrows(LanFailure::class.java) { client.noticeState(phone, route) }.reason)
+            desktop.command("activity")
+            routes.disable(phone.pin)
+            assertTrue(routes.current.isEmpty())
+            assertEquals(direct.items, client.noticeState(phone).items)
+        }
+    }
+
     @Test(timeout = 40_000) fun pairedDesktopKeepsIndependentPinsAndPermissionsOverRelay() {
         RelayPeer().use { desktop ->
             val client = LanClient(allowLoopback = true)

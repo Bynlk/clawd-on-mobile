@@ -14,7 +14,8 @@ async function main() {
   const base = path.join(__dirname, "../.work");
   fs.mkdirSync(base, { recursive: true });
   const dir = fs.mkdtempSync(path.join(base, "relay-peer-"));
-  const lan = createLan({ dir, allowLoopback: true });
+  const lan = createLan({ dir, allowLoopback: true, requestNoticeState: () =>
+    ({ ok: true, items: [{ id: "one", activity: "attention" }] }) });
   const cert = relayCertificate();
   const relay = createRelay(cert);
   const route = crypto.randomBytes(16).toString("hex");
@@ -24,6 +25,7 @@ async function main() {
     const port = await relay.listen();
     await lan.start(host);
     const accept = lan.relayAcceptor();
+    const acceptNotices = lan.relayAcceptor(true);
     const pin = new crypto.X509Certificate(cert.cert).fingerprint256.replaceAll(":", "").toLowerCase();
     const { text } = (await lan.invite()).invite;
     console.log(JSON.stringify({ port, pin, route, secret: dial, invite: text }));
@@ -38,9 +40,18 @@ async function main() {
       case "deny":
         lan.grant(phone, false);
         break;
+      case "activity":
+        lan.activity(phone, true);
+        break;
+      case "denyActivity":
+        lan.activity(phone, false);
+        break;
       case "arm":
+      case "armNotices":
         connectRelay({ port, route, role: "offer", secret: offer, ca: cert.cert, fingerprint: pin })
-          .then(socket => { if (!accept(socket)) socket.destroy(); }).catch(() => {});
+          .then(socket => {
+            if (!(action === "arm" ? accept : acceptNotices)(socket)) socket.destroy();
+          }).catch(() => {});
         await delay(100);
         break;
       case "revoke":

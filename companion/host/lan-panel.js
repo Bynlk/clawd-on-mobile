@@ -47,8 +47,9 @@
       "Disable approvals", "Send to this phone", "Approval was not shared. Check the request on the computer."],
   };
   const relayLabels = {
-    zh: ["自部署中继", "已开启，等待已配对手机连接。本次运行有效。", "导入配置并启用", "停止中继"],
-    en: ["Self-hosted relay", "Enabled for this run, waiting for a paired phone.", "Import configuration and enable", "Stop relay"],
+    zh: ["自部署中继", "本次运行提供获准会话摘要。", "导入配置并启用", "停止中继", "本次运行提供获准摘要和匿名后台状态。"],
+    en: ["Self-hosted relay", "Authorized summaries for this run.", "Import configuration and enable", "Stop relay",
+      "Authorized summaries and anonymous background status for this run."],
   };
   let chatDevice;
   let choosing;
@@ -98,9 +99,9 @@
       }
     } else {
       button(row(lan.name, lan.host + ":" + lan.port), stop, "stop", () => act({ op: "stop" }));
-      const [relay, relayDescription, startRelay, stopRelay] =
+      const [relay, relayDescription, startRelay, stopRelay, relayNotices] =
         relayLabels[core.state.snapshot?.lang] || relayLabels.en;
-      button(row(relay, lan.relayActive ? relayDescription : ""),
+      button(row(relay, lan.relayActive ? (lan.relayNotices ? relayNotices : relayDescription) : ""),
         lan.relayActive ? stopRelay : startRelay, "relay",
         () => act({ op: lan.relayActive ? "relayStop" : "relayStart" }));
       const pairing = row(invite, instructions);
