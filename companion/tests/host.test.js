@@ -15,7 +15,8 @@ test("generated host limits IPC to the settings main frame and runs only the bun
   const src = path.join(root, "src");
   const read = name => fs.readFileSync(path.join(src, name), "utf8");
   assert.ok(added.includes("src/companion/plugins/android/lan.js"));
-  assert.match(read("main.js"), /__clawdHost.start\(\{ ipcMain, getSettingsWindow, readSessions: \(\) => _state\.buildSessionSnapshot\(\), readRuntime: id => sessions\.get\(id\), pending: \(\) => pendingPermissions \}\)/);
+  assert.match(read("main.js"), /__clawdHost.start\(\{ ipcMain, getSettingsWindow, readSessions: \(\) => _state\.buildSessionSnapshot\(\), readRuntime: id => sessions\.get\(id\), pending: \(\) => pendingPermissions, isPermissionEntryLive \}\)/);
+  assert.match(read("main.js"), /\.concat\(__clawdHost\?\.approvalClients\(\) \?\? \[\]\)/);
   assert.doesNotMatch(read("main.js"), /__clawdHost\.(snapshot|clients|visual)/);
   const { attach } = require(path.join(src, "companion/main"));
   const { createRuntime } = require(path.join(src, "companion/host/runtime"));

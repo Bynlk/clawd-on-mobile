@@ -7,6 +7,7 @@ const { EventEmitter } = require("node:events");
 const vm = require("node:vm");
 const { createApprovalBinder } = require("../host/approval-binding");
 const { createApprovalInbox } = require("../host/approval-inbox");
+const { createMobileQuestions } = require("../host/mobile-questions");
 
 // Load only the pinned permission logic. No working-tree sources, real
 // Electron, settings, hooks, filesystem adapters, network or CLI processes.
@@ -115,6 +116,54 @@ function inboxHarness(t) {
 
 const turn = () => new Promise(resolve => setImmediate(resolve));
 const upstreamDecision = entry => JSON.parse(entry.replies[0]).hookSpecificOutput.decision;
+
+test("desktop explicitly shares one live local single-choice question with one paired phone", async t => {
+  const h = harness();
+  const a = "a".repeat(32), b = "b".repeat(32);
+  const first = "00000000-0000-0000-0000-000000000001";
+  const second = "00000000-0000-0000-0000-000000000002";
+  const devices = new Map([[a, { lease: Symbol() }], [b, { lease: Symbol() }]]);
+  const rows = [first, second].map(id => ({ id, rawSessionId: id, agentId: "claude-code", cwd: "/fixture/same" }));
+  const sessions = new Map(rows.map(row => [row.id, { ...row, agentPid: 123, pidReachable: true }]));
+  const mobile = createMobileQuestions({ ...h.deps, readSessions: () => ({ sessions: rows }),
+    readRuntime: id => sessions.get(id), recipient: id => devices.get(id) });
+  t.after(() => mobile.enable(false));
+  const list = deviceId => mobile.request({ op: "questions", deviceId }).items;
+  assert.deepEqual(mobile.clients(), []);
+  assert.deepEqual(list(a), []);
+  mobile.enable(true);
+  h.others.push(...mobile.clients());
+  const original = h.start(first, true);
+  const sameTitle = h.start(second, true);
+  await turn();
+  const [left, right] = mobile.local();
+  assert.equal(left.question, right.question);
+  assert.notEqual(left.sessionCode, right.sessionCode);
+  assert.deepEqual(list(a), []);
+  assert.equal(await mobile.share(left.id, a, async () => false, () => true), false);
+  assert.equal(await mobile.share(left.id, a, async () => {
+    devices.set(a, { lease: Symbol() });
+    return true;
+  }, () => true), false);
+  assert.equal(await mobile.share(left.id, b, async () => true, () => true), true);
+  assert.equal(await mobile.share(right.id, b, async () => true, () => true), false);
+  assert.deepEqual(list(a), []);
+  assert.deepEqual(list(b).map(item => item.id), [left.id]);
+  const answer = (deviceId, requestId, choice = 1) =>
+    mobile.request({ op: "answerQuestion", deviceId, requestId, choice });
+  assert.equal(answer(a, left.id).ok, false);
+  assert.equal(answer(b, left.id, 2).ok, false);
+  assert.deepEqual(answer(b, left.id), { ok: true, status: "accepted" });
+  assert.equal(answer(b, left.id).ok, false);
+  await turn();
+  assert.equal(upstreamDecision(original).updatedInput.answers["same question"], "B");
+  assert.equal(sameTitle.replies.length, 0);
+  assert.equal(await mobile.share(right.id, b, async () => true, () => true), true);
+  mobile.revoke(b);
+  assert.equal(answer(b, right.id).ok, false);
+  assert.deepEqual(list(b), []);
+  assert.equal(sameTitle.replies.length, 0);
+});
 
 test("one-shot access and response use the exact upstream request, including identical cards", async t => {
   const { start, inbox, a, b, epochA, epochB } = inboxHarness(t);

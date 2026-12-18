@@ -14,7 +14,11 @@ function control(input) {
   const { op, host, id, allowed } = input || {};
   if (op === "start" && interfaces().includes(host)) return { op, host };
   if (op === "stop" || op === "invite" || op === "retrySave") return { op };
+  if (op === "questionsEnabled" && typeof allowed === "boolean") return { op, allowed };
   if (typeof id === "string" && /^[a-f0-9]{32}$/.test(id)) {
+    if (op === "shareQuestion" && typeof input.requestId === "string" && /^[a-f0-9]{32}$/.test(input.requestId)) {
+      return { op, id, requestId: input.requestId };
+    }
     if (op === "revoke" || op === "clearReply") return { op, id };
     if (op === "chat" && [null, "read", "write"].includes(input.mode) &&
         typeof input.sessionId === "string" && /^[a-f0-9]{64}$/.test(input.sessionId)) {

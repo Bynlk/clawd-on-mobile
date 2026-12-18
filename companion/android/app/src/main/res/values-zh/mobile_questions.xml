@@ -1,0 +1,12 @@
+<resources>
+    <string name="mobile_questions_open">待答提问</string>
+    <string name="mobile_questions_explanation">选择一项，再确认将回答发给电脑。</string>
+    <string name="mobile_questions_loading">正在读取待答提问…</string>
+    <string name="mobile_questions_empty">没有分享给此手机的提问。可在电脑上分享待答提问。</string>
+    <string name="mobile_questions_unavailable">手机当前无法回答，请在电脑上核对。</string>
+    <string name="mobile_questions_sending">正在提交回答…</string>
+    <string name="mobile_questions_accepted">电脑已接收回答。</string>
+    <string name="mobile_questions_unknown">回答可能已送达。再次回答前请在电脑上核对。</string>
+    <string name="mobile_questions_confirm">确认回答</string>
+    <string name="mobile_questions_close">关闭</string>
+</resources>

@@ -193,6 +193,62 @@ internal class LanController(
         private set
     private val ready get() = pairingLoad == PairingLoad.Ready
     private var foreground = false
+    private var questionGeneration = Any()
+    private val attemptedQuestions = mutableMapOf<Pair<String, String>, Long>()
+
+    fun canReadQuestions(id: String): Boolean = questionPeer(id) != null
+
+    private fun questionPeer(id: String): LanCredentials? {
+        if (!foreground || busy || !ready) return null
+        val device = devices.singleOrNull { it.id == id } ?: return null
+        if (device.status != LanStatus.Online || !device.allowed) return null
+        return peers.singleOrNull { it.pin == id }
+    }
+
+    private fun expireQuestionAttempts(now: Long) {
+        attemptedQuestions.entries.removeAll { (_, deadline) -> deadline <= now }
+    }
+
+    suspend fun questions(id: String): List<PhoneQuestion>? {
+        val peer = questionPeer(id) ?: return null
+        val generation = questionGeneration
+        val revision = pairingRevision()
+        val cards = try {
+            withContext(Dispatchers.IO) { client.questions(peer) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            return null
+        }
+        if (questionPeer(id) !== peer || generation !== questionGeneration || revision != pairingRevision()) return null
+        expireQuestionAttempts(android.os.SystemClock.elapsedRealtime())
+        return cards.filterNot { (id to it.id) in attemptedQuestions }
+    }
+
+    suspend fun answerQuestion(id: String, request: PhoneQuestion, choice: Int): QuestionAnswer {
+        val peer = questionPeer(id) ?: return QuestionAnswer.Unavailable
+        if (choice !in request.options.indices) return QuestionAnswer.Unavailable
+        val generation = questionGeneration
+        val revision = pairingRevision()
+        val now = android.os.SystemClock.elapsedRealtime()
+        expireQuestionAttempts(now)
+        val key = id to request.id
+        if (key in attemptedQuestions || attemptedQuestions.size >= 64) return QuestionAnswer.Unavailable
+        attemptedQuestions[key] = now + 60_000L
+        val outcome = try {
+            withContext(Dispatchers.IO) { client.answerQuestion(peer, request.id, choice) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: LanFailure) {
+            if (error.reason in setOf("denied", "revoked", "offline", "untrusted")) QuestionAnswer.Unavailable
+            else QuestionAnswer.Unknown
+        } catch (_: Exception) {
+            QuestionAnswer.Unknown
+        }
+        if (questionPeer(id) !== peer || generation !== questionGeneration || revision != pairingRevision())
+            return QuestionAnswer.Unknown
+        return outcome
+    }
     private var polling: Job? = null
     private val recovery = LanRecovery()
     // The optional observation hook stays independent of the user preference.
@@ -304,6 +360,7 @@ internal class LanController(
 
     fun stop() {
         foreground = false
+        questionGeneration = Any()
         resetNotices()
         polling?.cancel()
         expiry?.cancel()

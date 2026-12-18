@@ -30,8 +30,8 @@ function singleQuestion(entry) {
 // These dependencies belong to the desktop host. A renderer or phone cannot
 // supply the source identity, grant epoch, supported operation view, or clock.
 function createApprovalInbox({ pending, isPermissionEntryLive, targetOf, grantOf,
-  describeApproval = () => null, now = () => performance.now(), ttl = 60_000 }) {
-  if (![pending, isPermissionEntryLive, targetOf, grantOf, describeApproval, now].every(fn => typeof fn === "function")
+  describeApproval = () => null, now = () => performance.now(), ttl = 60_000, onChange = () => {} }) {
+  if (![pending, isPermissionEntryLive, targetOf, grantOf, describeApproval, now, onChange].every(fn => typeof fn === "function")
     || !Number.isSafeInteger(ttl) || ttl < 1 || ttl > 60_000) throw new TypeError("Invalid approval inbox dependencies");
 
   const records = new Map();
@@ -42,6 +42,10 @@ function createApprovalInbox({ pending, isPermissionEntryLive, targetOf, grantOf
   });
   const bind = createApprovalBinder({ client, pending, isPermissionEntryLive });
 
+  function changed() {
+    try { onChange(); } catch { /* Observer does not own a decision. */ }
+  }
+
   function finish(record, decision = null) {
     if (records.get(record.id) !== record) return false;
     records.delete(record.id);
@@ -49,6 +53,7 @@ function createApprovalInbox({ pending, isPermissionEntryLive, targetOf, grantOf
     record.signal.removeEventListener("abort", record.abort);
     record.binding.invalidate();
     record.resolve(decision);
+    changed();
     return true;
   }
 
@@ -86,6 +91,7 @@ function createApprovalInbox({ pending, isPermissionEntryLive, targetOf, grantOf
       signal.addEventListener("abort", record.abort, { once: true });
       retained = true;
       if (signal.aborted) finish(record);
+      else changed();
       return result.promise;
     } catch { return null; }
     finally { if (!retained) binding.invalidate(); }
@@ -110,8 +116,8 @@ function createApprovalInbox({ pending, isPermissionEntryLive, targetOf, grantOf
     } catch { return null; }
   }
 
-  function localRequests() {
-    return [...records.values()].filter(live)
+  function localRequests(includeShared = true) {
+    return [...records.values()].filter(record => live(record) && (includeShared || !record.share))
       .map(({ id, kind, target, view }) => ({ id, kind, target, ...view }));
   }
 
@@ -121,6 +127,7 @@ function createApprovalInbox({ pending, isPermissionEntryLive, targetOf, grantOf
     const epoch = grant(device);
     if (!epoch || !live(record) || record.share) return false;
     record.share = { device, epoch };
+    changed();
     return true;
   }
 

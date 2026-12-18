@@ -1,0 +1,12 @@
+<resources>
+    <string name="mobile_questions_open">Shared questions</string>
+    <string name="mobile_questions_explanation">Choose one answer, then confirm to send it to the computer.</string>
+    <string name="mobile_questions_loading">Checking for questions…</string>
+    <string name="mobile_questions_empty">No questions shared with this phone. Share a pending question from the computer.</string>
+    <string name="mobile_questions_unavailable">The question is unavailable here. Check the computer.</string>
+    <string name="mobile_questions_sending">Sending the answer…</string>
+    <string name="mobile_questions_accepted">The computer accepted your answer.</string>
+    <string name="mobile_questions_unknown">The answer may have reached the computer. Check there before answering again.</string>
+    <string name="mobile_questions_confirm">Confirm answer</string>
+    <string name="mobile_questions_close">Close</string>
+</resources>

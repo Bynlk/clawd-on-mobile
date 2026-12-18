@@ -50,6 +50,24 @@ private class LanPeer : AutoCloseable {
 class LanClientTest {
     private val client = LanClient(allowLoopback = true)
 
+    @Test(timeout = 60_000) fun sharedQuestionRequiresAnAuthorizedPinnedPhoneAndSingleAnswer() {
+        LanPeer().use { fixture ->
+            val invite = client.parse(fixture.decode())
+            val phone = invite.credentials()
+            client.pair(phone, invite, "Test phone")
+            assertEquals("denied", assertThrows(LanFailure::class.java) { client.questions(phone) }.reason)
+            fixture.command("grant")
+            val card = client.questions(phone).single()
+            assertEquals("bbbbbbbb", card.sessionCode)
+            assertEquals("Choose one", card.question)
+            assertEquals("Second option", card.options[1].description)
+            assertEquals("denied", assertThrows(LanFailure::class.java) { client.answerQuestion(phone, card.id, 0) }.reason)
+            assertEquals(QuestionAnswer.Accepted, client.answerQuestion(phone, card.id, 1))
+            assertEquals("denied", assertThrows(LanFailure::class.java) { client.answerQuestion(phone, card.id, 1) }.reason)
+            assertTrue(client.questions(phone).isEmpty())
+        }
+    }
+
     @Test(timeout = 60_000) fun backgroundNoticeStateRequiresWorkSharingAndRotatesBaseline() {
         LanPeer().use { fixture ->
             val invite = client.parse(fixture.decode())

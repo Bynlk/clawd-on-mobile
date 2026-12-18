@@ -105,8 +105,8 @@ function fixture(t) {
   const dir = fs.mkdtempSync(path.join(base, "lan-test-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   let time = Date.now();
-  function create(onChange, codec, requestChat, requestPet, requestNoticeState) {
-    const server = createLan({ dir, codec, onChange, requestChat, requestPet, requestNoticeState,
+  function create(onChange, codec, requestChat, requestPet, requestNoticeState, requestQuestion) {
+    const server = createLan({ dir, codec, onChange, requestChat, requestPet, requestNoticeState, requestQuestion,
       allowLoopback: true, now: () => time });
     t.after(() => server.stop());
     return server;
@@ -342,9 +342,9 @@ test("legacy summary grants never imply activity, explicit consent survives rest
   assert.deepEqual((await request(nextPeer, sync(phone))).sessions, [active]);
 });
 
-async function replyFixture(t, requestChat, requestPet, requestNoticeState) {
+async function replyFixture(t, requestChat, requestPet, requestNoticeState, requestQuestion) {
   const { create, dir, advance } = fixture(t);
-  const lan = create(undefined, undefined, requestChat, requestPet, requestNoticeState);
+  const lan = create(undefined, undefined, requestChat, requestPet, requestNoticeState, requestQuestion);
   const peer = await lan.start(host);
   const a = key(), b = key();
   for (const phone of [a, b]) {
@@ -357,6 +357,34 @@ async function replyFixture(t, requestChat, requestPet, requestNoticeState) {
   lan.setSessions([row]);
   return { lan, peer, a, b, id, second, row, reply, dir, advance };
 }
+
+test("pinned LAN carries only scoped question cards and a bounded decision index", async t => {
+  const requests = [];
+  const requestId = "a".repeat(32);
+  const card = { id: requestId, sessionId: "f".repeat(64), question: "Choose", options: [
+    { label: "A" }, { label: "B", description: "Second choice" },
+  ] };
+  const { lan, peer, a, b, id, second } = await replyFixture(t, undefined, undefined, undefined, command => {
+    requests.push(command);
+    if (command.deviceId !== id) return { ok: true, items: [] };
+    if (command.op === "questions") return { ok: true, items: [{ ...card, hidden: "private" }] };
+    return { ok: true, status: "accepted" };
+  });
+  const list = key => request(peer, { v: 1, op: "questions", key });
+  const answer = (key, choice) => request(peer, { v: 1, op: "answerQuestion", key, requestId, choice });
+  assert.equal((await list(a)).error, "denied");
+  lan.grant(id, true);
+  lan.grant(second.id, true);
+  assert.deepEqual((await list(a)).items, [card]);
+  assert.deepEqual((await list(b)).items, []);
+  assert.equal((await answer(a, 8)).error, "invalid");
+  assert.equal((await answer(a, 1)).status, "accepted");
+  assert.deepEqual(requests, [{ op: "questions", deviceId: id }, { op: "questions", deviceId: second.id },
+    { op: "answerQuestion", deviceId: id, requestId, choice: 1 }]);
+  lan.grant(id, false);
+  assert.equal((await answer(a, 1)).error, "denied");
+  assert.equal(requests.length, 3);
+});
 
 test("single reply is scoped to one phone, immutable, body-free in storage and snapshots", async t => {
   const { lan, peer, a, b, id, second, row, reply, dir } = await replyFixture(t);

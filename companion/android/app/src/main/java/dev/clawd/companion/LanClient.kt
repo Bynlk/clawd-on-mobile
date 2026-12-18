@@ -210,6 +210,24 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
             addProperty("key", peer.key)
         }))
 
+    fun questions(peer: LanCredentials): List<PhoneQuestion> =
+        parsePhoneQuestions(transmit(peer, questionRequest(peer, "questions")))
+
+    fun answerQuestion(peer: LanCredentials, id: String, choice: Int): QuestionAnswer {
+        require(questionId.matches(id) && choice in 0..7)
+        val response = transmit(peer, questionRequest(peer, "answerQuestion").apply {
+            addProperty("requestId", id)
+            addProperty("choice", choice)
+        })
+        return if (response.get("status")?.toString() == "\"accepted\"") QuestionAnswer.Accepted else QuestionAnswer.Unknown
+    }
+
+    private fun questionRequest(peer: LanCredentials, operation: String) = JsonObject().apply {
+        addProperty("v", 1)
+        addProperty("op", operation)
+        addProperty("key", peer.key)
+    }
+
     // A replacement address never authorizes a new phone or replaces the trusted identity.
     fun reconnect(peer: LanCredentials, invite: LanInvite): LanReconnect {
         if (invite.pin != peer.pin) throw LanFailure("untrusted")

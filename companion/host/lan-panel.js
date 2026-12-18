@@ -5,11 +5,11 @@
     zh: ["局域网", "选择与手机同网的地址。仅在开启后监听。", "开启", "关闭", "生成配对码", "重新生成",
       "在手机的设备页扫码，核对电脑名及 SHA-256 指纹。二维码仅可使用一次，2 分钟内有效。请勿分享。",
       "没有可用的私网 IPv4，请连接 Wi-Fi 后重试。", "操作未完成，请检查地址、端口 39847 和设备状态。",
-      "在线", "离线", "分享会话摘要", "停止分享", "撤销配对", "核对手机上的配对编号。仅分享 Agent、项目名、会话编号和更新时间。手机无法发送或审批。", "确认撤销"],
+      "在线", "离线", "分享会话摘要", "停止分享", "撤销配对", "核对手机上的配对编号。摘要授权不包含发送或审批。", "确认撤销"],
     en: ["Local network", "Select the address on your phone’s network. Listening starts only when enabled.", "Start", "Stop", "Pair phone", "New code",
       "Scan from Devices and compare the computer name and SHA-256 fingerprint. Single use, expires in 2 minutes. Keep private.",
       "Connect to a private IPv4 network and try again.", "Check the address, port 39847 and device status.",
-      "Online", "Offline", "Share session summaries", "Stop sharing", "Unpair", "Match the code on your phone. Only agent, project name, session code and update time. No sending or approvals.", "Confirm removal"],
+      "Online", "Offline", "Share session summaries", "Stop sharing", "Unpair", "Match the code on your phone. Summary access does not allow sending or approvals.", "Confirm removal"],
     ja: ["ローカルネットワーク","スマホと同じネットワークのアドレスを選択。","開始","停止","ペアリング","再発行","端末でスキャンして名前と SHA-256 を照合。2 分間、1 回限り。共有禁止。","プライベート IPv4 に接続してください。","アドレス、ポート 39847 と端末を確認してください。","オンライン","オフライン","概要を共有","共有停止","解除","エージェント、プロジェクト名、識別子、更新日時のみ。送信と承認は不可。","解除を確定"],
     ko: ["로컬 네트워크","휴대폰과 같은 네트워크의 주소를 선택하세요.","시작","중지","휴대폰 연결","새 코드","스캔 후 이름과 SHA-256을 확인하세요. 2분간 1회용이며 공유하지 마세요.","사설 IPv4에 연결하세요.","주소, 포트 39847 및 기기를 확인하세요.","온라인","오프라인","세션 요약 공유","공유 중지","연결 해제","에이전트, 프로젝트 이름, 세션 번호 및 갱신 시간만 공유합니다. 전송과 승인은 불가능합니다.","해제 확인"],
     es: ["Red local","Elige la dirección de la red del móvil.","Iniciar","Detener","Vincular móvil","Nuevo código","Escanea y verifica el nombre y la huella SHA-256. Un solo uso durante 2 minutos. No compartir.","Conéctate a una red IPv4 privada.","Comprueba la dirección, el puerto 39847 y el dispositivo.","En línea","Sin conexión","Compartir resumen","Dejar de compartir","Desvincular","Solo agente, proyecto, identificador y hora. Sin envíos ni aprobaciones.","Confirmar retirada"],
@@ -35,6 +35,12 @@
     ko: ["대화", "세션 선택", "닫기", "읽기", "송수신", "해제", "선택한 세션의 기록과 업데이트를 공유합니다.", "승인 실패. 읽기 전용으로 시도하세요."],
     es: ["Chat en vivo", "Elegir sesión", "Cerrar", "Leer", "Leer y enviar", "Desconectar", "Comparte el historial y las respuestas de la sesión elegida.", "No se pudo autorizar. Prueba solo lectura."],
   };
+  const questionLabels = {
+    zh: ["手机单选提问", "开始接收本机 Claude Code 的单选提问。每条都须指定手机并单独确认。退出后关闭。",
+      "启用转发", "关闭转发", "分享给这部手机", "未分享，提问或接收设备可能已失效。"],
+    en: ["Single-choice questions", "Collect supported questions from local Claude Code. Confirm each question and phone separately. Turns off on quit.",
+      "Enable sharing", "Disable sharing", "Share to this phone", "Not shared. The question or receiving phone may be unavailable."],
+  };
   let chatDevice;
   let choosing;
   let confirmId;
@@ -56,7 +62,10 @@
     }
     const [chat, select, hideChat, read, write, disconnect, hint, chatError] =
       chatLabels[core.state.snapshot?.lang] || chatLabels.en;
+    const [question, questionHint, enableQuestions, disableQuestions, shareQuestion, questionError] =
+      questionLabels[core.state.snapshot?.lang] || questionLabels.en;
     if (state.chatError) row(chat, chatError).descriptionElement.setAttribute("role", "alert");
+    if (state.questionError) row(question, questionError).descriptionElement.setAttribute("role", "alert");
     if (lan?.unsavedRevocation) {
       const messages = {
         zh: ["撤权未保存，当前已限制访问。重启插件后旧权限可能恢复，请在重启前重试。", "重试保存"],
@@ -91,6 +100,9 @@
         box.append(image, code);
         rows.push(box);
       }
+      if (state.questionsAvailable) button(row(question, questionHint),
+        state.questionsEnabled ? disableQuestions : enableQuestions, "questions-enabled",
+        () => act({ op: "questionsEnabled", allowed: !state.questionsEnabled }));
     }
     for (const device of lan?.devices || []) {
       const active = lan.running && device.online;
@@ -102,6 +114,10 @@
         const [title, enable, disable, description] = activityLabels[core.state.snapshot?.lang] || activityLabels.en;
         button(row(title + " · " + device.code, description), device.activity ? disable : enable,
           "activity-" + id, () => act({ op: "activity", id, allowed: !device.activity }));
+      }
+      if (active && device.allowed && state.questionsEnabled) for (const item of state.questionRows ?? []) {
+        button(row(question + " · " + device.code + " · Claude Code " + item.sessionCode, item.question), shareQuestion,
+          "question-" + id + "-" + item.id, () => act({ op: "shareQuestion", id, requestId: item.id }));
       }
       if (lan.running && device.online && device.allowed && state.targets?.length) {
         const expanded = chatDevice === id;

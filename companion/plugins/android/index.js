@@ -35,6 +35,7 @@ serve((message, send) => {
         requestChat: (request, signal) => requestHost(send, request, signal),
         requestPet: (deviceId, signal) => requestHost(send, { op: "pet", deviceId }, signal),
         requestNoticeState: (deviceId, signal) => requestHost(send, { op: "noticeState", deviceId }, signal),
+        requestQuestion: (request, signal) => requestHost(send, request, signal),
         codec: require("./codec").profileCodec(message.profileKey) });
       await lan.start(host, 39847);
     } else if (op === "stop") await lan.stop();

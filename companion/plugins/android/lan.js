@@ -19,6 +19,8 @@ const digest = data => crypto.createHash("sha256").update(data).digest("hex");
 const secret = s => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
 const label = (s, max = 64) => typeof s === "string" && s.trim().length > 0 && s.length <= max
   && s.isWellFormed() && !/[\p{Cc}\p{Cf}\\/]/u.test(s);
+const labelText = (s, max) => typeof s === "string" && s.length > 0 && s.length <= max && s === s.trim()
+  && s.isWellFormed() && !/[\p{Cc}\p{Cf}]/u.test(s);
 const failure = error => ({ v: 1, ok: false, error });
 const cursor = s => typeof s === "string" && /^[0-9a-f]{48}$/.test(s);
 const validText = (s, limit) => typeof s === "string" && s.length <= limit && s.trim().length > 0
@@ -116,7 +118,7 @@ function summaries(rows, withActivity = false) {
 }
 
 function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date.now, codec, requestChat, requestPet,
-  requestNoticeState }) {
+  requestNoticeState, requestQuestion }) {
   const file = path.join(dir, "lan.json");
   const name = label(os.hostname()) ? os.hostname() : "Clawd";
   const sockets = new Set();
@@ -438,6 +440,58 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     });
   }
 
+  async function handleQuestion(req, device) {
+    const { op, requestId, choice } = req;
+    const answer = op === "answerQuestion";
+    if (!device) return failure("revoked");
+    if (!device.allowed) return failure("denied");
+    if (!online(device)) return failure("offline");
+    if (!requestQuestion) return failure("unavailable");
+    if (Object.keys(req).length !== (answer ? 5 : 3) || (answer &&
+      (typeof requestId !== "string" || !/^[0-9a-f]{32}$/.test(requestId) || !Number.isInteger(choice) || choice < 0 || choice > 7))) {
+      return failure("invalid");
+    }
+    const command = { op, deviceId: device.id, ...(answer ? { requestId, choice } : {}) };
+    const listener = server;
+    const controller = new AbortController();
+    const expires = new Promise(resolve => controller.signal.addEventListener("abort", () => resolve(null), { once: true }));
+    const deadline = setTimeout(() => controller.abort(), 2500);
+    let response;
+    try { response = await Promise.race([requestQuestion(command, controller.signal), expires]); }
+    catch { response = null; }
+    finally { clearTimeout(deadline); }
+    const unchanged = listener === server && state.devices.includes(device) && device.allowed && online(device);
+    if (answer) {
+      if (response?.ok === false && response.error === "denied") return failure("denied");
+      return { v: 1, ok: true, status: unchanged && response?.ok === true && response.status === "accepted"
+        ? "accepted" : "unknown" };
+    }
+    if (!unchanged || response?.error === "denied") return failure("denied");
+    if (response?.ok !== true || !Array.isArray(response.items) || response.items.length > 32) return failure("unavailable");
+    const ids = new Set();
+    const items = [];
+    for (const item of response.items) {
+      const { id, sessionId, question, options } = item ?? {};
+      if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id) || ids.has(id) || !secret(sessionId)
+        || !labelText(question, 400) || !Array.isArray(options) || options.length < 2 || options.length > 8) {
+        return failure("unavailable");
+      }
+      const labels = new Set();
+      const display = [];
+      for (const option of options) {
+        const title = option?.label, description = option?.description;
+        if (!labelText(title, 100) || labels.has(title) || (description !== undefined && !labelText(description, 240))) {
+          return failure("unavailable");
+        }
+        labels.add(title);
+        display.push({ label: title, ...(description === undefined ? {} : { description }) });
+      }
+      ids.add(id);
+      items.push({ id, sessionId, question, options: display });
+    }
+    return { v: 1, ok: true, items };
+  }
+
   function handle(req) {
     if (!req || typeof req !== "object" || Array.isArray(req)) return failure("invalid");
     if (req.v !== 1) return failure("version");
@@ -445,6 +499,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     if (!secret(req.key)) return failure("invalid");
     const hash = digest(req.key);
     const device = state.devices.find(d => d.hash === hash);
+    if (req.op === "questions" || req.op === "answerQuestion") return handleQuestion(req, device);
     if (["history", "send", "result"].includes(req.op)) return handleChat(req, device);
     if (Object.keys(req).length !== (pair ? 5 : 3)) return failure("invalid");
     if (req.op === "pet") return handlePet(device);

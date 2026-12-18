@@ -7,8 +7,18 @@ const { createLan } = require("../plugins/android/lan");
 
 async function main() {
   const dir = fs.mkdtempSync(path.join(__dirname, "../android/app/build/lan-peer-"));
+  const card = { id: "a".repeat(32), sessionId: "b".repeat(64), question: "Choose one",
+    options: [{ label: "A" }, { label: "B", description: "Second option" }] };
+  let answered = false;
   const peer = createLan({ dir, allowLoopback: true, requestNoticeState: () => ({ ok: true,
-    items: [{ id: "one", activity: "attention" }] }) });
+    items: [{ id: "one", activity: "attention" }] }),
+    requestQuestion(command) {
+      if (command.op === "questions") return { ok: true, items: answered ? [] : [card] };
+      if (answered || command.requestId !== card.id || command.choice !== 1) return { ok: false, error: "denied" };
+      answered = true;
+      return { ok: true, status: "accepted" };
+    },
+  });
   try {
     const { port } = await peer.start("127.0.0.1");
     for await (const command of readline.createInterface({ input: process.stdin })) {

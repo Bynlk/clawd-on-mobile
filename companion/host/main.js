@@ -9,6 +9,7 @@ const { profileKey } = require("./host/profile");
 const replies = require("./host/replies");
 const { createChat } = require("./host/chat");
 const { createDelivery } = require("./host/delivery");
+const { createMobileQuestions } = require("./host/mobile-questions");
 const READ = "companion-plugins:snapshot";
 const WRITE = "companion-plugins:set-enabled";
 const CHANGE = "companion-plugins:changed";
@@ -30,7 +31,21 @@ async function confirmChat(win, { name, code, row, mode }) {
   return result.response === 1;
 }
 
-function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessions, readRuntime, pending, chatOptions, confirmReply = replies.ask }, factory = createRuntime) {
+async function confirmQuestion(win, { device, request }) {
+  const { dialog, app } = require("electron");
+  const zh = app.getLocale().startsWith("zh");
+  const result = await dialog.showMessageBox(win, {
+    type: "warning", cancelId: 0, defaultId: 0,
+    buttons: zh ? ["取消", "分享一次"] : ["Cancel", "Share once"],
+    message: zh ? "把这条提问分享给指定手机？" : "Share this question with this phone?",
+    detail: [device.name + " · " + device.code, "Claude Code · " + request.target.slice(0, 8),
+      request.question, ...request.options.map(({ label, description }) => description ? label + " — " + description : label)].join("\n"),
+  });
+  return result.response === 1;
+}
+
+function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessions, readRuntime, pending,
+  isPermissionEntryLive, chatOptions, confirmReply = replies.ask, reviewQuestion = confirmQuestion }, factory = createRuntime) {
   let revision = 0;
   let closed = false;
   const installed = [];
@@ -50,15 +65,19 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   const activityBlocked = new Set();
   const reopening = new Set();
   let stopped = false;
+  let questions;
+  let questionError = false;
   function freeze(id) {
     if (id === undefined) {
       stopped = true;
       recipients.clear();
       reopening.clear();
+      questions?.enable(false);
     } else {
       blocked.add(id);
       reopening.delete(id);
       recipients.delete(id);
+      questions?.revoke(id);
     }
     chat?.invalidate(id);
   }
@@ -74,11 +93,16 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
         if (d.allowed && d.online && !blocked.has(d.id)) online.add(d.id);
       }
     }
-    for (const id of recipients.keys()) if (!online.has(id)) recipients.delete(id);
+    for (const id of recipients.keys()) if (!online.has(id)) {
+      recipients.delete(id);
+      questions?.revoke(id);
+    }
     for (const id of online) if (!recipients.has(id)) recipients.set(id, Symbol());
   }
   function view({ enabled, status, error, version, lan, failed, chatError }) {
     return { enabled, status, error, version, revision, lan, failed, chatError, choices, targets,
+      questionsAvailable: Boolean(questions), questionsEnabled: questions?.enabled() === true,
+      questionRows: questions?.local() ?? [], questionError,
       hosts: status === "running" ? interfaces() : [] };
   }
   let polling;
@@ -106,9 +130,28 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
     history: chatOptions?.history,
     confirm: chatOptions?.confirm || (item => confirmChat(getSettingsWindow(), item)),
   });
+  if ([pending, isPermissionEntryLive, readSessions, readRuntime].every(fn => typeof fn === "function")) {
+    questions = createMobileQuestions({ pending, isPermissionEntryLive, readSessions, readRuntime,
+      recipient(id) {
+        const lease = recipients.get(id);
+        const lan = runtime.snapshot().lan;
+        const device = lan?.running && lan.devices.find(d => d.id === id);
+        return !closed && lease && device?.online && canShare(device)
+          ? { lease, name: device.name, code: device.code } : null;
+      },
+      onChange() {
+        queueMicrotask(() => {
+          if (closed) return;
+          revision++;
+          try { target()?.send(CHANGE, view(runtime.snapshot())); } catch { /* settings may have closed */ }
+        });
+      },
+    });
+  }
   function onRequest(request) {
     const denied = { ok: false, error: "denied" };
     if (closed) return denied;
+    if (["questions", "answerQuestion"].includes(request?.op)) return questions?.request(request) ?? denied;
     if (!["pet", "noticeState"].includes(request?.op)) return chat?.request(request) || denied;
     // Background state polling is authorized separately from chat presence.
     const lan = runtime.snapshot().lan;
@@ -161,6 +204,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
     for (const channel of installed) ipcMain.removeHandler(channel);
     runtime.stop();
   }
+  close.approvalClients = () => !closed && !stopped && recipients.size ? questions?.clients() ?? [] : [];
   function handle(channel, action) {
     ipcMain.handle(channel, (event, ...args) => {
       const wc = target();
@@ -181,11 +225,23 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       if (args.length !== 1) throw Error("Expected one Android action");
       const command = control(args[0]);
       if (command.op === "stop") freeze();
+      if (command.op === "questionsEnabled") {
+        if (!questions || (command.allowed && !runtime.snapshot().lan?.running)) throw Error("Unavailable");
+        questions.enable(command.allowed);
+        questionError = false;
+        return runtime.snapshot();
+      }
       if (command.op === "activity" && !command.allowed) activityBlocked.add(command.id);
       if (command.op === "revoke" || (command.op === "grant" && !command.allowed)) freeze(command.id);
       const token = recipients.get(command.id);
       const owner = target();
       const current = () => !closed && token && recipients.get(command.id) === token && target() === owner;
+      if (command.op === "shareQuestion") {
+        if (!questions || !current()) throw Error("Unavailable");
+        return questions.share(command.requestId, command.id, item => reviewQuestion(getSettingsWindow(), item), current)
+          .catch(() => false)
+          .then(shared => { questionError = !shared; return runtime.snapshot(); });
+      }
       if (command.op === "chat") {
         if (!chat || (command.mode !== null && !current())) throw Error("Unavailable");
         return chat.authorize(command, current)
@@ -237,6 +293,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
 
 module.exports = {
   attach,
+  approvalClients() { return dispose?.approvalClients() ?? []; },
   start(context) {
     try { dispose ??= attach({ ...context,
       secureStorage: require("electron").safeStorage,

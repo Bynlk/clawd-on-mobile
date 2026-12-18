@@ -161,8 +161,18 @@ internal fun DevicesPage(
         return
     }
     var forgetting by remember(lan) { mutableStateOf<DeviceRemovalRequest?>(null) }
-    DisposableEffect(lan) {
-        onDispose { forgetting = null }
+    var questionTarget by remember(lan) { mutableStateOf<String?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lan, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) questionTarget = null
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            forgetting = null
+            questionTarget = null
+        }
     }
     val labels = deviceLabels(lan.devices)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
@@ -181,6 +191,16 @@ internal fun DevicesPage(
                             }
                         },
                     )
+                    if (lan.canReadQuestions(device.id)) {
+                        OutlinedButton(onClick = {
+                            if (active() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                                forgetting == null && lan.pending == null && lan.error == null &&
+                                lan.canReadQuestions(device.id)
+                            ) questionTarget = device.id
+                        }) {
+                            Text(stringResource(R.string.mobile_questions_open))
+                        }
+                    }
                 }
             }
         }
@@ -199,6 +219,16 @@ internal fun DevicesPage(
                     }
                 }
             }
+        }
+    }
+    questionTarget?.let { id ->
+        if (!active() || !lan.canReadQuestions(id) || forgetting != null || lan.pending != null || lan.error != null) {
+            SideEffect { questionTarget = null }
+        } else {
+            PhoneQuestionDialog(lan, id, active = {
+                active() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                    questionTarget == id && lan.canReadQuestions(id)
+            }, onClose = { if (questionTarget == id) questionTarget = null })
         }
     }
     forgetting?.let { request ->

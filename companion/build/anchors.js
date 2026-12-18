@@ -124,6 +124,10 @@ function main(source, host) {
   if (host) {
     check(name(declaration(tree, "sessions")) === "_state.sessions", "runtime sessions changed");
     check(name(declaration(tree, "pendingPermissions")) === "_perm.pendingPermissions", "permission registry changed");
+    const live = one(tree.body.flatMap(n => n.declarations || []).filter(d => name(d.init) === "_perm"
+      && d.id.type === "ObjectPattern" && d.id.properties.some(p => name(p.key) === "isPermissionEntryLive"
+        && name(p.value) === "isPermissionEntryLive" && !p.computed)), "permission liveness binding");
+    check(live.start < gate.start, "permission liveness order changed");
     one(tree.body.filter(n => n.type === "FunctionDeclaration" && name(n.id) === "getSettingsWindow"
       && !n.params.length && call(n.body.body[0]?.argument, "settingsWindowRuntime.getWindow", 0)), "settings window");
     const binding = one(tree.body.flatMap(n => n.declarations || []).filter(d =>
@@ -139,9 +143,9 @@ function main(source, host) {
   ].join("\n") : 'const __clawdHost = require("./companion/main");\n';
   return insert(source, [
     [permissionStatement.start, load],
-    [ready.start + 1, host ? "\n    if (__clawdHost) __clawdHost.start({ ipcMain, getSettingsWindow, readSessions: () => _state.buildSessionSnapshot(), readRuntime: id => sessions.get(id), pending: () => pendingPermissions });" : "\n    __clawdHost.start(() => _state.buildSessionSnapshot());"],
+    [ready.start + 1, host ? "\n    if (__clawdHost) __clawdHost.start({ ipcMain, getSettingsWindow, readSessions: () => _state.buildSessionSnapshot(), readRuntime: id => sessions.get(id), pending: () => pendingPermissions, isPermissionEntryLive });" : "\n    __clawdHost.start(() => _state.buildSessionSnapshot());"],
     [exit.start + 1, host ? "\n    __clawdHost?.stop();" : "\n    __clawdHost.stop();"],
-    ...(host ? [] : [[snapshot.start + 1, "\n    __clawdHost.snapshot(snapshot);"],
+    ...(host ? [[result.start, "("], [result.end, ").concat(__clawdHost?.approvalClients() ?? [])"]] : [[snapshot.start + 1, "\n    __clawdHost.snapshot(snapshot);"],
     [visual.start + 1, "\n    __clawdHost.visual(visual);"],
     [result.start, "("], [result.end, ").concat(__clawdHost.clients())"]]),
   ]);

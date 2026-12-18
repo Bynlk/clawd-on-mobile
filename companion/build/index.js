@@ -10,7 +10,7 @@ const SHA = "bb0f7767121baea962322d232a3181195fe49d43";
 const FILES = ["src/main.js", "src/preload-settings.js", "src/settings-renderer.js", "src/settings.html"];
 const project = path.resolve(__dirname, "../..");
 const read = file => fs.readFileSync(file, "utf8");
-const hostFiles = ["host/runtime.js", "host/chat.js", "host/history.js", "host/claude.js", "host/delivery.js", "host/mobile.js", "host/replies.js", "host/profile.js", "plugins/android/codec.js", "plugins/android/lan.js", "plugins/android/lan-deps.js", "sdk/lifecycle.js", "plugins/android/manifest.json", "plugins/android/index.js"];
+const hostFiles = ["host/runtime.js", "host/chat.js", "host/history.js", "host/claude.js", "host/delivery.js", "host/mobile.js", "host/replies.js", "host/profile.js", "host/mobile-questions.js", "host/approval-binding.js", "host/approval-inbox.js", "plugins/android/codec.js", "plugins/android/lan.js", "plugins/android/lan-deps.js", "sdk/lifecycle.js", "plugins/android/manifest.json", "plugins/android/index.js"];
 
 function transform(sources, sha = SHA, host = false) {
   const entry = file => read(path.join(__dirname, host ? "../host" : "probes", file));
