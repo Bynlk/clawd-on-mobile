@@ -9,11 +9,95 @@ const tls = require("node:tls");
 const { once } = require("node:events");
 const crypto = require("node:crypto");
 const { createLan, privateIPv4 } = require("../plugins/android/lan");
+const { createChat } = require("../host/chat");
+const { summaries: hostSummaries } = require("../host/mobile");
 
 const host = "127.0.0.1";
 const key = () => crypto.randomBytes(32).toString("hex");
 const pair = (key, token) => ({ v: 1, op: "pair", name: "测试手机", key, token });
 const sync = key => ({ v: 1, op: "sync", key });
+
+test("paired same-title desktops route and reconcile sends independently over TLS", async t => {
+  async function desktop() {
+    const { create, dir } = fixture(t);
+    const file = path.join(dir, "synthetic.jsonl");
+    fs.writeFileSync(file, "");
+    const runtime = {
+      id: "internal", rawSessionId: "codex:01234567-abcd-4321-9876-abcdefabcdef",
+      title: "Review", cwd: "/synthetic/Atlas", agentId: "codex", sourcePid: 11, agentPid: 75,
+      transcriptPath: file, badge: "done", state: "idle",
+    };
+    const calls = [];
+    let beforeDelivery;
+    let chat;
+    const lan = create(snapshot => chat?.reconcile(snapshot), undefined, command => chat.request(command));
+    chat = createChat({
+      profile: dir, readSessions: () => ({ sessions: [runtime] }), readRuntime: () => runtime,
+      getLan: () => lan.snapshot(), pending: () => [], confirm: async () => true,
+      history: { resolve: async () => file },
+      dispatch: ({ id, sessionId, mode }) => lan.chat(id, sessionId, mode),
+      delivery: {
+        bind: async () => ({ thread: runtime.rawSessionId }),
+        send: async (target, _peers, _token, text, validate) => {
+          await beforeDelivery?.();
+          if (!await validate()) return "failed";
+          assert.equal(target.transcriptPath, file);
+          calls.push(text);
+          return "queued";
+        },
+      },
+    });
+    const peer = await lan.start(host);
+    const phoneKey = key();
+    const { token } = JSON.parse((await lan.invite()).invite.text);
+    assert.equal((await request(peer, pair(phoneKey, token))).ok, true);
+    const { id } = lan.snapshot().devices[0];
+    lan.grant(id, true);
+    const [row] = chat.listed({ sessions: [runtime] });
+    lan.setSessions(hostSummaries({ sessions: [runtime] }));
+    const authorize = () => chat.authorize({ id, sessionId: row.id, mode: "write" }, () => true);
+    await authorize();
+    const send = (operationId, chatEpoch, op = "send", discard = false) => request(peer, {
+      ...sync(phoneKey), op, sessionId: row.id, operationId, chatEpoch,
+      ...(op === "send" ? { text: "Synthetic user message" } : {}),
+    }, discard);
+    const epoch = async () => (await request(peer, sync(phoneKey))).sessions[0].chatEpoch;
+    return { calls, peer, row, send, epoch, authorize, revoke: () => chat.authorize({ id, sessionId: row.id, mode: null }),
+      intercept: callback => { beforeDelivery = callback; } };
+  }
+  const a = await desktop();
+  const b = await desktop();
+  assert.deepEqual(a.row, b.row);
+  assert.notEqual(a.peer.pin, b.peer.pin);
+  const old = await b.epoch();
+  const id = key().slice(0, 32);
+  // The TLS client discards the first receipt before reconciling on a new connection.
+  assert.equal(await b.send(id, old, "send", true), null);
+  t.diagnostic("01 selected=B submit=opX receipt=discarded");
+  assert.equal((await b.send(id, old, "result")).status, "queued");
+  t.diagnostic("02 target=B query=opX receipt=queued");
+  assert.equal((await b.send(id, old)).status, "queued");
+  assert.deepEqual(b.calls, ["Synthetic user message"]);
+  assert.deepEqual(a.calls, []);
+  t.diagnostic("03 target=B resubmit=opX deduplicated delivered_A=0 delivered_B=1");
+  b.intercept(() => b.revoke());
+  assert.equal((await b.send(key().slice(0, 32), old)).status, "unknown");
+  assert.equal((await b.send(id, old, "result")).error, "denied");
+  assert.equal(b.calls.length, 1);
+  assert.equal((await a.send(key().slice(0, 32), await a.epoch())).status, "queued");
+  assert.deepEqual(a.calls, ["Synthetic user message"]);
+  t.diagnostic("04 revoked=B in_flight=unknown query=opX denied delivered_B=1 delivered_A=1");
+  b.intercept(undefined);
+  await b.authorize();
+  const fresh = await b.epoch();
+  assert.match(fresh, /^[a-f0-9]{32}$/);
+  assert.notEqual(fresh, old);
+  assert.equal((await b.send(key().slice(0, 32), old)).error, "denied");
+  assert.equal(b.calls.length, 1);
+  assert.equal((await b.send(key().slice(0, 32), fresh)).status, "queued");
+  assert.deepEqual(b.calls, ["Synthetic user message", "Synthetic user message"]);
+  t.diagnostic("05 reauthorized=B old_epoch=denied fresh_epoch=queued delivered_B=2 delivered_A=1");
+});
 
 function fixture(t) {
   const base = path.join(__dirname, "../.work");
@@ -29,7 +113,7 @@ function fixture(t) {
   return { create, dir, advance: (ms = 120001) => { time += ms; } };
 }
 
-async function request({ host, port, pin }, message) {
+async function request({ host, port, pin }, message, discard = false) {
   const socket = tls.connect({ host, port, rejectUnauthorized: false });
   try {
     socket.setTimeout(3000, () => socket.destroy(Error("timeout")));
@@ -38,7 +122,7 @@ async function request({ host, port, pin }, message) {
     socket.write(typeof message === "string" ? message : JSON.stringify(message) + "\n");
     let data = "";
     socket.setEncoding("utf8");
-    for await (const chunk of socket) data += chunk;
+    for await (const chunk of socket) if (!discard) data += chunk;
     return data ? JSON.parse(data) : null;
   } finally {
     socket.destroy();
