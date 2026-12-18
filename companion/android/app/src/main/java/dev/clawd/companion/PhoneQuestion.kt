@@ -12,10 +12,11 @@ internal class PhoneQuestion(
     val id: String, val sessionCode: String, val question: String, val options: List<QuestionOption>,
     val kind: DecisionKind = DecisionKind.Question,
     val multiple: Boolean = false,
+    val freeText: Boolean = false,
 ) {
     val choices get() = if (kind == DecisionKind.ReadApproval) 2 else options.size
     fun matches(other: PhoneQuestion): Boolean =
-        kind == other.kind && multiple == other.multiple && id == other.id &&
+        kind == other.kind && multiple == other.multiple && freeText == other.freeText && id == other.id &&
             sessionCode == other.sessionCode && question == other.question &&
             options.size == other.options.size &&
             options.zip(other.options).all { (left, right) ->
@@ -36,6 +37,7 @@ internal fun parsePhoneQuestions(envelope: JsonObject, varied: Boolean = false):
         require(questionId.matches(id) && ids.add(id) && sessionId.matches(session))
         val question = obj.questionText("question", 400)
         val multiple = if (varied) obj.getAsJsonPrimitive("multiple").also { require(it.isBoolean) }.asBoolean else false
+        val freeText = varied && obj.get("freeText")?.let { require(it.isJsonPrimitive && it.asJsonPrimitive.isBoolean); it.asBoolean } == true
         val options = obj.getAsJsonArray("options")
         require(options.size() in 2..8)
         val labels = mutableSetOf<String>()
@@ -44,7 +46,7 @@ internal fun parsePhoneQuestions(envelope: JsonObject, varied: Boolean = false):
             val label = value.questionText("label", 100)
             require(labels.add(label) && (!multiple || ',' !in label))
             QuestionOption(label, if (value.has("description")) value.questionText("description", 240) else null)
-        }, multiple = multiple)
+        }, multiple = multiple, freeText = freeText)
     }
 }
 
@@ -69,16 +71,37 @@ private val approvalPathSegment = Regex("""[\p{L}\p{N}][\p{L}\p{N} _.-]*""")
 private fun JsonObject.questionText(field: String, max: Int): String {
     val primitive = getAsJsonPrimitive(field)
     require(primitive.isString)
-    return primitive.asString.also {
-        require(it.isNotBlank() && it == it.trim() && it.length <= max)
-        for (offset in it.indices) {
-            val char = it[offset]
-            if (Character.isLowSurrogate(char) && offset > 0 && Character.isHighSurrogate(it[offset - 1])) continue
-            val point = Character.codePointAt(it, offset)
-            when (Character.getType(point)) {
-                Character.CONTROL.toInt(), Character.FORMAT.toInt(), Character.SURROGATE.toInt() ->
-                    throw IllegalArgumentException("Invalid question text")
-            }
+    return primitive.asString.also { require(it.isNotBlank() && it == it.trim() && cleanQuestionText(it, max)) }
+}
+
+private fun cleanQuestionText(value: String, max: Int): Boolean {
+    if (value.length > max) return false
+    for (offset in value.indices) {
+        val char = value[offset]
+        if (Character.isLowSurrogate(char) && offset > 0 && Character.isHighSurrogate(value[offset - 1])) continue
+        when (Character.getType(Character.codePointAt(value, offset))) {
+            Character.CONTROL.toInt(), Character.FORMAT.toInt(), Character.SURROGATE.toInt() -> return false
         }
     }
+    return true
+}
+
+internal fun PhoneQuestion.validCustomAnswer(text: String): Boolean = freeText && text.isNotBlank() &&
+    cleanQuestionText(text, 400) && (!multiple || ',' !in text) && options.none { it.label == text.trim() }
+
+internal class QuestionDraft(val selected: Set<Int> = emptySet(), val custom: String? = null) {
+    fun select(index: Int, multiple: Boolean): QuestionDraft = if (multiple) {
+        QuestionDraft(if (index in selected) selected - index else selected + index, custom)
+    } else QuestionDraft(setOf(index))
+
+    fun selectCustom(multiple: Boolean): QuestionDraft = when {
+        multiple && custom != null -> QuestionDraft(selected)
+        multiple -> QuestionDraft(selected, "")
+        custom == null -> QuestionDraft(custom = "")
+        else -> this
+    }
+
+    fun edit(value: String): QuestionDraft = if (custom != null) QuestionDraft(selected, value.take(401)) else this
+
+    fun canSubmit(card: PhoneQuestion) = custom?.let(card::validCustomAnswer) ?: selected.isNotEmpty()
 }

@@ -45,6 +45,7 @@ async function confirmQuestion(win, { device, request }) {
     detail: [device.name + " · " + device.code, "Claude Code · " + request.target.slice(0, 8),
       ...(approval ? ["Read · " + request.detail] : [
         request.question, ...request.options.map(({ label, description }) => description ? label + " — " + description : label),
+        ...(request.freeText ? [zh ? "可以填写自定义回答。" : "A custom answer is available."] : []),
       ])].join("\n"),
   });
   return result.response === 1;
@@ -191,7 +192,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   function onRequest(request) {
     const denied = { ok: false, error: "denied" };
     if (closed) return denied;
-    if (["questions", "questionsV2", "answerQuestion", "answerMultiQuestion"].includes(request?.op)) {
+    if (["questions", "questionsV2", "answerQuestion", "answerMultiQuestion", "answerQuestionText"].includes(request?.op)) {
       return questions?.request(request) ?? denied;
     }
     if (["readApprovals", "answerReadApproval"].includes(request?.op)) return approvals?.request(request) ?? denied;

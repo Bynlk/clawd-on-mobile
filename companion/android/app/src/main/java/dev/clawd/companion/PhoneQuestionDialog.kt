@@ -10,10 +10,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -45,7 +48,7 @@ internal fun PhoneQuestionDialog(lan: LanController, id: String, kind: DecisionK
     val currentActive by rememberUpdatedState(active)
     var cards by remember(lan, id, kind) { mutableStateOf<List<PhoneQuestion>?>(null) }
     var loaded by remember(lan, id, kind) { mutableStateOf(false) }
-    var selected by remember(lan, id, kind) { mutableStateOf<Pair<PhoneQuestion, Set<Int>>?>(null) }
+    var selected by remember(lan, id, kind) { mutableStateOf<Pair<PhoneQuestion, QuestionDraft>?>(null) }
     var answering by remember(lan, id, kind) { mutableStateOf(false) }
     var result by remember(lan, id, kind) { mutableStateOf<QuestionAnswer?>(null) }
     val scope = rememberCoroutineScope()
@@ -83,21 +86,16 @@ internal fun PhoneQuestionDialog(lan: LanController, id: String, kind: DecisionK
                     else -> if (approval) R.string.mobile_approvals_explanation else R.string.mobile_questions_explanation
                 }))
                 if (!answering) cards.orEmpty().forEach { card ->
-                    val initial = selected?.takeIf { it.first.matches(card) }?.second.orEmpty()
-                    PhoneQuestionChoices(card, initial, onChoose = { index ->
+                    val initial = selected?.takeIf { it.first.matches(card) }?.second ?: QuestionDraft()
+                    PhoneQuestionChoices(card, initial, onChange = { change ->
                         if (currentActive() && !answering && cards?.any { it.matches(card) } == true) {
-                            val current = selected?.takeIf { it.first.matches(card) }?.second.orEmpty()
-                            val next = when {
-                                !card.multiple -> setOf(index)
-                                index in current -> current - index
-                                else -> current + index
-                            }
-                            selected = if (next.isEmpty()) null else card to next
+                            val current = selected?.takeIf { it.first.matches(card) }?.second ?: QuestionDraft()
+                            selected = card to change(current)
                             result = null
                         }
                     }, onSubmit = submit@{
                         val confirmed = selected ?: return@submit
-                        if (!currentActive() || answering || !confirmed.first.matches(card) ||
+                        if (!currentActive() || answering || !confirmed.first.matches(card) || !confirmed.second.canSubmit(card) ||
                             cards?.any { it.matches(card) } != true
                         ) return@submit
                         answering = true
@@ -131,8 +129,8 @@ internal fun SecurePhoneQuestions(onClose: () -> Unit, content: @Composable () -
 @Composable
 internal fun PhoneQuestionChoices(
     card: PhoneQuestion,
-    selected: Set<Int>,
-    onChoose: (Int) -> Unit,
+    draft: QuestionDraft,
+    onChange: ((QuestionDraft) -> QuestionDraft) -> Unit,
     onSubmit: () -> Unit,
 ) {
     val approval = card.kind == DecisionKind.ReadApproval
@@ -145,9 +143,10 @@ internal fun PhoneQuestionChoices(
     ) else card.options
     Column(if (card.multiple) Modifier else Modifier.selectableGroup()) {
         options.forEachIndexed { index, option ->
-            val checked = index in selected
-            val selection = if (card.multiple) Modifier.toggleable(checked, role = Role.Checkbox, onValueChange = { onChoose(index) })
-                else Modifier.selectable(checked, role = Role.RadioButton, onClick = { onChoose(index) })
+            val checked = index in draft.selected
+            val choose = { onChange { it.select(index, card.multiple) } }
+            val selection = if (card.multiple) Modifier.toggleable(checked, role = Role.Checkbox, onValueChange = { choose() })
+                else Modifier.selectable(checked, role = Role.RadioButton, onClick = choose)
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("question-choice-$index")
                 .then(selection),
                 verticalAlignment = Alignment.CenterVertically,
@@ -160,8 +159,29 @@ internal fun PhoneQuestionChoices(
                 }
             }
         }
+        if (card.freeText) {
+            val checked = draft.custom != null
+            val choose = { onChange { it.selectCustom(card.multiple) } }
+            val selection = if (card.multiple) Modifier.toggleable(checked, role = Role.Checkbox, onValueChange = { choose() })
+                else Modifier.selectable(checked, role = Role.RadioButton, onClick = choose)
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("question-custom").then(selection),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (card.multiple) Checkbox(checked = checked, onCheckedChange = null)
+                else RadioButton(selected = checked, onClick = null)
+                Text(stringResource(R.string.mobile_questions_custom))
+            }
+        }
     }
-    Button(onSubmit, enabled = selected.isNotEmpty(), modifier = Modifier.testTag("question-confirm")) {
+    draft.custom?.takeIf { card.freeText }?.let { text ->
+        val invalid = text.isNotEmpty() && !card.validCustomAnswer(text)
+        OutlinedTextField(value = text, onValueChange = { value -> onChange { it.edit(value) } },
+            modifier = Modifier.fillMaxWidth().testTag("question-custom-text"), singleLine = true, isError = invalid,
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+            label = { Text(stringResource(R.string.mobile_questions_custom_text)) })
+        if (invalid) Text(stringResource(if (card.multiple) R.string.mobile_questions_custom_multi_invalid
+            else R.string.mobile_questions_custom_invalid), color = MaterialTheme.colorScheme.error)
+    }
+    Button(onSubmit, enabled = draft.canSubmit(card), modifier = Modifier.testTag("question-confirm")) {
         Text(stringResource(if (approval) R.string.mobile_approvals_confirm else R.string.mobile_questions_confirm))
     }
 }

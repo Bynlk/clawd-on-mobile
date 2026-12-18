@@ -199,6 +199,52 @@ test("multi-select hides from old phones and resolves only a nonempty subset by 
   assert.equal(upstreamDecision(candidate).updatedInput.answers["same question"], "A, C");
 });
 
+test("custom text honors exact question scope, option selection and native other-answer support", async t => {
+  const h = harness();
+  const phone = "a".repeat(32);
+  const lease = Symbol();
+  const ids = ["00000000-0000-0000-0000-000000000031", "00000000-0000-0000-0000-000000000032",
+    "00000000-0000-0000-0000-000000000033"];
+  const rows = ids.map(id => ({ id, rawSessionId: id, agentId: "claude-code", cwd: "/fixture/project" }));
+  const runtime = new Map(rows.map(row => [row.id, { ...row, agentPid: 10 }]));
+  const mobile = createMobileQuestions({ ...h.deps, readSessions: () => ({ sessions: rows }),
+    readRuntime: id => runtime.get(id), recipient: () => ({ lease }) });
+  mobile.enable(true);
+  t.after(() => mobile.enable(false));
+  h.others.push(...mobile.clients());
+  const primary = h.start(ids[0], true);
+  const multi = h.start(ids[1], true);
+  multi.entry.toolInput.questions[0].multiSelect = true;
+  const locked = h.start(ids[2], true);
+  locked.entry.toolInput.questions[0].allowOther = false;
+  await turn();
+
+  const [first, second, third] = mobile.local();
+  const share = item => mobile.share(item.id, phone, async () => true, () => true);
+  const answer = (item, choice, text) =>
+    mobile.request({ op: "answerQuestionText", deviceId: phone, requestId: item.id, choice, text });
+  assert.equal(await share(first), true);
+  assert.equal(mobile.request({ op: "questionsV2", deviceId: phone }).items[0].freeText, true);
+  for (const text of ["", "A", "  blank padding  ", "x\ny", "文".repeat(401)]) assert.equal(answer(first, 0, text).ok, false);
+  assert.equal(answer(first, 1, "另外选颜色").ok, false);
+  assert.equal(answer(first, 0, "另外选颜色").status, "accepted");
+  assert.equal(answer(first, 0, "不能重复").ok, false);
+  await turn();
+  assert.equal(upstreamDecision(primary).updatedInput.answers["same question"], "另外选颜色");
+  assert.equal(await share(second), true);
+  assert.equal(answer(second, 8, "third").ok, false);
+  assert.equal(answer(second, 1, "third, fourth").ok, false);
+  assert.equal(answer(second, 1, "另加一项").status, "accepted");
+  await turn();
+  assert.equal(upstreamDecision(multi).updatedInput.answers["same question"], "A, 另加一项");
+  assert.equal(await share(third), true);
+  assert.equal(mobile.request({ op: "questionsV2", deviceId: phone }).items[0].freeText, undefined);
+  assert.equal(answer(third, 0, "原题不允许自定义").ok, false);
+  mobile.revoke(phone);
+  assert.equal(answer(third, 0, "原题不允许自定义").ok, false);
+  assert.equal(locked.replies.length, 0);
+});
+
 test("independent file-read approval binds to the desktop, file and one explicitly selected phone", async t => {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "clawd-local-read-")));
   const source = path.join(dir, "source.txt");

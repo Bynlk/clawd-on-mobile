@@ -27,7 +27,21 @@ function supportedQuestion(entry) {
     options.push(Object.freeze({ label, ...(description ? { description } : {}) }));
   }
   return Object.freeze({ question: question.question, options: Object.freeze(options),
-    ...(question.multiSelect ? { multiple: true } : {}) });
+    ...(question.multiSelect ? { multiple: true } : {}),
+    ...(question.allowOther === undefined || question.allowOther === true ? { freeText: true } : {}) });
+}
+
+function answerQuestion(view, choice) {
+  const { multiple, options, freeText } = view;
+  if (!multiple && Number.isInteger(choice) && choice >= 0 && choice < options.length) return options[choice].label;
+  const mask = choice?.mask;
+  const text = choice?.text;
+  if (!Number.isInteger(mask) || mask < 0 || mask >= (1 << options.length)) return null;
+  const labels = options.filter((_option, index) => (mask & (1 << index)) !== 0).map(option => option.label);
+  if (text === undefined) return multiple && labels.length ? labels.join(", ") : null;
+  if (!freeText || !safe(text, 400) || (!multiple && mask !== 0)
+    || (multiple && text.includes(",")) || options.some(option => option.label === text)) return null;
+  return [...labels, text].join(", ");
 }
 
 // These dependencies belong to the desktop host. A renderer or phone cannot
@@ -156,13 +170,8 @@ function createApprovalInbox({ pending, isPermissionEntryLive, targetOf, grantOf
     let decision;
     if (record.kind === "approval" && (choice === "allow" || choice === "deny")) decision = choice;
     if (record.kind === "question") {
-      const { multiple, options } = record.view;
-      if (!multiple && Number.isInteger(choice) && choice >= 0 && choice < options.length) {
-        decision = { type: "elicitation-submit", answers: { 0: options[choice].label } };
-      } else if (multiple && Number.isInteger(choice?.mask) && choice.mask > 0 && choice.mask < (1 << options.length)) {
-        const labels = options.filter((_option, index) => (choice.mask & (1 << index)) !== 0).map(option => option.label);
-        decision = { type: "elicitation-submit", answers: { 0: labels.join(", ") } };
-      }
+      const value = answerQuestion(record.view, choice);
+      if (value !== null) decision = { type: "elicitation-submit", answers: { 0: value } };
     }
     if (decision === undefined || !shared(record, device, epoch)) return false;
     return finish(record, decision);

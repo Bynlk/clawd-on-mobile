@@ -445,17 +445,20 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     const approval = op === "readApprovals" || op === "answerReadApproval";
     const variedList = op === "questionsV2";
     const multiAnswer = op === "answerMultiQuestion";
-    const answer = op === "answerQuestion" || op === "answerReadApproval" || multiAnswer;
+    const freeAnswer = op === "answerQuestionText";
+    const answer = op === "answerQuestion" || op === "answerReadApproval" || multiAnswer || freeAnswer;
     if (!device) return failure("revoked");
     if (!device.allowed) return failure("denied");
     if (!online(device)) return failure("offline");
     if (!requestQuestion) return failure("unavailable");
-    if (Object.keys(req).length !== (answer ? 5 : 3) || (answer &&
+    if (Object.keys(req).length !== (freeAnswer ? 6 : answer ? 5 : 3) || (answer &&
       (typeof requestId !== "string" || !/^[0-9a-f]{32}$/.test(requestId) || !Number.isInteger(choice)
-        || choice < (multiAnswer ? 1 : 0) || choice > (approval ? 1 : multiAnswer ? 255 : 7)))) {
+        || choice < (multiAnswer ? 1 : 0) || choice > (approval ? 1 : multiAnswer || freeAnswer ? 255 : 7)))
+        || (freeAnswer && !labelText(req.text, 400))) {
       return failure("invalid");
     }
-    const command = { op, deviceId: device.id, ...(answer ? { requestId, choice } : {}) };
+    const command = { op, deviceId: device.id, ...(answer ? { requestId, choice } : {}),
+      ...(freeAnswer ? { text: req.text } : {}) };
     const listener = server;
     const controller = new AbortController();
     const expires = new Promise(resolve => controller.signal.addEventListener("abort", () => resolve(null), { once: true }));
@@ -475,7 +478,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     const ids = new Set();
     const items = [];
     for (const item of response.items) {
-      const { id, sessionId, question, options, path: relative, tool, multiple } = item ?? {};
+      const { id, sessionId, question, options, path: relative, tool, multiple, freeText } = item ?? {};
       if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id) || ids.has(id) || !secret(sessionId)) {
         return failure("unavailable");
       }
@@ -503,7 +506,8 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
         labels.add(title);
         display.push({ label: title, ...(description === undefined ? {} : { description }) });
       }
-      items.push({ id, sessionId, question, options: display, ...(variedList ? { multiple } : {}) });
+      items.push({ id, sessionId, question, options: display,
+        ...(variedList ? { multiple, ...(freeText === true ? { freeText } : {}) } : {}) });
     }
     return { v: 1, ok: true, items };
   }
@@ -515,7 +519,8 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     if (!secret(req.key)) return failure("invalid");
     const hash = digest(req.key);
     const device = state.devices.find(d => d.hash === hash);
-    if (["questions", "questionsV2", "answerQuestion", "answerMultiQuestion", "readApprovals", "answerReadApproval"].includes(req.op)) {
+    if (["questions", "questionsV2", "answerQuestion", "answerMultiQuestion", "answerQuestionText",
+      "readApprovals", "answerReadApproval"].includes(req.op)) {
       return handleQuestion(req, device);
     }
     if (["history", "send", "result"].includes(req.op)) return handleChat(req, device);

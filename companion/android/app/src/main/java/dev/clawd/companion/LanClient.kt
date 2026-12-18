@@ -230,21 +230,25 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
     }
 
     fun answerQuestion(peer: LanCredentials, id: String, choice: Int,
-        kind: DecisionKind = DecisionKind.Question, multiple: Boolean = false): QuestionAnswer {
+        kind: DecisionKind = DecisionKind.Question, multiple: Boolean = false, custom: String? = null): QuestionAnswer {
         val operation = when {
             kind == DecisionKind.ReadApproval -> "answerReadApproval"
+            custom != null -> "answerQuestionText"
             multiple -> "answerMultiQuestion"
             else -> "answerQuestion"
         }
         val allowed = when (operation) {
             "answerReadApproval" -> 0..1
             "answerMultiQuestion" -> 1..255
+            "answerQuestionText" -> 0..255
             else -> 0..7
         }
-        require(questionId.matches(id) && choice in allowed && (!multiple || kind == DecisionKind.Question))
+        require(questionId.matches(id) && choice in allowed &&
+            ((!multiple && custom == null) || kind == DecisionKind.Question))
         val response = transmit(peer, questionRequest(peer, operation).apply {
             addProperty("requestId", id)
             addProperty("choice", choice)
+            if (custom != null) addProperty("text", custom)
         })
         return if (response.get("status")?.toString() == "\"accepted\"") QuestionAnswer.Accepted else QuestionAnswer.Unknown
     }

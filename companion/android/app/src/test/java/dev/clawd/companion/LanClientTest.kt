@@ -106,6 +106,24 @@ class LanClientTest {
         }
     }
 
+    @Test(timeout = 60_000) fun customAnswerIsAnExplicitCapabilityAndCommonWireText() {
+        LanPeer().use { fixture ->
+            val invite = client.parse(fixture.decode())
+            val phone = invite.credentials()
+            client.pair(phone, invite, "Test phone")
+            fixture.command("grant")
+            assertFalse(client.questions(phone).single().freeText)
+            fixture.command("custom")
+            val question = client.questions(phone).single()
+            assertTrue(question.freeText)
+            assertFalse(question.validCustomAnswer("文".repeat(401)))
+            assertFalse(question.validCustomAnswer("第一行\n第二行"))
+            assertTrue(question.validCustomAnswer("自定义回答"))
+            assertEquals(QuestionAnswer.Accepted, client.answerQuestion(phone, question.id, 0, custom = "自定义回答"))
+            assertTrue(client.questions(phone).isEmpty())
+        }
+    }
+
     @Test(timeout = 60_000) fun backgroundNoticeStateRequiresWorkSharingAndRotatesBaseline() {
         LanPeer().use { fixture ->
             val invite = client.parse(fixture.decode())

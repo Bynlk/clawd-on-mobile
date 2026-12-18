@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -35,11 +36,11 @@ class PhoneQuestionSmoke {
         val answers = mutableListOf<Int>()
         compose.setContent {
             MaterialTheme {
-                var choice by remember { mutableStateOf<Int?>(null) }
+                var draft by remember { mutableStateOf(QuestionDraft()) }
                 SecurePhoneQuestions(onClose = {}) {
                     Column {
-                        PhoneQuestionChoices(question, choice?.let(::setOf).orEmpty(), onChoose = { choice = it },
-                            onSubmit = { choice?.let(answers::add) })
+                        PhoneQuestionChoices(question, draft, onChange = { draft = it(draft) },
+                            onSubmit = { answers.add(draft.selected.single()) })
                     }
                 }
             }
@@ -62,11 +63,11 @@ class PhoneQuestionSmoke {
         val answers = mutableListOf<Int>()
         compose.setContent {
             MaterialTheme {
-                var choice by remember { mutableStateOf<Int?>(null) }
+                var draft by remember { mutableStateOf(QuestionDraft()) }
                 SecurePhoneQuestions(onClose = {}) {
                     Column {
-                        PhoneQuestionChoices(approval, choice?.let(::setOf).orEmpty(), onChoose = { choice = it },
-                            onSubmit = { choice?.let(answers::add) })
+                        PhoneQuestionChoices(approval, draft, onChange = { draft = it(draft) },
+                            onSubmit = { answers.add(draft.selected.single()) })
                     }
                 }
             }
@@ -87,12 +88,11 @@ class PhoneQuestionSmoke {
         val answers = mutableListOf<Set<Int>>()
         compose.setContent {
             MaterialTheme {
-                var chosen by remember { mutableStateOf(emptySet<Int>()) }
+                var draft by remember { mutableStateOf(QuestionDraft()) }
                 SecurePhoneQuestions(onClose = {}) {
                     Column {
-                        PhoneQuestionChoices(question, chosen, onChoose = {
-                            chosen = if (it in chosen) chosen - it else chosen + it
-                        }, onSubmit = { answers.add(chosen) })
+                        PhoneQuestionChoices(question, draft, onChange = { draft = it(draft) },
+                            onSubmit = { answers.add(draft.selected) })
                     }
                 }
             }
@@ -104,5 +104,37 @@ class PhoneQuestionSmoke {
         compose.runOnIdle { assertTrue(answers.isEmpty()) }
         compose.onNodeWithTag("question-confirm").performClick()
         compose.runOnIdle { assertEquals(listOf(setOf(0, 2)), answers) }
+    }
+
+    @Test fun customAnswerReplacesASingleChoiceAndOnlySendsOnConfirm() {
+        val question = PhoneQuestion("a".repeat(32), "ffffffff", "Synthetic text",
+            listOf(QuestionOption("A", null), QuestionOption("B", null)), freeText = true)
+        val answers = mutableListOf<String?>()
+        compose.setContent {
+            MaterialTheme {
+                var draft by remember { mutableStateOf(QuestionDraft()) }
+                SecurePhoneQuestions(onClose = {}) {
+                    Column {
+                        PhoneQuestionChoices(question, draft, onChange = { draft = it(draft) },
+                            onSubmit = { answers.add(draft.custom) })
+                    }
+                }
+            }
+        }
+        val confirm = compose.onNodeWithTag("question-confirm")
+        compose.onNodeWithTag("question-choice-0").performClick()
+        confirm.assertIsEnabled()
+        compose.onNodeWithTag("question-custom").performClick()
+        confirm.assertIsNotEnabled()
+        compose.onNodeWithTag("question-custom-text").performTextInput("另一种方案")
+        confirm.assertIsEnabled()
+        compose.runOnIdle { assertTrue(answers.isEmpty()) }
+        compose.onNodeWithTag("question-choice-1").performClick()
+        compose.onNodeWithTag("question-custom-text").assertDoesNotExist()
+        compose.onNodeWithTag("question-custom").performClick()
+        confirm.assertIsNotEnabled()
+        compose.onNodeWithTag("question-custom-text").performTextInput("最后的答案")
+        confirm.performClick()
+        compose.runOnIdle { assertEquals(listOf("最后的答案"), answers) }
     }
 }

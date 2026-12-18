@@ -2,6 +2,10 @@
     <string name="mobile_questions_open">待答提问</string>
     <string name="mobile_questions_explanation">选择答案，再确认将回答发给电脑。</string>
     <string name="mobile_questions_multiple">可选择一项或多项。</string>
+    <string name="mobile_questions_custom">自定义回答</string>
+    <string name="mobile_questions_custom_text">输入回答</string>
+    <string name="mobile_questions_custom_invalid">请输入 400 字符以内的一行文字。与已有选项相同的答案可直接选择该项。</string>
+    <string name="mobile_questions_custom_multi_invalid">请输入 400 字符以内的一行文字，避免使用英文逗号或重复已有选项。</string>
     <string name="mobile_questions_loading">正在读取待答提问…</string>
     <string name="mobile_questions_empty">没有分享给此手机的提问。可在电脑上分享待答提问。</string>
     <string name="mobile_questions_unavailable">手机当前无法回答，请在电脑上核对。</string>

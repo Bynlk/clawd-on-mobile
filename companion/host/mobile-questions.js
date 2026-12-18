@@ -109,14 +109,16 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
       return { ok: true, items: items.filter(item => item.kind === kind && (variedList || !item.multiple)).map(item => ({
         id: item.id, sessionId: item.target.split(":")[0],
         ...(approval ? { tool: "Read", path: item.detail } : { question: item.question, options: item.options,
-          ...(variedList ? { multiple: item.multiple === true } : {}) }),
+          ...(variedList ? { multiple: item.multiple === true, ...(item.freeText ? { freeText: true } : {}) } : {}) }),
       })) };
     }
     const multiAnswer = !approval && op === "answerMultiQuestion";
-    if ((op === answerOp || multiAnswer) && Object.keys(input).length === 4 && id(requestId)
-      && Number.isInteger(choice) && epoch
+    const freeAnswer = !approval && op === "answerQuestionText";
+    if ((op === answerOp || multiAnswer || freeAnswer) && Object.keys(input).length === (freeAnswer ? 5 : 4) && id(requestId)
+      && Number.isInteger(choice) && (!freeAnswer || typeof input.text === "string") && epoch
       && inbox?.decide(requestId, deviceId, epoch,
-        approval ? ["allow", "deny"][choice] : multiAnswer ? { mask: choice } : choice)) {
+        approval ? ["allow", "deny"][choice] : freeAnswer ? { mask: choice, text: input.text }
+          : multiAnswer ? { mask: choice } : choice)) {
       return { ok: true, status: "accepted" };
     }
     return reject();

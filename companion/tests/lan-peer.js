@@ -15,13 +15,22 @@ async function main() {
   let answered = false;
   let reviewed = false;
   let multipleAvailable = false;
+  let customAvailable = false;
   const peer = createLan({ dir, allowLoopback: true, requestNoticeState: () => ({ ok: true,
     items: [{ id: "one", activity: "attention" }] }),
     requestQuestion(command) {
       if (command.op === "questions") return { ok: true, items: answered ? [] : [card] };
       if (command.op === "questionsV2") return { ok: true, items: [
-        ...(answered ? [] : [{ ...card, multiple: false }]), ...(multipleAvailable ? [multiple] : []),
+        ...(answered ? [] : [{ ...card, multiple: false, ...(customAvailable ? { freeText: true } : {}) }]),
+        ...(multipleAvailable ? [multiple] : []),
       ] };
+      if (command.op === "answerQuestionText") {
+        if (!customAvailable || command.requestId !== card.id || command.choice !== 0 || command.text !== "自定义回答") {
+          return { ok: false, error: "denied" };
+        }
+        answered = true;
+        return { ok: true, status: "accepted" };
+      }
       if (command.op === "answerMultiQuestion") {
         if (!multipleAvailable || command.requestId !== multiple.id || command.choice !== 5) return { ok: false, error: "denied" };
         multipleAvailable = false;
@@ -53,6 +62,7 @@ async function main() {
         case "activity": peer.activity(peer.snapshot().devices[0].id, true); break;
         case "disableActivity": peer.activity(peer.snapshot().devices[0].id, false); break;
         case "multiple": multipleAvailable = true; break;
+        case "custom": customAvailable = true; break;
         case "share":
           peer.shareReply(peer.snapshot().devices[0].id, {
             sessionId: "one", text: "Reply\n\t测试", truncated: true, updatedAtMillis: 42
