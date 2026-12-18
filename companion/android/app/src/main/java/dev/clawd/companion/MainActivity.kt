@@ -9,6 +9,7 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.app.NotificationManagerCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -39,9 +40,12 @@ private val dark = darkColorScheme(
 class MainActivity : ComponentActivity() {
     private val model by viewModels<BranchModel>()
     private val networkMonitor by lazy { LanNetworkMonitor(this) { model.lan.networkAvailable() } }
+    private val visibilityToken = Any()
 
     override fun onStart() {
         super.onStart()
+        BackgroundAlertsRuntime.visible(visibilityToken, true)
+        NotificationManagerCompat.from(this).cancel(BACKGROUND_ALERT_ID)
         networkMonitor.start()
         model.lan.start()
     }
@@ -49,6 +53,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         networkMonitor.stop()
         model.lan.stop()
+        BackgroundAlertsRuntime.visible(visibilityToken, false)
         super.onStop()
     }
 

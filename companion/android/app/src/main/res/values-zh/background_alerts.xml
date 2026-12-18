@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="background_alert_title">后台会话提醒</string>
+    <string name="background_alert_explanation">离开 Clawd 后，在线时约每 30 秒检查已开启工作状态共享的电脑。提醒不展示电脑名称或会话内容。</string>
+    <string name="background_alert_running">后台会话提醒已开启</string>
+    <string name="background_alert_running_body">离开 Clawd 后开始检查，可在这里停止。</string>
+    <string name="background_alert_status_channel">后台提醒运行状态</string>
+    <string name="background_alert_event">有会话需要关注</string>
+    <string name="background_alert_event_body">打开 Clawd 查看会话。</string>
+    <string name="background_alert_start">开启后台会话提醒</string>
+    <string name="background_alert_stop">停止后台会话提醒</string>
+    <string name="background_alert_grant">允许通知</string>
+    <string name="background_alert_settings">打开系统通知设置</string>
+    <string name="background_alert_blocked">请在系统设置中允许 Clawd 通知，并开启后台提醒相关类别。</string>
+    <string name="background_alert_pair_first">请先配对电脑并允许共享工作状态。</string>
+    <string name="background_alert_failed">后台提醒启动失败。请打开 Clawd 后重试。</string>
+</resources>

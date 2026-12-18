@@ -1,0 +1,111 @@
+package dev.clawd.companion
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+
+@Composable
+internal fun BackgroundAlertPreference(hasPeers: Boolean) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val run by BackgroundAlertsRuntime.run.collectAsState()
+    var permission by remember(context) { mutableStateOf(backgroundAlertPermission(context)) }
+    var channels by remember(context) { mutableStateOf(backgroundAlertChannels(context)) }
+    var askable by remember(context) { mutableStateOf(permissionMissing(context)) }
+    var requesting by remember { mutableStateOf(false) }
+    var actionFailed by remember { mutableStateOf(false) }
+    fun refresh() {
+        permission = backgroundAlertPermission(context)
+        channels = backgroundAlertChannels(context)
+        askable = permissionMissing(context)
+    }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        requesting = false
+        refresh()
+    }
+    DisposableEffect(context, lifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refresh() }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val active = run == BackgroundAlertRun.On || run == BackgroundAlertRun.Starting
+    val heading = if (active) R.string.background_alert_running else R.string.background_alert_title
+    val status = when {
+        actionFailed || run == BackgroundAlertRun.Failed -> R.string.background_alert_failed
+        !permission || !channels -> R.string.background_alert_blocked
+        !hasPeers -> R.string.background_alert_pair_first
+        else -> null
+    }
+    Surface(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth().testTag("background-alerts")) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(heading), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.background_alert_explanation), style = MaterialTheme.typography.bodySmall)
+            if (status != null) Text(stringResource(status), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(
+                onClick = {
+                    if (lifecycle.currentState != Lifecycle.State.RESUMED) return@OutlinedButton
+                    actionFailed = false
+                    refresh()
+                    when {
+                        active -> stopBackgroundAlerts(context)
+                        askable && !requesting -> {
+                            requesting = true
+                            try { request.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                            catch (_: RuntimeException) { requesting = false; actionFailed = true }
+                        }
+                        !permission || !channels -> actionFailed = !openNotificationSettings(context, channel = false)
+                        hasPeers -> startBackgroundAlerts(context)
+                    }
+                },
+                enabled = !requesting && (active || hasPeers),
+                modifier = Modifier.fillMaxWidth().testTag("background-alert-action"),
+            ) {
+                val label = when {
+                    active -> R.string.background_alert_stop
+                    askable -> R.string.background_alert_grant
+                    !permission || !channels -> R.string.background_alert_settings
+                    else -> R.string.background_alert_start
+                }
+                Text(stringResource(label))
+            }
+            if (askable && !active && hasPeers) TextButton(onClick = {
+                if (lifecycle.currentState == Lifecycle.State.RESUMED) {
+                    actionFailed = !openNotificationSettings(context, channel = false)
+                }
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.background_alert_settings))
+            }
+        }
+    }
+}
+
+private fun permissionMissing(context: Context): Boolean = Build.VERSION.SDK_INT >= 33 &&
+    context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

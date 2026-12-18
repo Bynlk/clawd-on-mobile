@@ -143,6 +143,13 @@ def verifyPackage = tasks.register('verifyBranchPackage') {
                 !(service =~ /:foregroundServiceType\(0x\w+\)=0x40000000/)) {
             throw new GradleException('Expected private specialUse pet service independent of recent tasks')
         }
+        def alerts = nodes.find { it.startsWith('service ') && it.contains('="dev.clawd.companion.BackgroundAlertsService"') }
+        if (!alerts || !(alerts =~ /:exported\(0x\w+\)=false/) ||
+                !(alerts =~ /:stopWithTask\(0x\w+\)=false/) ||
+                !(alerts =~ /:foregroundServiceType\(0x\w+\)=0x0*1\b/) ||
+                !nodes.any { it.startsWith('uses-permission ') && it.contains('="android.permission.FOREGROUND_SERVICE_DATA_SYNC"') }) {
+            throw new GradleException('Expected private dataSync service for opt-in session alerts')
+        }
         def forbidden = ['DemoActivity', 'DemoScreenKt', 'BrowserFixtureActivity',
                          'SimulationClient', 'LocalPeer', 'demo_enter', '体验本地演示',
                          'pet_preview', '体验应用内悬浮桌宠', 'Try a floating pet in the app']

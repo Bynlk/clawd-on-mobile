@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="background_alert_title">Background session alerts</string>
+    <string name="background_alert_explanation">When you leave Clawd, check enabled computers about every 30 seconds when connected. Alerts never include computer names or session content.</string>
+    <string name="background_alert_running">Background alerts are running</string>
+    <string name="background_alert_running_body">Checks begin when you leave Clawd. You can stop them here.</string>
+    <string name="background_alert_status_channel">Background alerts status</string>
+    <string name="background_alert_event">A session needs attention</string>
+    <string name="background_alert_event_body">Open Clawd to check your sessions.</string>
+    <string name="background_alert_start">Start background alerts</string>
+    <string name="background_alert_stop">Stop background alerts</string>
+    <string name="background_alert_grant">Allow notifications</string>
+    <string name="background_alert_settings">Open notification settings</string>
+    <string name="background_alert_blocked">Allow Clawd notifications and its background alert categories in system settings.</string>
+    <string name="background_alert_pair_first">Pair a computer and allow sharing of its work status first.</string>
+    <string name="background_alert_failed">Background alerts could not start. Open Clawd and try again.</string>
+</resources>
