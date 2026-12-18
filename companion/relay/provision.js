@@ -57,8 +57,11 @@ function provision(file, outputDirectory) {
     if (error instanceof ProvisionError) throw error;
     throw new ProvisionError("server TLS or route configuration");
   }
-  if (config.routes.length >= 32) throw new ProvisionError("route capacity");
+  writeProfiles(outputDirectory, routeProfiles(config, request, relay, leaf, ca));
+}
 
+function routeProfiles(config, request, relay, leaf, ca) {
+  if (config.routes.length >= 32) throw new ProvisionError("route capacity");
   const route = randomBytes(16).toString("hex");
   const offerSecret = randomBytes(32).toString("hex");
   const dialSecret = randomBytes(32).toString("hex");
@@ -74,7 +77,10 @@ function provision(file, outputDirectory) {
     ["android.json", encode({ ...endpoint, dialSecret, desktopPin: request.desktopPin })],
   ]);
   if (ca) files.set("desktop-ca.pem", ca);
+  return files;
+}
 
+function writeProfiles(outputDirectory, files) {
   const directory = path.resolve(outputDirectory);
   const created = [];
   try { fs.mkdirSync(directory, { mode: 0o700 }); }
@@ -113,4 +119,4 @@ function main(args) {
 
 if (require.main === module) main(process.argv.slice(2));
 
-module.exports = { provision };
+module.exports = { provision, routeProfiles, writeProfiles, ProvisionError };

@@ -15,11 +15,13 @@ const { createDelivery } = require("../host/delivery");
 const { createLan } = require("../plugins/android/lan");
 const { createRelay, digest, host } = require("../relay/server");
 const { offerSummaries } = require("../relay/desktop");
+const { readDesktopRelay } = require("../relay/desktop-config");
+const { startPrivate } = require("../relay/private-start");
 const { relayCertificate } = require("./relay-certificate");
 
 const random = n => crypto.randomBytes(n).toString("hex");
 
-async function startNative(dir) {
+async function startNative(dir, resources) {
   const executable = process.env.COMPANION_CODEX_SMOKE;
   if (process.platform !== "win32" || !executable) throw Error("Set COMPANION_CODEX_SMOKE to enable native mode");
   const root = path.join(dir, "codex"), home = path.join(root, "home");
@@ -27,7 +29,7 @@ async function startNative(dir) {
   for (const folder of [home, cwd, tmp]) fs.mkdirSync(folder, { recursive: true });
   fs.mkdirSync(path.join(cwd, ".git"));
   const answer = "mobile reply " + random(16);
-  const api = http.createServer(async (req, res) => {
+  const api = resources.api = http.createServer(async (req, res) => {
     if (req.url !== "/v1/responses") return res.writeHead(404).end();
     let body = "";
     for await (const chunk of req) body += chunk;
@@ -52,11 +54,13 @@ async function startNative(dir) {
     "[model_providers.fixture]", "name = \"fixture\"", "base_url = \"" + base + "/v1\"",
     "wire_api = \"responses\"", "requires_openai_auth = false", "",
   ].join("\n"));
-  const env = { ...process.env, CODEX_HOME: home, HOME: root, USERPROFILE: root, APPDATA: root,
+  const env = { SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, ComSpec: process.env.ComSpec,
+    PATHEXT: process.env.PATHEXT, CODEX_HOME: home, HOME: root, USERPROFILE: root, APPDATA: root,
     LOCALAPPDATA: root, TEMP: tmp, TMP: tmp, HTTP_PROXY: "http://127.0.0.1:1",
     HTTPS_PROXY: "http://127.0.0.1:1", ALL_PROXY: "http://127.0.0.1:1",
     NO_PROXY: "127.0.0.1", OPENAI_BASE_URL: base + "/v1" };
-  const child = spawn(executable, ["app-server", "--stdio"], { cwd, env, windowsHide: true });
+  const child = resources.child = spawn(executable, ["app-server", "--stdio"], { cwd, env, windowsHide: true });
+  await once(child, "spawn");
   child.stderr.resume();
   const inbox = [];
   createInterface({ input: child.stdout }).on("line", line => {
@@ -100,7 +104,45 @@ async function startNative(dir) {
   });
   const proof = await delivery.bind(target, [target]);
   if (!proof) throw Error("Native thread could not be bound");
-  return { target, history, delivery, proof, answer, child, api, waitFor, completed };
+  return { target, history, delivery, proof, answer, child, waitFor,
+    completed: item => completed(item) && item.params.turn.id !== first.params.turn.id };
+}
+
+function cleanProfiles(dir) {
+  for (const name of ["server.json", "desktop.json", "desktop-ca.pem", "android.json", "relay.key", "relay.pem"]) {
+    fs.rmSync(path.join(dir, name), { force: true });
+  }
+}
+
+async function startRoute(address, desktopPin, file, privatePort) {
+  if (privatePort !== undefined) {
+    const profiles = file("private");
+    const { relay, port } = await startPrivate(address, privatePort, desktopPin, profiles);
+    try {
+      const endpoint = readDesktopRelay(path.join(profiles, "desktop.json"));
+      fs.copyFileSync(path.join(profiles, "android.json"), file("route.json"), fs.constants.COPYFILE_EXCL);
+      return { relay, port, endpoint };
+    } catch (error) {
+      await relay.close();
+      cleanProfiles(profiles);
+      throw error;
+    }
+  }
+  const tls = relayCertificate();
+  const fingerprint = new crypto.X509Certificate(tls.cert).fingerprint256.replaceAll(":", "").toLowerCase();
+  const relay = createRelay(tls);
+  const route = random(16), offer = random(32), dial = random(32);
+  relay.addRoute(route, { offerDigest: digest(offer).toString("hex"), dialDigest: digest(dial).toString("hex") });
+  const port = await relay.listen();
+  try {
+    fs.writeFileSync(file("route.json"), JSON.stringify({
+      version: 1, host, port, fingerprint, route, dialSecret: dial, desktopPin,
+    }), { mode: 0o600 });
+    return { relay, port, endpoint: { hostname: host, port, ca: tls.cert, fingerprint, route, secret: offer } };
+  } catch (error) {
+    await relay.close();
+    throw error;
+  }
 }
 
 async function main(address) {
@@ -111,8 +153,11 @@ async function main(address) {
   const file = name => path.join(dir, name);
   const counts = { tunnels: 0, history: 0, sends: 0, checks: 0, unexpected: 0 };
   const native = process.argv.includes("--native");
-  const nativeFixture = native ? await startNative(dir) : null;
-  const sessionId = native ? nativeFixture.target.rawSessionId : "isolated-android";
+  const privateFlag = process.argv.indexOf("--private-port");
+  const privatePort = privateFlag < 0 ? undefined : Number(process.argv[privateFlag + 1]);
+  const resources = {};
+  let nativeFixture;
+  let sessionId = "isolated-android";
   let sent;
   let sending;
   let nativeAnswerDigest;
@@ -145,11 +190,15 @@ async function main(address) {
         counts.checks++;
         const status = native ? await sending : "queued";
         if (native && status === "queued") {
-          await nativeFixture.waitFor(nativeFixture.completed, "mobile turn");
+          const second = await nativeFixture.waitFor(nativeFixture.completed, "mobile turn");
+          if (second.params.turn.status !== "completed") throw Error("Native second turn failed");
           const page = await nativeFixture.history.page(nativeFixture.target);
-          const reply = [...page.messages].reverse().find(message => message.role === "assistant" &&
-            message.text.includes("mobile reply"));
-          nativeAnswerDigest = reply && crypto.createHash("sha256").update(reply.text).digest("hex");
+          const replies = page.messages.filter(message => message.role === "assistant" && message.text === nativeFixture.answer);
+          const requests = page.messages.filter(message => message.role === "user" && message.text === "TestMobile");
+          if (requests.length !== 1 || replies.length !== 1 || page.messages.indexOf(requests[0]) >= page.messages.indexOf(replies[0])) {
+            throw Error("Unexpected native turn history");
+          }
+          nativeAnswerDigest = crypto.createHash("sha256").update(replies[0].text).digest("hex");
         }
         return { ok: true, status };
       }
@@ -157,25 +206,24 @@ async function main(address) {
     counts.unexpected++;
     return { ok: false, error: "denied" };
   } });
-  const tls = relayCertificate();
-  const fingerprint = new crypto.X509Certificate(tls.cert).fingerprint256.replaceAll(":", "").toLowerCase();
-  const relay = createRelay(tls);
-  const route = random(16), offer = random(32), dial = random(32);
+  let relay;
   let stop;
   let ending = false;
   process.once("SIGINT", () => { ending = true; });
   process.once("SIGTERM", () => { ending = true; });
   try {
+    if (native) {
+      nativeFixture = await startNative(dir, resources);
+      sessionId = nativeFixture.target.rawSessionId;
+    }
     const desktop = await lan.start(address);
     const accept = lan.relayAcceptor(false, true, true);
-    relay.addRoute(route, { offerDigest: digest(offer).toString("hex"), dialDigest: digest(dial).toString("hex") });
-    const port = await relay.listen();
-    const connect = () => offerSummaries({ hostname: host, port, ca: tls.cert, fingerprint, route, secret: offer },
+    const started = await startRoute(address, desktop.pin, file, privatePort);
+    relay = started.relay;
+    const { endpoint, port } = started;
+    const connect = () => offerSummaries(endpoint,
       socket => { counts.tunnels++; return accept(socket); });
     stop = connect();
-    fs.writeFileSync(file("route.json"), JSON.stringify({
-      version: 1, host, port, fingerprint, route, dialSecret: dial, desktopPin: desktop.pin,
-    }), { mode: 0o600 });
     lan.setSessions([{ id: sessionId, title: native ? "Codex · " + sessionId.slice(0, 8) : "Isolated target",
       project: native ? "workspace" : "Fixture", agent: "Codex",
       activity: "done", updatedAtMillis: Date.now() }]);
@@ -203,6 +251,11 @@ async function main(address) {
           lan.grant(phone, true);
           lan.activity(phone, true);
         }
+        if (action === "read" && phone && current?.relayOnline) {
+          lease = current.relayLease;
+          epoch = undefined;
+          lan.shareRelayHistory(phone, sessionId, true, lease);
+        }
         if (action === "write" && phone && current?.relayInteractive) {
           lease = current.relayLease;
           epoch = random(16);
@@ -212,7 +265,8 @@ async function main(address) {
       }
       const status = JSON.stringify({ ...counts, ...(nativeAnswerDigest ? { answerDigest: nativeAnswerDigest } : {}),
         paired: !!current, granted: !!current?.allowed,
-        lastDirect: current?.lastSeen || 0, interactive: !!current?.relayInteractive, writing: !!current?.relayWrites?.length });
+        lastDirect: current?.lastSeen || 0, interactive: !!current?.relayInteractive,
+        reading: !!current?.relayReads?.length, writing: !!current?.relayWrites?.length });
       if (previous !== status) {
         fs.writeFileSync(file("status.part"), status);
         fs.renameSync(file("status.part"), file("status.json"));
@@ -222,10 +276,12 @@ async function main(address) {
     }
   } finally {
     stop?.();
-    await Promise.allSettled([relay.close(), lan.stop()]);
-    nativeFixture?.child.kill();
-    nativeFixture?.api.close();
+    await Promise.allSettled([relay?.close(), lan.stop()]);
+    resources.child?.kill();
+    resources.api?.close();
+    resources.api?.closeAllConnections();
     for (const name of ["pair.gif", "route.json", "lan.json"]) fs.rmSync(file(name), { force: true });
+    if (relay && privatePort !== undefined) cleanProfiles(file("private"));
   }
 }
 

@@ -22,6 +22,8 @@ powershell.exe -NoProfile -File .\companion\preview.ps1 -Open
 3. 对照两端的 12 位配对编号，按需开启会话摘要。摘要授权后可单独分享工作状态。停止摘要将同步撤回状态权限。默认无权读取，手机也无法发送或审批。插件在进程退出时停用，重开后需手动开启。-Open 的加密配对资料独立保存在 companion/.work/preview-android，清除此目录会使旧配对失效。完整应用使用自己的 userData。
 4. 设备前台每五秒同步。电脑换地址后重新扫码，证书匹配时会验证旧密钥再换地址，此时二维码仍可用于一次新绑定。离线移除只删除本机记录，须在桌面撤销授权。桌面系统密钥服务不可用时不降级保存。
 
+私网中继支持一次生成三端配置、核对证书和启动。首次配对后使用，详见[私网快速启动](relay/README.md#私网快速启动)。
+
 ### 临时查看回复
 
 完整增强桌面版的上游快照有最近回复时，可在已授权在线手机下选择会话。在系统对话框检查手机编号与内容再确认。单条上限为 2048 个 UTF-16 码元，超长会截断，含部分不可见格式字符的回复不会列为候选。不会自动分享此后的回复。五分钟内可以停止分享。手机停止前台同步时收起正文，回到前台时会重新检查授权。电脑与手机需要准确的系统时间。隔离预览不提供真实内容。
@@ -47,9 +49,12 @@ powershell.exe -NoProfile -File .\companion\tests\lan-journey.ps1
 
 这是开发验收入口，不会连接用户已有会话。先设置本机 Codex 可执行文件，再用独立的临时 CODEX_HOME、只读项目和本地响应服务启动桌面夹具。API 35 模拟器从空设备列表重新配对，导入同一轮中继配置，电脑逐会话授权后发送固定的 TestMobile。回执未知时只查询原操作 ID，手机历史必须读回同一线程的新回复。
 
-PowerShell 命令如下。
+```powershell
 $env:COMPANION_CODEX_SMOKE = (Get-Command codex.exe).Source
 node companion/tests/relay-android-journey.js (node -p "require('./companion/host/mobile').interfaces()[0]") --native
+```
+
+默认用回环中继，需为测试设备单独转发输出的端口。MuMu 可在命令末尾加 `--private-port 48494`，首个参数选能从模拟器访问的本机私网地址，无需 ADB 反向端口。使用输出的 `companion/.work/avd-relay-…` 目录。仅将 `pair.gif` 和 `route.json` 交给测试手机。向此目录的 `action` 文件每次写入一个动作，等待脚本消费并检查 `status.json`。可用 `renew` 刷新两分钟配对码，`grant` 开放摘要，`read` 或 `write` 单独赋予当前会话权限，`down`、`up` 测试中断与恢复，`withdraw` 收回会话权限，`stop` 停止并清理。手机上的测试文件另行清理。
 
 不要把该夹具输出的回复当作模型能力或用户会话验证。实体手机、真实模型、跨公网或 VPN、后台常驻仍需单独验收。
 在已准备好锁定上游依赖和 Android 离线缓存的开发机上可选下列测试。它们创建隔离配置和本地假模型，不需要账号。两项依次复用上述局域网端口，需安装 PowerShell 7、Python 和原生 Claude CLI。
