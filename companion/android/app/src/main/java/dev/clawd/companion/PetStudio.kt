@@ -130,6 +130,7 @@ internal fun PetStudio(sourcePicker: @Composable () -> Unit = {}) {
                     Spacer(Modifier.width(4.dp))
                     Box {
                         PetButton(Icons.Default.Settings, R.string.pet_settings) { menu = true }
+                        if (menu) SuppressForegroundNotices()
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.pet_show)) },
                                 trailingIcon = { Switch(pets.showSize, null) },
@@ -165,10 +166,13 @@ internal fun PetStudio(sourcePicker: @Composable () -> Unit = {}) {
             }
         }
     }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
-        text = { Text(stringResource(R.string.pet_confirm)) },
-        confirmButton = { TextButton({ confirm = false; if (!pets.remove()) message(R.string.pet_failed) }) {
-            Text(stringResource(R.string.pet_remove))
-        } },
-        dismissButton = { TextButton({ confirm = false }) { Text(stringResource(R.string.pet_cancel)) } })
+    if (confirm) {
+        SuppressForegroundNotices()
+        AlertDialog(onDismissRequest = { confirm = false },
+            text = { Text(stringResource(R.string.pet_confirm)) },
+            confirmButton = { TextButton({ confirm = false; if (!pets.remove()) message(R.string.pet_failed) }) {
+                Text(stringResource(R.string.pet_remove))
+            } },
+            dismissButton = { TextButton({ confirm = false }) { Text(stringResource(R.string.pet_cancel)) } })
+    }
 }

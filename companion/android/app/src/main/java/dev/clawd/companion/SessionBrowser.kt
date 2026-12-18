@@ -45,6 +45,7 @@ internal class SessionFeed(
     val emptyHint: Int = R.string.browser_unpaired,
     val canMark: (SessionRow) -> Boolean = { true },
     val coverage: SessionCoverage? = null,
+    val globalAttentionCount: Int = 0,
     val onOpen: (SessionRow) -> Unit,
 )
 
@@ -313,6 +314,8 @@ internal fun SessionBrowser(
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(stringResource(when {
                         sessions.isEmpty() -> feed?.emptyHint ?: R.string.browser_unpaired
+                        attentionOnly && activeFilterCount > 1 && (feed?.globalAttentionCount ?: 0) > 0 ->
+                            R.string.activity_filter_attention_hidden
                         activeFilterCount > 1 -> R.string.activity_filter_empty
                         attentionOnly -> R.string.browser_no_attention
                         else -> R.string.browser_none

@@ -73,6 +73,7 @@ internal fun PetSourcePicker(sources: PetSources, onChoose: (String?) -> Unit) {
             dismiss()
             if (latest.failed || latest.selected != token) choose(token)
         }
+        SuppressForegroundNotices()
         AlertDialog(
             onDismissRequest = ::dismiss,
             modifier = Modifier.testTag("pet-source-dialog"),

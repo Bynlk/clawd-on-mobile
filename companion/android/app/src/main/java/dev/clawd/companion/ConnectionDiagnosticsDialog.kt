@@ -24,6 +24,7 @@ internal fun ConnectionDiagnosticsDialog(
     onDismiss: () -> Unit,
     onDevices: () -> Unit,
 ) {
+    SuppressForegroundNotices()
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("diagnostics-dialog"),

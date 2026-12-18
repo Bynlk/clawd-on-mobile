@@ -1,10 +1,13 @@
 package dev.clawd.companion
 
+import android.view.ViewTreeObserver
+
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -27,6 +30,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -104,6 +108,18 @@ internal class SessionSelection {
     }
 }
 
+private val LocalNoticeModalBoundary = staticCompositionLocalOf<(Any, Boolean) -> Unit> { { _, _ -> } }
+
+@Composable
+internal fun SuppressForegroundNotices() {
+    val boundary = LocalNoticeModalBoundary.current
+    DisposableEffect(boundary) {
+        val modal = Any()
+        boundary(modal, true)
+        onDispose { boundary(modal, false) }
+    }
+}
+
 @Composable
 internal fun BranchApp(prefs: Preferences, lan: LanController) {
     var tab by rememberSaveable { mutableStateOf(Tab.Sessions) }
@@ -113,6 +129,52 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
     val pairingLoad = lan.pairingLoad
     val devices = lan.devices
     val attentionCount = remember(devices) { navigationAttentionCount(devices) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var resumed by remember(lan, lifecycle) { mutableStateOf(false) }
+    var protectedDetail by remember(lan) { mutableStateOf(false) }
+    val hostView = LocalView.current
+    var windowFocused by remember(hostView) { mutableStateOf(false) }
+    val noticeModals = remember(lan) { mutableStateListOf<Any>() }
+    fun canInteract() = resumed && windowFocused && !protectedDetail && noticeModals.isEmpty() &&
+        lifecycle.currentState == Lifecycle.State.RESUMED
+    fun updateNotices() = lan.setForegroundNotices(prefs.foregroundNotices && canInteract())
+    val updateCurrentNotices by rememberUpdatedState(::updateNotices)
+    val boundary: (Any, Boolean) -> Unit = remember(lan) {
+        { modal, visible ->
+            if (visible) noticeModals.add(modal) else noticeModals.remove(modal)
+            updateCurrentNotices()
+        }
+    }
+    DisposableEffect(hostView) {
+        val tree = hostView.viewTreeObserver
+        val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            windowFocused = focused
+            updateCurrentNotices()
+        }
+        tree.addOnWindowFocusChangeListener(listener)
+        listener.onWindowFocusChanged(hostView.hasWindowFocus())
+        onDispose {
+            val currentTree = if (tree.isAlive) tree else hostView.viewTreeObserver
+            currentTree.removeOnWindowFocusChangeListener(listener)
+            windowFocused = false
+        }
+    }
+    DisposableEffect(lan, lifecycle, prefs) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> resumed = true
+                Lifecycle.Event.ON_PAUSE -> resumed = false
+                else -> return@LifecycleEventObserver
+            }
+            updateNotices()
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            resumed = false
+            lan.setForegroundNotices(false)
+        }
+    }
     fun selectTab(next: Tab) {
         if (tab == Tab.Devices && next != Tab.Devices && lan.error?.let(::canRetryPairingCode) == true) {
             lan.clearError()
@@ -120,48 +182,79 @@ internal fun BranchApp(prefs: Preferences, lan: LanController) {
         tab = next
     }
     BackHandler(tab != Tab.Sessions) { selectTab(Tab.Sessions) }
-    Surface(color = MaterialTheme.colorScheme.background) {
-        Column(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
-                if (tab == Tab.Sessions) {
-                    if (pairingLoad == PairingLoad.Ready) {
-                        SessionWorkspace(prefs, { lan.devices }, lan.chat, filters, lan.marks,
-                            active = { tab == Tab.Sessions && lan.pairingLoad == PairingLoad.Ready },
-                            onDevices = { selectTab(Tab.Devices) })
-                    } else {
-                        Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
-                            PageTitle("Clawd")
-                            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
-                                .padding(18.dp)) {
-                                PairingLoadCard(pairingLoad, lan::retryPairingLoad)
+    CompositionLocalProvider(LocalNoticeModalBoundary provides boundary) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            Column(
+                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+                    if (tab == Tab.Sessions) {
+                        if (pairingLoad == PairingLoad.Ready) {
+                            SessionWorkspace(prefs, { lan.devices }, lan.chat, filters, lan.marks,
+                                active = { tab == Tab.Sessions && lan.pairingLoad == PairingLoad.Ready },
+                                globalAttentionCount = attentionCount,
+                                onProtectedChange = { protected ->
+                                    if (protectedDetail != protected) {
+                                        protectedDetail = protected
+                                        updateNotices()
+                                    }
+                                },
+                                onDevices = { selectTab(Tab.Devices) })
+                        } else {
+                            Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+                                PageTitle("Clawd")
+                                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                                    .padding(18.dp)) {
+                                    PairingLoadCard(pairingLoad, lan::retryPairingLoad)
+                                }
                             }
                         }
-                    }
-                } else {
-                    Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
-                        PageTitle(stringResource(tab.label))
-                        pages.SaveableStateProvider(tab.name) {
-                            if (tab == Tab.Devices) {
-                                DevicesPage(lan, pairingSaveState = activitySaveState, active = { tab == Tab.Devices }) {
-                                    Glyph(Tab.Devices, MaterialTheme.colorScheme.primary, Modifier.size(38.dp))
+                    } else {
+                        Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+                            PageTitle(stringResource(tab.label))
+                            pages.SaveableStateProvider(tab.name) {
+                                if (tab == Tab.Devices) {
+                                    DevicesPage(lan, pairingSaveState = activitySaveState, active = { tab == Tab.Devices }) {
+                                        Glyph(Tab.Devices, MaterialTheme.colorScheme.primary, Modifier.size(38.dp))
+                                    }
+                                } else {
+                                    PreferencesPage(
+                                        prefs,
+                                        diagnosticsSnapshot = { lan.pairingLoad to lan.devices },
+                                        onDevices = { if (tab == Tab.Me) selectTab(Tab.Devices) },
+                                        petSources = lan::petSources,
+                                        choosePetSource = { token -> if (tab == Tab.Me) lan.choosePetSource(token) },
+                                        onForegroundNoticeChange = { enabled ->
+                                            if (tab == Tab.Me && canInteract() && prefs.foregroundNotices != enabled) {
+                                                prefs.chooseForegroundNotices(enabled)
+                                                updateNotices()
+                                            }
+                                        },
+                                    )
                                 }
-                            } else {
-                                PreferencesPage(
-                                    prefs,
-                                    diagnosticsSnapshot = { lan.pairingLoad to lan.devices },
-                                    onDevices = { if (tab == Tab.Me) selectTab(Tab.Devices) },
-                                    petSources = lan::petSources,
-                                    choosePetSource = { token -> if (tab == Tab.Me) lan.choosePetSource(token) },
-                                )
                             }
                         }
                     }
                 }
+                val notice = lan.foregroundNotice
+                if (notice != null && prefs.foregroundNotices && canInteract()) {
+                    key(notice) {
+                        Box(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 18.dp)) {
+                            ForegroundNoticeCard(
+                                onOpen = {
+                                    if (canInteract() && lan.takeForegroundNotice(notice)) {
+                                        filters.attentionOnly = true
+                                        selectTab(Tab.Sessions)
+                                    }
+                                },
+                                onDismiss = { if (canInteract()) lan.takeForegroundNotice(notice) },
+                            )
+                        }
+                    }
+                }
+                BranchBar(tab, attentionCount, ::selectTab)
             }
-            BranchBar(tab, attentionCount, ::selectTab)
         }
     }
 }
@@ -180,6 +273,8 @@ internal fun SessionWorkspace(
     filters: BrowserFilter = remember { BrowserFilter() },
     marks: SessionMarks? = null,
     active: () -> Boolean = { true },
+    onProtectedChange: (Boolean) -> Unit = {},
+    globalAttentionCount: Int? = null,
     onDevices: () -> Unit = {},
 ) {
     // Host insets have already been consumed. A breakpoint change discards the
@@ -187,6 +282,10 @@ internal fun SessionWorkspace(
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val wide = useSessionPanes(maxWidth.value.toInt())
         val selection = remember(wide) { SessionSelection() }
+        val reportProtected by rememberUpdatedState(onProtectedChange)
+        DisposableEffect(selection) {
+            onDispose { reportProtected(false) }
+        }
         val lifecycle = (LocalActivityResultRegistryOwner.current as LifecycleOwner).lifecycle
         var generation by remember { mutableIntStateOf(0) }
         DisposableEffect(lifecycle, selection) {
@@ -202,7 +301,9 @@ internal fun SessionWorkspace(
         val snapshot = devices()
         val sessions = visibleSessions(snapshot)
         val coverage = remember(snapshot) { sessionCoverage(snapshot) }
+        val attentionCount = globalAttentionCount ?: remember(snapshot) { navigationAttentionCount(snapshot) }
         val opened = selection.detail
+        SideEffect { reportProtected(opened != null) }
         val selected = selection.current(sessions, snapshot)
         val offline = selection.offline(snapshot)
         fun closeDetail() { if (opened != null) selection.close(opened) }
@@ -214,8 +315,12 @@ internal fun SessionWorkspace(
                     feed = SessionFeed(sessions, emptySessionHint(snapshot),
                         canMark = { interactive() && it in visibleSessions(devices()) },
                         coverage = coverage,
+                        globalAttentionCount = attentionCount,
                     ) {
-                        if (interactive()) selection.open(it, devices())
+                        if (interactive()) {
+                            selection.open(it, devices())
+                            if (selection.detail != null) reportProtected(true)
+                        }
                     },
                     preferences = prefs, filters = filters, marks = marks,
                     detailOpen = selected != null || offline != null,

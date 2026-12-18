@@ -33,6 +33,7 @@ internal fun PreferencesPage(
     onDevices: () -> Unit = {},
     petSources: (() -> PetSources)? = null,
     choosePetSource: (String?) -> Unit = {},
+    onForegroundNoticeChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val version = remember(context) { installedVersion(context) }
@@ -42,6 +43,23 @@ internal fun PreferencesPage(
     ) {
         PetStudio {
             if (petSources != null) PetSourcePreferences(petSources, choosePetSource)
+        }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        var active by remember(lifecycle) { mutableStateOf<Any?>(null) }
+        DisposableEffect(lifecycle) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) active = Any()
+                if (event == Lifecycle.Event.ON_PAUSE) active = null
+            }
+            lifecycle.addObserver(observer)
+            onDispose {
+                active = null
+                lifecycle.removeObserver(observer)
+            }
+        }
+        val current = active
+        ForegroundNoticePreference(prefs.foregroundNotices) { enabled ->
+            if (current != null && active === current) onForegroundNoticeChange(enabled)
         }
         NotificationPreferences()
         Text(stringResource(R.string.branch_appearance), style = MaterialTheme.typography.titleMedium)
@@ -173,6 +191,7 @@ internal fun NotificationPreferences(
         channel = states.second,
     )
     if (actionFailed) {
+        SuppressForegroundNotices()
         AlertDialog(
             onDismissRequest = { actionFailed = false },
             modifier = Modifier.testTag("notification-access-action-failed"),
@@ -194,25 +213,28 @@ private fun Choice(key: String, label: Int, choices: Int, value: Int, change: (I
         headlineContent = { Text(stringResource(label)) },
         trailingContent = { Text(options[value], color = MaterialTheme.colorScheme.primary) }
     )
-    if (expanded) AlertDialog(
-        onDismissRequest = { expanded = false },
-        title = { Text(stringResource(label)) },
-        text = {
-            Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
-                options.forEachIndexed { index, option ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                        .selectable(value == index, role = Role.RadioButton) {
-                            expanded = false
-                            change(index)
-                        }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(value == index, onClick = null)
-                        Text(option, Modifier.padding(start = 12.dp))
+    if (expanded) {
+        SuppressForegroundNotices()
+        AlertDialog(
+            onDismissRequest = { expanded = false },
+            title = { Text(stringResource(label)) },
+            text = {
+                Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
+                    options.forEachIndexed { index, option ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                            .selectable(value == index, role = Role.RadioButton) {
+                                expanded = false
+                                change(index)
+                            }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(value == index, onClick = null)
+                            Text(option, Modifier.padding(start = 12.dp))
+                        }
                     }
                 }
+            },
+            confirmButton = {
+                TextButton(onClick = { expanded = false }) { Text(stringResource(android.R.string.cancel)) }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { expanded = false }) { Text(stringResource(android.R.string.cancel)) }
-        }
-    )
+        )
+    }
 }

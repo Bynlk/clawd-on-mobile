@@ -34,6 +34,7 @@ internal fun ActivityFilterPicker(selected: ActivityFilter, onSelect: (ActivityF
         Text(stringResource(R.string.activity_filter_current, stringResource(activityLabel(selected))))
     }
     if (open) {
+        SuppressForegroundNotices()
         AlertDialog(
             onDismissRequest = { open = false },
             title = { Text(stringResource(R.string.activity_filter_title)) },

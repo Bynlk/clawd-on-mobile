@@ -225,6 +225,7 @@ internal fun DevicesPage(
     }
     lan.pending?.let { invite ->
         val existing = lan.devices.any { it.id == invite.pin }
+        SuppressForegroundNotices()
         Dialog(onDismissRequest = { if (!lan.busy) lan.cancel() }) {
             DeviceCard {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
@@ -246,6 +247,7 @@ internal fun DevicesPage(
         }
     }
     lan.error?.takeUnless(::canRetryPairingCode)?.let { code ->
+        SuppressForegroundNotices()
         AlertDialog(onDismissRequest = { lan.clearError() }, text = { Text(stringResource(errorMessage(code))) },
             confirmButton = { TextButton(onClick = { lan.clearError() }) { Text(stringResource(android.R.string.ok)) } })
     }
@@ -320,6 +322,7 @@ private fun DeviceActions(status: LanStatus, enabled: Boolean, refresh: () -> Un
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ForgetDeviceDialog(target: String, enabled: Boolean, cancel: () -> Unit, confirm: () -> Unit) {
+    SuppressForegroundNotices()
     Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         DeviceCard(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 12.dp)
             .testTag("device-remove-dialog")) {

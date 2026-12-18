@@ -170,6 +170,7 @@ internal fun PairingInput(
     if (reading) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (issue != 0) Text(stringResource(issue), color = MaterialTheme.colorScheme.error)
     if (scanning) {
+        SuppressForegroundNotices()
         val lifecycle = (LocalActivityResultRegistryOwner.current as LifecycleOwner).lifecycle
         AlertDialog(onDismissRequest = { scanning = false },
             modifier = Modifier.testTag("pairing-input-camera"),

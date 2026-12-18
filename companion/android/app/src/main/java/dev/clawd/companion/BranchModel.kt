@@ -22,6 +22,14 @@ internal class Preferences(context: Context) {
         return enumValues<T>().firstOrNull { it.name == name } ?: fallback
     }
 
+    var foregroundNotices by mutableStateOf(store.all["foregroundNotices"] as? Boolean ?: false)
+        private set
+
+    fun chooseForegroundNotices(enabled: Boolean) {
+        foregroundNotices = enabled
+        store.edit().putBoolean("foregroundNotices", enabled).apply()
+    }
+
     var theme by mutableStateOf(load("theme", ThemeMode.System))
         private set
     var language by mutableStateOf(load("language", Language.System))

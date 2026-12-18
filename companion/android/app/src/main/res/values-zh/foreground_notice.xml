@@ -1,0 +1,8 @@
+<resources>
+    <string name="activity_filter_attention_hidden">当前筛选隐藏了需关注的会话。清除筛选即可查看。</string>
+    <string name="foreground_notice_message">有会话需关注</string>
+    <string name="foreground_notice_open">查看需关注</string>
+    <string name="foreground_notice_dismiss">关闭</string>
+    <string name="foreground_notice_preference">应用内提醒</string>
+    <string name="foreground_notice_explanation">仅在打开并使用 Clawd Mobile 时显示提醒。</string>
+</resources>

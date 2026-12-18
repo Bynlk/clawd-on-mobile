@@ -155,6 +155,7 @@ internal class LanController(
     private val removal: DeviceRemoval? = null,
     private val summaryClock: () -> Long = System::currentTimeMillis,
     sourceStore: PetSourceStore? = null,
+    private val noticeClock: () -> Long = android.os.SystemClock::elapsedRealtime,
 ) {
     private val petStore by lazy { sourceStore ?: PetSourceStore.shared(application) }
 
@@ -194,8 +195,55 @@ internal class LanController(
     private var foreground = false
     private var polling: Job? = null
     private val recovery = LanRecovery()
-    // No production consumer. Only an explicitly installed test observer keeps a baseline.
+    // The optional observation hook stays independent of the user preference.
     private val notices = onStatusNotices?.let(::ForegroundNotices)
+    private var window: NoticeWindow? = null
+    private var noticeTimer: Job? = null
+    var foregroundNotice by mutableStateOf<ForegroundNotice?>(null)
+        private set
+
+    fun setForegroundNotices(enabled: Boolean) {
+        if (enabled == (window != null)) return
+        window = if (enabled) NoticeWindow(noticeClock) else null
+        publishNotice()
+    }
+
+    private fun resetNotices() {
+        notices?.reset()
+        window?.reset()
+        publishNotice()
+    }
+
+    private fun publishNotice() {
+        val active = window
+        val next = active?.current
+        if (next === foregroundNotice) return
+        noticeTimer?.cancel()
+        noticeTimer = null
+        foregroundNotice = next
+        if (active == null || next == null) return
+        noticeTimer = scope.launch {
+            while (window === active && foregroundNotice === next) {
+                val remaining = active.remaining(next)
+                if (remaining == 0L) {
+                    publishNotice()
+                    break
+                }
+                delay(remaining)
+            }
+        }
+    }
+
+    fun takeForegroundNotice(notice: ForegroundNotice): Boolean {
+        if (!foreground || !ready || busy || foregroundNotice !== notice) return false
+        val taken = window?.take(notice) == true
+        publishNotice()
+        return taken
+    }
+
+    fun dismissForegroundNotice(notice: ForegroundNotice) {
+        takeForegroundNotice(notice)
+    }
     private var expiry: Job? = null
     val chat = LanChat(client, receiptLedger) { row, write ->
         val current = visibleSessions(devices).find { it.stableKey == row.stableKey }
@@ -256,7 +304,7 @@ internal class LanController(
 
     fun stop() {
         foreground = false
-        notices?.reset()
+        resetNotices()
         polling?.cancel()
         expiry?.cancel()
         devices = devices.map {
@@ -321,6 +369,8 @@ internal class LanController(
                         devices = devices.map { if (it.id == peer.pin) it.acceptSummary(next, summaryClock) else it }
                         scheduleExpiry()
                         // Only accepted poll results advance the model, never timer or UI updates.
+                        window?.accepted(peer.pin, devices)
+                        publishNotice()
                         notices?.accepted(peer.pin, devices)
                         if (next.status == LanStatus.Revoked) clearReceipts(peer.pin)
                     }
@@ -355,7 +405,7 @@ internal class LanController(
         if (busy) return
         if (!ready) { error = "storage"; return }
         busy = true
-        notices?.reset()
+        resetNotices()
         clearError()
         polling?.cancel()
         scope.launch {

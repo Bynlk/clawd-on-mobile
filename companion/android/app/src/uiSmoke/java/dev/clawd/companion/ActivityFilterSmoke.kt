@@ -158,7 +158,7 @@ class ActivityFilterSmoke {
             scrollTo(attention).assertIsSelected()
             assertBadge()
             capture("05b")
-            val empty = hasText(activity.getString(R.string.activity_filter_empty))
+            val empty = hasText(activity.getString(R.string.activity_filter_attention_hidden))
             scrollTo(empty).assertIsDisplayed()
             val clear = hasText(activity.getString(R.string.browser_clear)) and hasClickAction()
             val clearButton = scrollTo(clear).assertIsDisplayed()

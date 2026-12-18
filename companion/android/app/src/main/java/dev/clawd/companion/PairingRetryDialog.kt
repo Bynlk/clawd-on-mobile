@@ -22,6 +22,7 @@ internal fun PairingRetryDialog(
         "invalid" -> R.string.pairing_retry_invalid
         else -> return
     }
+    SuppressForegroundNotices()
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("pairing-retry-dialog"),

@@ -38,6 +38,7 @@ internal fun SessionMarkControls(
             modifier = Modifier.testTag("session-mark-favorites-only").heightIn(min = 48.dp))
     }
     if (selectingSort) {
+        SuppressForegroundNotices()
         AlertDialog(
             onDismissRequest = { selectingSort = false },
             title = { Text(stringResource(R.string.session_marks_sort)) },

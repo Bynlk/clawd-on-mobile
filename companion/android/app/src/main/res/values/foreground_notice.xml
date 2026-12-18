@@ -1,0 +1,8 @@
+<resources>
+    <string name="activity_filter_attention_hidden">Your current filters hide sessions that need attention. Clear the filters to see them.</string>
+    <string name="foreground_notice_message">A session needs attention</string>
+    <string name="foreground_notice_open">View sessions needing attention</string>
+    <string name="foreground_notice_dismiss">Dismiss</string>
+    <string name="foreground_notice_preference">In-app reminders</string>
+    <string name="foreground_notice_explanation">Show reminders only while Clawd Mobile is open and in use.</string>
+</resources>

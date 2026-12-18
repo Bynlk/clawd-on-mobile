@@ -58,6 +58,7 @@ internal fun GroupOrderPicker(preferences: Preferences) {
     }
     if (!open) return
 
+    SuppressForegroundNotices()
     AlertDialog(
         onDismissRequest = { open = false },
         title = { Text(title) },
