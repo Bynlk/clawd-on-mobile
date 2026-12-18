@@ -38,7 +38,8 @@ async function confirmQuestion(win, { device, request }) {
   const { dialog, app } = require("electron");
   const zh = app.getLocale().startsWith("zh");
   const approval = request.kind === "approval";
-  const details = approval ? ["Read · " + request.detail] : (request.prompts ?? [request]).map(prompt => {
+  const nativeCommand = request.kind === "command";
+  const details = nativeCommand ? [request.cwd, request.question] : approval ? ["Read · " + request.detail] : (request.prompts ?? [request]).map(prompt => {
     const labels = request.prompts ? [prompt.options.map(option => option.label).join(" · ")]
       : prompt.options.map(option => option.description ? option.label + " — " + option.description : option.label);
     return [prompt.question, ...(prompt.multiple ? [zh ? "多选" : "Select multiple"] : []),
@@ -47,7 +48,8 @@ async function confirmQuestion(win, { device, request }) {
   const result = await dialog.showMessageBox(win, {
     type: "warning", cancelId: 0, defaultId: 0,
     buttons: zh ? ["取消", "分享一次"] : ["Cancel", "Share once"],
-    message: approval
+    message: nativeCommand
+      ? (zh ? "让这台手机一次性批准或拒绝该命令？" : "Share this exact command for a one-time decision on this phone?") : approval
       ? (zh ? "让指定手机审批这次文件读取？" : "Share this file-read approval with this phone?")
       : (zh ? "把提问分享给指定手机？" : "Share the questions with this phone?"),
     detail: [device.name + " · " + device.code, (request.agent ?? "Claude Code") + " · " + request.target.slice(0, 8), ...details].join("\n\n"),
@@ -97,11 +99,13 @@ async function chooseManagedCodex(win, current) {
   const home = await choose(zh ? "选择已配置的 Codex 配置目录" : "Choose a configured Codex profile directory", "openDirectory", directory);
   if (!home) return null;
   const confirmation = await dialog.showMessageBox(win, { type: "question", cancelId: 0, defaultId: 0,
-    buttons: zh ? ["取消", "开启只读计划"] : ["Cancel", "Start read-only planning"],
+    buttons: zh ? ["取消", "开启只读计划", "开启计划并逐次审批命令"]
+      : ["Cancel", "Start read-only planning", "Start planning with one-time command approvals"],
     message: zh ? "在所选项目中开启新的 Codex 计划？" : "Start a new Codex plan in the selected project?",
     detail: [executable, cwd, home].join("\n"),
   });
-  return confirmation.response === 1 && current() ? { executable, cwd, home } : null;
+  return [1, 2].includes(confirmation.response) && current()
+    ? { executable, cwd, home, allowCommands: confirmation.response === 2 } : null;
 }
 
 function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessions, readRuntime, pending,
@@ -234,6 +238,11 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   function onRequest(request) {
     const denied = { ok: false, error: "denied" };
     if (closed) return denied;
+    if (request?.op === "commandApprovals") {
+      const item = managed?.request(request);
+      return { ok: true, items: item ? [item] : [] };
+    }
+    if (request?.op === "answerCommandApproval") return managed?.request(request) ?? denied;
     if (["questions", "questionsV2", "questionForms", "answerQuestion", "answerMultiQuestion", "answerQuestionText",
       "answerQuestionForm"].includes(request?.op)) {
       const codex = questions?.enabled() ? managed?.request(request) : null;
@@ -384,6 +393,14 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       const token = recipients.get(command.id);
       const owner = target();
       const current = () => !closed && token && recipients.get(command.id) === token && target() === owner;
+      if (command.op === "shareManagedCommand") {
+        if (!managed || !current()) throw Error("Unavailable");
+        return managed.share(command.requestId, command.id, item => reviewQuestion(getSettingsWindow(), item), current, "command")
+          .catch(() => false).then(shared => {
+            approvalError = !shared;
+            return runtime.snapshot();
+          });
+      }
       if (command.op === "shareQuestion" || command.op === "shareApproval") {
         const approval = command.op === "shareApproval";
         if (!approval && !questions?.enabled()) throw Error("Unavailable");

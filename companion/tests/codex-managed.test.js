@@ -28,8 +28,9 @@ function fixture(t) {
     if (request.method === "initialize") signal({ id: request.id, result: {} });
     if (request.method === "thread/start") {
       assert.equal(request.params.sandbox, "read-only");
-      assert.equal(request.params.approvalPolicy, "never");
-      signal({ id: request.id, result: { thread: { id: thread }, model: "fixture", sandbox: { type: "readOnly" }, approvalPolicy: "never" } });
+      const expected = config.allowCommands ? "on-request" : "never";
+      assert.equal(request.params.approvalPolicy, expected);
+      signal({ id: request.id, result: { thread: { id: thread }, model: "fixture", sandbox: { type: "readOnly" }, approvalPolicy: expected } });
     }
     if (request.method === "turn/start") {
       assert.equal(request.params.collaborationMode.mode, "plan");
@@ -94,4 +95,28 @@ test("managed Codex does not forward approval requests or stale phone decisions"
   f.codex.stop();
   assert.equal(f.codex.snapshot().question, null);
   assert.equal(f.outgoing.some(value => value.id === 17 || value.id === 19), false);
+});
+
+test("managed command decisions are opt-in, scoped to the project, and only use one-time native choices", async t => {
+  const f = fixture(t);
+  f.config.allowCommands = true;
+  assert.equal(await f.codex.start(f.config), true);
+  await f.codex.prompt("Plan a fixture");
+  const command = (id, cwd, extra) => f.signal({ method: "item/commandExecution/requestApproval", id,
+    params: { threadId: thread, turnId: turn, kind: "command", cwd, command: "Write-Output 'fixture'",
+      availableDecisions: ["accept", "cancel", "acceptForSession"], ...extra } });
+  command(18, path.resolve("different-cwd"));
+  command(19, f.config.cwd, { networkApprovalContext: {} });
+  assert.equal(f.codex.snapshot().question, null);
+  command(20, f.config.cwd);
+  const { id } = f.codex.snapshot().question;
+  assert.equal(await f.codex.share(id, phone, async () => true, () => true), false);
+  assert.equal(await f.codex.share(id, phone, async () => true, () => true, "command"), true);
+  assert.equal(f.codex.request({ op: "questionForms", deviceId: phone }), null);
+  assert.equal(f.codex.request({ op: "commandApprovals", deviceId: phone }).command, "Write-Output 'fixture'");
+  const answer = { op: "answerCommandApproval", deviceId: phone, requestId: id, choice: 2 };
+  assert.deepEqual(f.codex.request(answer), { ok: false, error: "denied" });
+  assert.deepEqual(f.codex.request({ ...answer, choice: 1 }), { ok: true, status: "accepted" });
+  assert.equal(f.codex.request({ ...answer, choice: 1 }), null);
+  assert.deepEqual(f.outgoing.filter(value => [18, 19, 20].includes(value.id)), [{ id: 20, result: { decision: "cancel" } }]);
 });

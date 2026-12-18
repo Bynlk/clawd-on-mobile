@@ -10,10 +10,13 @@ async function main() {
   const card = { id: "a".repeat(32), sessionId: "b".repeat(64), question: "Choose one",
     options: [{ label: "A" }, { label: "B", description: "Second option" }] };
   const approval = { id: "c".repeat(32), sessionId: card.sessionId, tool: "Read", path: "src/example.txt" };
+  const commandApproval = { id: "e".repeat(32), sessionId: card.sessionId, tool: "CodexCommand",
+    command: "Write-Output 'isolated test'" };
   const multiple = { id: "d".repeat(32), sessionId: card.sessionId, multiple: true, question: "Choose several",
     options: [{ label: "First" }, { label: "Second" }, { label: "Third" }] };
   let answered = false;
   let reviewed = false;
+  let commandReviewed = false;
   let multipleAvailable = false;
   let customAvailable = false;
   let formAvailable = false;
@@ -52,6 +55,12 @@ async function main() {
         return { ok: true, status: "accepted" };
       }
       if (command.op === "readApprovals") return { ok: true, items: reviewed ? [] : [approval] };
+      if (command.op === "commandApprovals") return { ok: true, items: commandReviewed ? [] : [commandApproval] };
+      if (command.op === "answerCommandApproval") {
+        if (commandReviewed || command.requestId !== commandApproval.id || command.choice !== 1) return { ok: false, error: "denied" };
+        commandReviewed = true;
+        return { ok: true, status: "accepted" };
+      }
       if (command.op === "answerReadApproval") {
         if (reviewed || command.requestId !== approval.id || command.choice !== 1) return { ok: false, error: "denied" };
         reviewed = true;

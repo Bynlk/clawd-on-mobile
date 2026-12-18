@@ -1,4 +1,7 @@
 <resources>
+    <string name="mobile_command_approval_open">Codex 命令审批</string>
+    <string name="mobile_command_approval_empty">没有分享给此手机的 Codex 命令审批。</string>
+    <string name="mobile_command_approval_explanation">请核对完整命令。允许后会在电脑运行一次，拒绝可能结束本轮。</string>
     <string name="mobile_questions_open">待答提问</string>
     <string name="mobile_questions_explanation">选择答案，再确认将回答发给电脑。</string>
     <string name="mobile_questions_multiple">可选择一项或多项。</string>

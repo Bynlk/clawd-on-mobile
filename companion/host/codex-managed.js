@@ -9,7 +9,7 @@ const denied = { ok: false, error: "denied" };
 const identifier = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const text = (value, limit) => typeof value === "string" && value.length <= limit && value.length > 0 &&
   value === value.trim() && value.isWellFormed() && !/[\p{Cc}\p{Cf}]/u.test(value);
-const inboxOps = new Set(["questions", "questionsV2", "questionForms"]);
+const inboxOps = new Set(["questions", "questionsV2", "questionForms", "commandApprovals"]);
 
 function questionView(input) {
   if (!Array.isArray(input) || input.length !== 1) return null;
@@ -24,7 +24,19 @@ function questionView(input) {
     labels.add(option.label);
     options.push({ label: option.label, ...(option.description ? { description: option.description } : {}) });
   }
-  return { key: question.id, question: question.question, options };
+  return { kind: "question", key: question.id, question: question.question, options };
+}
+
+function commandView(input, owner) {
+  const { command, cwd, kind, availableDecisions, networkApprovalContext } = input;
+  if (!owner.allowCommands || kind !== "command" || networkApprovalContext != null || !text(command, 400) ||
+      command.includes("…") || typeof cwd !== "string" || !path.isAbsolute(cwd) ||
+      !Array.isArray(availableDecisions) || !availableDecisions.includes("accept")) return null;
+  const canonical = value => process.platform === "win32" ? path.resolve(value).toLowerCase() : path.resolve(value);
+  if (canonical(cwd) !== canonical(owner.cwd)) return null;
+  const refuse = availableDecisions.includes("decline") ? "decline" : availableDecisions.includes("cancel") ? "cancel" : null;
+  if (!refuse) return null;
+  return { kind: "command", question: command, cwd, refuse, options: [{ label: "Allow once" }, { label: "Deny" }] };
 }
 
 function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, now = () => performance.now() }) {
@@ -111,11 +123,11 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
       return;
     }
     if (method === "serverRequest/resolved" && question?.nativeId === params.requestId) { clear(); return; }
-    if (method !== "item/tool/requestUserInput" || !owner.turn || params.turnId !== owner.turn ||
+    if (!["item/tool/requestUserInput", "item/commandExecution/requestApproval"].includes(method) || !owner.turn || params.turnId !== owner.turn ||
         !(Number.isSafeInteger(id) || text(id, 128)) || owner.seen.size >= 32) return;
     if (owner.seen.has(id)) { retire(owner, true); return; }
     owner.seen.add(id);
-    const view = questionView(params.questions);
+    const view = method === "item/tool/requestUserInput" ? questionView(params.questions) : commandView(params, owner);
     if (!view || question) {
       owner.unsupported = true;
       notify();
@@ -127,13 +139,14 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
     notify();
   }
 
-  async function start({ executable, cwd, home, env = process.env }) {
+  async function start({ executable, cwd, home, env = process.env, allowCommands = false }) {
     if (run || ![executable, cwd, home].every(p => typeof p === "string" && path.isAbsolute(p))) return false;
     failure = false;
     const child = launch(executable, ["app-server", "--stdio"], { cwd, env: { ...env, CODEX_HOME: home },
       windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     const reader = createInterface({ input: child.stdout });
-    const owner = { child, reader, seq: 0, pending: new Map(), seen: new Set(), cwd, opening: true };
+    const owner = { child, reader, seq: 0, pending: new Map(), seen: new Set(), cwd, opening: true,
+      allowCommands: allowCommands === true };
     run = owner;
     child.stderr.resume();
     child.stdin.on("error", () => retire(owner, true));
@@ -145,11 +158,12 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
       await rpc(owner, "initialize", { clientInfo: { name: "clawd-mobile", version: "0.1.0" },
         capabilities: { experimentalApi: true } });
       write(owner, { method: "initialized" });
+      const expectedPolicy = owner.allowCommands ? "on-request" : "never";
       const { thread, model, sandbox, approvalPolicy } = await rpc(owner, "thread/start", {
-        cwd, sandbox: "read-only", approvalPolicy: "never", ephemeral: true,
+        cwd, sandbox: "read-only", approvalPolicy: expectedPolicy, ephemeral: true,
       });
       if (!identifier.test(thread?.id ?? "") || !text(model, 120) || sandbox?.type !== "readOnly" ||
-          approvalPolicy !== "never" || run !== owner) throw Error("Unexpected Codex thread");
+          approvalPolicy !== expectedPolicy || run !== owner) throw Error("Unexpected Codex thread");
       owner.thread = thread.id;
       owner.model = model;
       owner.opening = false;
@@ -180,15 +194,18 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
   }
 
   function wire(item, extended = false) {
-    return { id: item.token, sessionId: createHash("sha256").update(item.owner.thread).digest("hex"),
-      question: "Codex · " + item.question, options: item.options, ...(extended ? { multiple: false } : {}) };
+    const base = { id: item.token, sessionId: createHash("sha256").update(item.owner.thread).digest("hex") };
+    return item.kind === "command" ? { ...base, tool: "CodexCommand", command: item.question }
+      : { ...base, question: "Codex · " + item.question, options: item.options,
+        ...(extended ? { multiple: false, agent: "Codex" } : {}) };
   }
 
-  async function share(token, deviceId, confirm, ownerStillCurrent) {
+  async function share(token, deviceId, confirm, ownerStillCurrent, kind = "question") {
     const item = current(token);
     const device = recipient(deviceId);
-    if (!item || item.device || !device) return false;
-    const request = { kind: "question", agent: "Codex", target: wire(item).sessionId, question: item.question, options: item.options };
+    if (!item || item.kind !== kind || item.device || !device) return false;
+    const request = { kind, agent: "Codex", target: wire(item).sessionId, question: item.question,
+      options: item.options, cwd: item.cwd };
     if (await confirm({ device, request }) !== true || current(token) !== item || item.device || !ownerStillCurrent() ||
         recipient(deviceId)?.lease !== device.lease) return false;
     item.device = { id: deviceId, lease: device.lease };
@@ -201,7 +218,9 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
     if (!label || current(item.token) !== item) return false;
     clear();
     try {
-      write(item.owner, { id: item.nativeId, result: { answers: { [item.key]: { answers: [label] } } } });
+      const result = item.kind === "command" ? { decision: index === 0 ? "accept" : item.refuse }
+        : { answers: { [item.key]: { answers: [label] } } };
+      write(item.owner, { id: item.nativeId, result });
       return true;
     } catch { return false; }
   }
@@ -217,18 +236,21 @@ function createManagedCodex({ recipient, onChange = () => {}, launch = spawn, no
   function request(input) {
     const item = question && current(question.token);
     if (!item?.device || input.deviceId !== item.device.id || recipient(input.deviceId)?.lease !== item.device.lease) return null;
-    if (inboxOps.has(input.op) && Object.keys(input).length === 2) return wire(item, input.op !== "questions");
-    if (input.op !== "answerQuestion" || input.requestId !== item.token) return null;
+    const command = item.kind === "command";
+    if (inboxOps.has(input.op) && (input.op === "commandApprovals") === command && Object.keys(input).length === 2)
+      return wire(item, input.op !== "questions");
+    if (input.op !== (command ? "answerCommandApproval" : "answerQuestion") || input.requestId !== item.token) return null;
     return Object.keys(input).length === 4 && decide(item, input.choice) ? { ok: true, status: "accepted" } : denied;
   }
 
   const local = () => question && current(question.token);
   return { start, prompt, share, revoke, request, stop: () => { if (run) retire(run, false); },
-    owns: token => Boolean(current(token)), answer: (token, index) => decide(current(token), index),
+    owns: token => current(token)?.kind === "question", answer: (token, index) => decide(current(token), index),
     snapshot() {
       const item = local();
       return { state: run ? (run.opening ? "opening" : run.turn || run.starting ? "busy" : "ready") : failure ? "failed" : "stopped",
-        unsupported: run?.unsupported === true, reply: run?.reply ?? null, question: item ? { id: item.token, question: item.question,
+        allowCommands: run?.allowCommands === true, unsupported: run?.unsupported === true, reply: run?.reply ?? null,
+        question: item ? { id: item.token, kind: item.kind, question: item.question,
           options: item.options, shared: Boolean(item.device) } : null };
     } };
 }

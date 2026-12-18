@@ -86,7 +86,8 @@
     if (state.questionError) row(question, questionError).descriptionElement.setAttribute("role", "alert");
     if (state.approvalError) row(approval, approvalError).descriptionElement.setAttribute("role", "alert");
     if (lan?.running && managed) {
-      const title = zh ? "Codex 只读计划" : "Codex read-only planning";
+      const title = managed.allowCommands ? (zh ? "Codex 计划 · 命令需审批" : "Codex planning with command approvals")
+        : (zh ? "Codex 只读计划" : "Codex read-only planning");
       const active = managed.state === "ready" || managed.state === "busy" || managed.state === "opening";
       const summary = managed.state === "failed" ? (zh ? "Codex 连接已结束。请检查所选程序和配置。" : "The Codex connection ended. Check the executable and profile.")
         : managed.state === "opening" ? (zh ? "正在连接 Codex…" : "Connecting to Codex…")
@@ -124,9 +125,12 @@
       if (managed.unsupported) row(title, zh ? "这个请求需要其他交互方式。可停止当前计划。" : "This request needs a different interaction. You can stop this plan.");
       if (managedQuestion) {
         const selection = managedChoice?.id === managedQuestion.id ? managedChoice.index : -1;
-        row(managedQuestion.question, managedQuestion.shared ? (zh ? "已分享给一台手机。" : "Shared with one phone.") : "");
+        const command = managedQuestion.kind === "command";
+        row(command ? (zh ? "Codex 命令审批" : "Codex command approval") : managedQuestion.question,
+          command ? managedQuestion.question : managedQuestion.shared ? (zh ? "已分享给一台手机。" : "Shared with one phone.") : "");
         managedQuestion.options.forEach((option, choice) => {
-          button(row(option.label, option.description), selection === choice ? (zh ? "确认回答" : "Confirm answer")
+          const label = command && zh ? ["仅允许一次", "拒绝命令"][choice] : option.label;
+          button(row(label, option.description), selection === choice ? (zh ? "确认" : "Confirm")
             : (zh ? "选择" : "Select"), "codex-choice-" + choice, () => {
             if (selection === choice) {
               managedChoice = undefined;
@@ -206,9 +210,11 @@
         button(row(title + " · " + device.code + " · Claude Code " + item.sessionCode, item.question), shareQuestion,
           "question-" + id + "-" + item.id, () => act({ op: "shareQuestion", id, requestId: item.id }));
       }
-      if (active && device.allowed && state.questionsEnabled && managedQuestion && !managedQuestion.shared) {
-        button(row("Codex · " + device.code, managedQuestion.question), shareQuestion, "codex-share-" + id,
-          () => act({ op: "shareQuestion", id, requestId: managedQuestion.id }));
+      if (active && device.allowed && managedQuestion && !managedQuestion.shared &&
+          (managedQuestion.kind === "command" || state.questionsEnabled)) {
+        const command = managedQuestion.kind === "command";
+        button(row("Codex · " + device.code, managedQuestion.question), command ? shareApproval : shareQuestion, "codex-share-" + id,
+          () => act({ op: command ? "shareManagedCommand" : "shareQuestion", id, requestId: managedQuestion.id }));
       }
       if (active && device.allowed && state.approvalsEnabled) for (const item of state.approvalRows ?? []) {
         button(row(approval + " · " + device.code + " · Claude Code " + item.sessionCode, item.question), shareApproval,

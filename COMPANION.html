@@ -5,12 +5,17 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.80</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 80 次更新 · 手机回答 Clawd 启动的 Codex 提问　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.81</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-18　·　第 81 次更新 · 手机一次性审批受管 Codex 命令　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l81">2026-12-18 · 81 · 手机一次性审批受管 Codex 命令</h3>
+<ul>
+<li>Clawd 启动计划时可明确开启逐次命令审批。电脑核对完整命令后，可在本机或指定手机一次允许或拒绝。原生仅提供取消时，拒绝会结束该轮。</li>
+<li>隔离真实 Codex 与 LAN 联调，各次只接受一次。允许后执行合成测试命令，拒绝未执行。手机在安全窗口显示完整命令。</li>
+</ul>
 <h3 id="l80">2026-12-18 · 80 · 手机回答 Clawd 启动的 Codex 提问</h3>
 <ul>
 <li>在电脑明确选择 Codex、项目与配置目录后开启新的只读计划。原生单选可在电脑答复，也可一次分享给指定手机。</li>
@@ -445,7 +450,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.80 · 2026-12-18 · 手机回答 Clawd 启动的 Codex 提问 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.81 · 2026-12-18 · 手机一次性审批受管 Codex 命令 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -661,6 +666,7 @@
 <p><strong>0.68 项目内文件读取审批。</strong> 在电脑独立启用并逐条分享本机 Claude Code 文件读取请求。指定手机在安全窗口核对相对路径，再决定允许一次或拒绝。启用免打扰会撤销已有手机卡片。隔离真实 Claude Code CLI 的允许与拒绝分别产生一次读取与零读取，使用本地模型替身及测试登记与手机端。其他工具、真实桌面自动识别及实体手机待验。见 <a href="PLAN-mobile-read-approval.md">读取审批规格</a>。</p>
 <p><strong>0.72 单道多选提问。</strong> 电脑可见原选项与多选类型并逐条授权。手机在原安全窗口勾选和确认，电脑核对索引并向原问题交回所选标签。旧手机继续走单选协议。隔离验证覆盖上游裁决、TLS 传输及 Android 安全界面。自由回答、多道问卷与真实设备待验。见 <a href="PLAN-mobile-multi-choice.md">多选规格</a>。</p>
 <p><strong>0.73 提问的自定义回答。</strong> 仅当原题提供自定义项时，指定手机才可输入有界单行文本。单选切换时清除原选择，多选可追加文字，确认后沿原提问回包。过期、撤权和退出清理输入。已验证上游裁决和隔离 TLS，多道问卷与实体设备待验。见 <a href="PLAN-mobile-free-answer.md">自定义回答规格</a>。</p>
+<p><strong>0.81 受管 Codex 命令审批。</strong> 用户主动开启逐次审批，电脑核对并分享后，指定手机在安全窗口一次允许或拒绝本地命令。真实隔离 Codex 验证允许执行及拒绝不执行，见 <a href="PLAN-codex-managed-command-approval.md">受管命令审批</a>。</p>
 <p><strong>0.80 手机回答受管 Codex。</strong> 电脑选择程序、项目和配置后开启只读计划，单选题可在电脑作答或一次分享给指定手机。原生 Codex 及本地 TLS 隔离验收通过。见 <a href="PLAN-codex-managed-question.md">受管提问规格</a>。</p>
 <p><strong>0.79 Codex 原生决策核验。</strong> 隔离运行本机 app-server，实测拥有该连接的一端可答提问、单次允许及拒绝命令。手机接入待实现。见 <a href="PLAN-codex-native-decision-probe.md">Codex 原生决策核验</a>。</p>
 <p><strong>0.78 模拟器中继历史实测。</strong> MuMu 1 的安全窗口读取合成历史，撤权自动回摘要，接着保持中继并本地移除手机配对。见 <a href="PLAN-relay-history-mumu.md">MuMu 实测</a>。</p>
@@ -1154,8 +1160,8 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A10 提问和审批</td>
-<td data-field="当前证据">0.64 单选、0.72 多选、0.73 自定义回答及 0.74 多题问卷按一次分享及原请求裁决，0.68 项目内读取审批已联调真实 CLI Hook，0.79 本机 Codex 原生决策隔离实测，0.80 实装受管 Codex 单选</td>
-<td data-field="剩余与下一步验收">Claude 其他工具、Codex 多题及命令审批、审批通知，补真实桌面自动识别与实体手机</td>
+<td data-field="当前证据">0.64 单选、0.72 多选、0.73 自定义回答及 0.74 多题问卷按一次分享及原请求裁决，0.68 项目内读取审批已联调真实 CLI Hook，0.79 本机 Codex 原生决策隔离实测，0.80 实装受管 Codex 单选，0.81 实装受管本地命令的单次审批</td>
+<td data-field="剩余与下一步验收">Claude 其他工具、Codex 多题与外部会话审批、审批通知，补真实桌面自动识别与实体手机</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A11 终端与其他 Agent</td>

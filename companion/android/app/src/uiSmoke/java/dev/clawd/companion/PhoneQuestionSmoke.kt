@@ -82,6 +82,37 @@ class PhoneQuestionSmoke {
         compose.runOnIdle { assertEquals(listOf(1), answers) }
     }
 
+    @Test fun codexCommandShowsTheExactCommandAndOnlyConfirmsInSecureWindow() {
+        val command = "Write-Output 'exact command; literal punctuation'"
+        val approval = PhoneQuestion("a".repeat(32), "bbbbbbbb", command, emptyList(),
+            DecisionKind.CommandApproval, agent = "Codex")
+        val answers = mutableListOf<Int>()
+        compose.setContent {
+            MaterialTheme {
+                var draft by remember { mutableStateOf(QuestionDraft()) }
+                SecurePhoneQuestions(onClose = {}) {
+                    Column {
+                        PhoneQuestionChoices(approval, draft, onChange = { draft = it(draft) },
+                            onSubmit = { answers.add(draft.selected.single()) })
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Codex · bbbbbbbb").assertIsDisplayed()
+        compose.onNodeWithText(command).assertIsDisplayed()
+        compose.onNodeWithTag("question-confirm").assertIsNotEnabled()
+        compose.onNodeWithTag("question-choice-0").performClick()
+        compose.runOnIdle {
+            assertTrue(answers.isEmpty())
+            assertTrue(WindowInspector.getGlobalWindowViews().any {
+                val layout = it.layoutParams as? WindowManager.LayoutParams
+                layout != null && layout.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+            })
+        }
+        compose.onNodeWithTag("question-confirm").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(listOf(0), answers) }
+    }
+
     @Test fun twoChoicesStayOnUntilTheirSelectionIsExplicitlyConfirmed() {
         val question = PhoneQuestion("e".repeat(32), "ffffffff", "Synthetic multi-select",
             listOf(QuestionOption("A", null), QuestionOption("B", null), QuestionOption("C", null)), multiple = true)

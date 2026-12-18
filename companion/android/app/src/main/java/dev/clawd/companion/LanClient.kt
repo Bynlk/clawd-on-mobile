@@ -238,18 +238,20 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
             }
         }
         DecisionKind.ReadApproval -> parsePhoneReadApprovals(transmit(peer, questionRequest(peer, "readApprovals")))
+        DecisionKind.CommandApproval -> parsePhoneCommandApprovals(transmit(peer, questionRequest(peer, "commandApprovals")))
     }
 
     fun answerQuestion(peer: LanCredentials, id: String, choice: Int,
         kind: DecisionKind = DecisionKind.Question, multiple: Boolean = false, custom: String? = null): QuestionAnswer {
         val operation = when {
             kind == DecisionKind.ReadApproval -> "answerReadApproval"
+            kind == DecisionKind.CommandApproval -> "answerCommandApproval"
             custom != null -> "answerQuestionText"
             multiple -> "answerMultiQuestion"
             else -> "answerQuestion"
         }
         val allowed = when (operation) {
-            "answerReadApproval" -> 0..1
+            "answerReadApproval", "answerCommandApproval" -> 0..1
             "answerMultiQuestion" -> 1..255
             "answerQuestionText" -> 0..255
             else -> 0..7

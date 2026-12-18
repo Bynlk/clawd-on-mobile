@@ -46,7 +46,8 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun PhoneQuestionDialog(lan: LanController, id: String, kind: DecisionKind,
     active: () -> Boolean, onClose: () -> Unit) {
-    val approval = kind == DecisionKind.ReadApproval
+    val approval = kind != DecisionKind.Question
+    val command = kind == DecisionKind.CommandApproval
     val currentActive by rememberUpdatedState(active)
     var cards by remember(lan, id, kind) { mutableStateOf<List<PhoneQuestion>?>(null) }
     var loaded by remember(lan, id, kind) { mutableStateOf(false) }
@@ -90,7 +91,11 @@ internal fun PhoneQuestionDialog(lan: LanController, id: String, kind: DecisionK
         Surface(shape = MaterialTheme.shapes.large, modifier = Modifier.testTag("phone-questions")) {
             Column(Modifier.verticalScroll(scroll).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(if (approval) R.string.mobile_approvals_open else R.string.mobile_questions_open),
+                Text(stringResource(when (kind) {
+                    DecisionKind.Question -> R.string.mobile_questions_open
+                    DecisionKind.ReadApproval -> R.string.mobile_approvals_open
+                    DecisionKind.CommandApproval -> R.string.mobile_command_approval_open
+                }),
                     style = MaterialTheme.typography.titleLarge)
                 Text(stringResource(when {
                     answering -> if (approval) R.string.mobile_approvals_sending else R.string.mobile_questions_sending
@@ -99,7 +104,12 @@ internal fun PhoneQuestionDialog(lan: LanController, id: String, kind: DecisionK
                     result == QuestionAnswer.Unavailable || (loaded && cards == null) ->
                         if (approval) R.string.mobile_approvals_unavailable else R.string.mobile_questions_unavailable
                     !loaded -> if (approval) R.string.mobile_approvals_loading else R.string.mobile_questions_loading
-                    cards?.isEmpty() == true -> if (approval) R.string.mobile_approvals_empty else R.string.mobile_questions_empty
+                    cards?.isEmpty() == true -> when (kind) {
+                        DecisionKind.Question -> R.string.mobile_questions_empty
+                        DecisionKind.ReadApproval -> R.string.mobile_approvals_empty
+                        DecisionKind.CommandApproval -> R.string.mobile_command_approval_empty
+                    }
+                    command -> R.string.mobile_command_approval_explanation
                     else -> if (approval) R.string.mobile_approvals_explanation else R.string.mobile_questions_explanation
                 }))
                 if (!answering) cards.orEmpty().forEach { card ->
@@ -150,9 +160,11 @@ internal fun PhoneQuestionChoices(
     onChange: ((QuestionDraft) -> QuestionDraft) -> Unit,
     onSubmit: (() -> Unit)? = null,
 ) {
-    val approval = card.kind == DecisionKind.ReadApproval
-    Text("Claude Code · ${card.sessionCode}", style = MaterialTheme.typography.labelMedium)
-    Text(card.question, style = MaterialTheme.typography.titleMedium)
+    val approval = card.kind != DecisionKind.Question
+    val command = card.kind == DecisionKind.CommandApproval
+    Text("${card.agent} · ${card.sessionCode}", style = MaterialTheme.typography.labelMedium)
+    Text(card.question, style = MaterialTheme.typography.titleMedium,
+        fontFamily = if (command) androidx.compose.ui.text.font.FontFamily.Monospace else null)
     if (card.multiple) Text(stringResource(R.string.mobile_questions_multiple))
     val options = if (approval) listOf(
         QuestionOption(stringResource(R.string.mobile_approvals_allow), null),

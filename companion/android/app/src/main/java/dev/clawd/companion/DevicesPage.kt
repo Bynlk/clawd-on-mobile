@@ -215,6 +215,9 @@ internal fun DevicesPage(
                         OutlinedButton(onClick = { openRequest(DecisionKind.ReadApproval) }) {
                             Text(stringResource(R.string.mobile_approvals_open))
                         }
+                        OutlinedButton(onClick = { openRequest(DecisionKind.CommandApproval) }) {
+                            Text(stringResource(R.string.mobile_command_approval_open))
+                        }
                     }
                 }
             }

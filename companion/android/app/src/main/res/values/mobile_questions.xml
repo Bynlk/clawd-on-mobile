@@ -1,4 +1,7 @@
 <resources>
+    <string name="mobile_command_approval_open">Codex command approvals</string>
+    <string name="mobile_command_approval_empty">No Codex command approvals shared with this phone.</string>
+    <string name="mobile_command_approval_explanation">Review the exact command. Allowing it runs it once on the computer. Denying may end this turn.</string>
     <string name="mobile_questions_open">Shared questions</string>
     <string name="mobile_questions_explanation">Choose your answer, then confirm to send it to the computer.</string>
     <string name="mobile_questions_multiple">Select one or more options.</string>

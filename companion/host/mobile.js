@@ -23,7 +23,8 @@ function control(input) {
   }
   if (["questionsEnabled", "approvalsEnabled"].includes(op) && typeof allowed === "boolean") return { op, allowed };
   if (typeof id === "string" && /^[a-f0-9]{32}$/.test(id)) {
-    if (["shareQuestion", "shareApproval"].includes(op) && typeof input.requestId === "string" && /^[a-f0-9]{32}$/.test(input.requestId)) {
+    if (["shareQuestion", "shareApproval", "shareManagedCommand"].includes(op) &&
+        typeof input.requestId === "string" && /^[a-f0-9]{32}$/.test(input.requestId)) {
       return { op, id, requestId: input.requestId };
     }
     if (op === "revoke" || op === "clearReply") return { op, id };

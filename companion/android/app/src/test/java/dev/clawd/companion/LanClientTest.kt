@@ -91,6 +91,27 @@ class LanClientTest {
         }
     }
 
+    @Test(timeout = 60_000) fun codexCommandApprovalHasItsOwnWireAndNoSecondDecision() {
+        LanPeer().use { fixture ->
+            val invite = client.parse(fixture.decode())
+            val phone = invite.credentials()
+            client.pair(phone, invite, "Test phone")
+            fixture.command("grant")
+            val approval = client.questions(phone, DecisionKind.CommandApproval).single()
+            assertEquals("Codex", approval.agent)
+            assertEquals("Write-Output 'isolated test'", approval.question)
+            assertEquals(2, approval.choices)
+            assertEquals("denied", assertThrows(LanFailure::class.java) {
+                client.answerQuestion(phone, approval.id, 1, DecisionKind.ReadApproval)
+            }.reason)
+            assertEquals(QuestionAnswer.Accepted, client.answerQuestion(phone, approval.id, 1, approval.kind))
+            assertTrue(client.questions(phone, DecisionKind.CommandApproval).isEmpty())
+            assertEquals("denied", assertThrows(LanFailure::class.java) {
+                client.answerQuestion(phone, approval.id, 1, approval.kind)
+            }.reason)
+        }
+    }
+
     @Test(timeout = 60_000) fun sharedMultipleChoiceUsesItsOwnSelectionMask() {
         LanPeer().use { fixture ->
             val invite = client.parse(fixture.decode())

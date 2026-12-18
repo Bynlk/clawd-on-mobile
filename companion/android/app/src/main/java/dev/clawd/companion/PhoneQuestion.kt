@@ -6,7 +6,7 @@ internal val questionId = Regex("^[0-9a-f]{32}$")
 private val sessionId = Regex("^[0-9a-f]{64}$")
 
 internal class QuestionOption(val label: String, val description: String?)
-internal enum class DecisionKind { Question, ReadApproval }
+internal enum class DecisionKind { Question, ReadApproval, CommandApproval }
 
 internal class PhoneQuestion(
     val id: String, val sessionCode: String, val question: String, val options: List<QuestionOption>,
@@ -14,11 +14,12 @@ internal class PhoneQuestion(
     val multiple: Boolean = false,
     val freeText: Boolean = false,
     val followUps: List<PhoneQuestion> = emptyList(),
+    val agent: String = "Claude Code",
 ) {
-    val choices get() = if (kind == DecisionKind.ReadApproval) 2 else options.size
+    val choices get() = if (kind == DecisionKind.Question) options.size else 2
     val prompts get() = listOf(this) + followUps
     fun matches(other: PhoneQuestion): Boolean =
-        kind == other.kind && multiple == other.multiple && freeText == other.freeText && id == other.id &&
+        kind == other.kind && agent == other.agent && multiple == other.multiple && freeText == other.freeText && id == other.id &&
             sessionCode == other.sessionCode && question == other.question &&
             options.size == other.options.size &&
             options.zip(other.options).all { (left, right) ->
@@ -44,7 +45,7 @@ internal fun parsePhoneQuestions(envelope: JsonObject, varied: Boolean = false, 
             require(all.map { it.question }.distinct().size == all.size)
             val first = all.first()
             PhoneQuestion(id, first.sessionCode, first.question, first.options, multiple = first.multiple,
-                freeText = first.freeText, followUps = all.drop(1))
+                freeText = first.freeText, followUps = all.drop(1), agent = first.agent)
         } else readPrompt(obj, id, session.take(8), varied)
     }
 }
@@ -62,7 +63,9 @@ private fun readPrompt(obj: JsonObject, id: String, sessionCode: String, varied:
         require(labels.add(label) && (!multiple || ',' !in label))
         QuestionOption(label, if (value.has("description")) value.questionText("description", 240) else null)
     }
-    return PhoneQuestion(id, sessionCode, question, choices, multiple = multiple, freeText = freeText)
+    val codex = obj.has("agent") && obj.questionText("agent", 5) == "Codex"
+    return PhoneQuestion(id, sessionCode, if (codex) question.removePrefix("Codex · ") else question, choices,
+        multiple = multiple, freeText = freeText, agent = if (codex) "Codex" else "Claude Code")
 }
 
 internal fun parsePhoneReadApprovals(envelope: JsonObject): List<PhoneQuestion> {
@@ -78,6 +81,22 @@ internal fun parsePhoneReadApprovals(envelope: JsonObject): List<PhoneQuestion> 
         val path = row.questionText("path", 240)
         require(path.split("/").all { approvalPathSegment.matches(it) })
         PhoneQuestion(id, session.take(8), path, emptyList(), DecisionKind.ReadApproval)
+    }
+}
+
+internal fun parsePhoneCommandApprovals(envelope: JsonObject): List<PhoneQuestion> {
+    val items = envelope.getAsJsonArray("items")
+    val ids = mutableSetOf<String>()
+    require(items.size() <= 32)
+    return items.map {
+        val row = it.asJsonObject
+        require(row.keySet() == setOf("id", "sessionId", "command", "tool"))
+        val id = row.questionText("id", 32)
+        val session = row.questionText("sessionId", 64)
+        val command = row.questionText("command", 400)
+        require(questionId.matches(id) && ids.add(id) && sessionId.matches(session) &&
+            row.questionText("tool", 12) == "CodexCommand" && '…' !in command)
+        PhoneQuestion(id, session.take(8), command, emptyList(), DecisionKind.CommandApproval, agent = "Codex")
     }
 }
 
