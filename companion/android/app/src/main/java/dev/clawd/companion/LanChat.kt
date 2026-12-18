@@ -28,7 +28,7 @@ private fun validText(value: String, max: Int) = value.length <= max && value.is
 
 internal fun canSendText(value: String) = validText(value, 4000)
 
-internal enum class CodeQuoteResult { Inserted, TooLong, Unavailable }
+internal enum class DraftInsertResult { Inserted, TooLong, Unavailable }
 
 private fun quotedDraft(draft: String, label: String, body: String): String {
     var run = 0
@@ -204,21 +204,35 @@ internal class LanChat(
 
     // The UI verifies the live viewport and window. Reparse the original message
     // here so a caller cannot substitute rendered spans or a different block type.
-    fun insertCodeQuote(row: SessionRow, message: LanMessage, blockIndex: Int, label: String): CodeQuoteResult {
-        val unavailable = CodeQuoteResult.Unavailable
-        if (row.chat != "write" || row.activity == "attention" || !messageId.matches(row.chatEpoch.orEmpty()) ||
-            message.role != "assistant" || message.truncated || label.isBlank() || !ledger.canEdit(row)) return unavailable
+    fun insertCodeQuote(row: SessionRow, message: LanMessage, blockIndex: Int, label: String): DraftInsertResult {
+        val unavailable = DraftInsertResult.Unavailable
+        if (message.role != "assistant" || message.truncated || label.isBlank()) return unavailable
         val block = parseChatMarkdown(message.text).getOrNull(blockIndex) ?: return unavailable
         if (!block.quotable || block.kind != ChatBlockKind.Code) return unavailable
+        return insertInDraft(row) { original -> quotedDraft(original, label, block.spans.single().text) }
+    }
+
+    fun insertProjectReference(row: SessionRow, input: String, label: String): DraftInsertResult {
+        val path = projectRelativePath(input) ?: return DraftInsertResult.Unavailable
+        if (label.isBlank()) return DraftInsertResult.Unavailable
+        return insertInDraft(row) { original ->
+            if (original.isEmpty()) "$label $path" else "$original\n\n$label $path"
+        }
+    }
+
+    private fun insertInDraft(row: SessionRow, append: (String) -> String): DraftInsertResult {
+        val unavailable = DraftInsertResult.Unavailable
+        if (row.chat != "write" || row.activity == "attention" || !messageId.matches(row.chatEpoch.orEmpty()) ||
+            !ledger.canEdit(row)) return unavailable
         val peer = authorize(row, true) ?: return unavailable
         if (peer.pin != row.deviceId) return unavailable
         val original = drafts[row]
-        val next = quotedDraft(original, label, block.spans.single().text)
-        if (next.length > 4000) return CodeQuoteResult.TooLong
+        val next = append(original)
+        if (next.length > 4000) return DraftInsertResult.TooLong
         if (!canSendText(next) || authorize(row, true) !== peer || !ledger.canEdit(row) ||
             drafts[row] != original) return unavailable
         drafts[row] = next
-        return if (drafts[row] == next) CodeQuoteResult.Inserted else unavailable
+        return if (drafts[row] == next) DraftInsertResult.Inserted else unavailable
     }
 
     suspend fun acknowledge(row: SessionRow, op: String) {

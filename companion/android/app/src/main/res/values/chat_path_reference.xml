@@ -1,0 +1,11 @@
+<resources>
+    <string name="chat_path_open">Reference project path</string>
+    <string name="chat_path_explanation">Enter a path relative to this computer’s project. This adds text to the draft, without attaching a file.</string>
+    <string name="chat_path_label">Project-relative path</string>
+    <string name="chat_path_marker">Project path:</string>
+    <string name="chat_path_add">Add to draft</string>
+    <string name="chat_path_cancel">Cancel</string>
+    <string name="chat_path_invalid">Enter a relative path such as docs/notes.md, up to 240 characters.</string>
+    <string name="chat_path_too_long">This reference would exceed the draft limit.</string>
+    <string name="chat_path_unavailable">The draft is currently unavailable.</string>
+</resources>

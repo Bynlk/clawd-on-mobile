@@ -29,6 +29,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -54,7 +55,9 @@ internal fun ChatDialog(
         val view = LocalView.current
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         val quoteMarker = stringResource(R.string.chat_quote_marker)
-        var quoteResult by remember { mutableStateOf<CodeQuoteResult?>(null) }
+        var quoteResult by remember { mutableStateOf<DraftInsertResult?>(null) }
+        var pathEditor by remember { mutableStateOf<Any?>(null) }
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { pathEditor = null }
         val scope = rememberCoroutineScope()
         val colors = MaterialTheme.colorScheme
         val list = remember { LazyListState() }
@@ -76,22 +79,26 @@ internal fun ChatDialog(
         val writable = hasWriteAccess && row.activity != "attention"
         val atEnd by remember { derivedStateOf { !list.canScrollBackward && !list.isScrollInProgress } }
 
-        val canQuote = writable && messageId.matches(row.chatEpoch.orEmpty()) &&
+        val canInsert = writable && messageId.matches(row.chatEpoch.orEmpty()) &&
             !sending && operation == null && !unavailable && reading.history != null
-        val quoteSession = remember(canQuote, view, lifecycle) { QuoteWindow() }
-        DisposableEffect(quoteSession) { onDispose { quoteSession.open = false } }
+        val insertSession = remember(canInsert, view, lifecycle) { QuoteWindow() }
+        DisposableEffect(insertSession) { onDispose { insertSession.open = false } }
+        LaunchedEffect(canInsert) { if (!canInsert) pathEditor = null }
+
+        fun insertAvailable() = window.open && insertSession.open && canInsert && !sending && !unavailable &&
+            view.isShown && view.hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED &&
+            chat.pending(row) == null
 
         fun quote(message: LanMessage, index: Int) {
-            if (!window.open || !quoteSession.open || !canQuote || sending || unavailable ||
-                !view.isShown || !view.hasWindowFocus() || lifecycle.currentState != Lifecycle.State.RESUMED ||
-                chat.pending(row) != null || list.layoutInfo.visibleItemsInfo.none { it.key == message.id } ||
+            if (!insertAvailable() || pathEditor != null || list.layoutInfo.visibleItemsInfo.none { it.key == message.id } ||
                 reading.history?.messages?.singleOrNull { it.id == message.id } !== message) return
-            quoteResult = if (reading.replaced(message)) CodeQuoteResult.Unavailable
+            quoteResult = if (reading.replaced(message)) DraftInsertResult.Unavailable
                 else chat.insertCodeQuote(row, message, index, quoteMarker)
         }
 
         fun clear(error: Throwable? = null) {
             quoteResult = null
+            pathEditor = null
             resetVersion++
             reading = ChatReading()
             sync = if (error != null) sync.failed(error) else ChatSync()
@@ -101,7 +108,7 @@ internal fun ChatDialog(
         }
 
         fun deliver(checkOnly: Boolean, abandon: Boolean = false) {
-            if (sending) return
+            if (sending || pathEditor != null) return
             quoteResult = null
             sending = true
             checking = checkOnly
@@ -218,7 +225,7 @@ internal fun ChatDialog(
                                 val ordered = if (row.agent == "claude-code") page.messages.sortedBy { it.at } else page.messages
                                 items(ordered.asReversed(), key = { it.id }) { message ->
                                     MessageBubble(message, row.agent,
-                                        onQuote = if (canQuote && message.role == "assistant" &&
+                                        onQuote = if (canInsert && pathEditor == null && message.role == "assistant" &&
                                             !message.truncated && !reading.replaced(message)) {
                                             { index -> quote(message, index) }
                                         } else null)
@@ -276,23 +283,44 @@ internal fun ChatDialog(
                 } else if (reading.history != null && receipt != "unknown") {
                     quoteResult?.let { result ->
                         Text(stringResource(when (result) {
-                            CodeQuoteResult.Inserted -> R.string.chat_quote_inserted
-                            CodeQuoteResult.TooLong -> R.string.chat_quote_too_long
-                            CodeQuoteResult.Unavailable -> R.string.chat_quote_unavailable
+                            DraftInsertResult.Inserted -> R.string.chat_quote_inserted
+                            DraftInsertResult.TooLong -> R.string.chat_quote_too_long
+                            DraftInsertResult.Unavailable -> R.string.chat_quote_unavailable
                         }), Modifier.testTag("chat-quote-result").semantics { liveRegion = LiveRegionMode.Polite },
                             style = MaterialTheme.typography.labelSmall)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(draft, { quoteResult = null; chat.drafts[row] = it }, Modifier.weight(1f),
-                            enabled = !sending, shape = RoundedCornerShape(22.dp), maxLines = 4,
-                            placeholder = { Text(stringResource(R.string.live_chat_message, row.agent)) })
-                        FilledIconButton(onClick = { deliver(false) }, enabled = !sending && canSendText(draft),
-                            modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.live_chat_send))
+                    val editor = pathEditor
+                    if (editor != null && canInsert) {
+                        val label = stringResource(R.string.chat_path_marker)
+                        key(editor) {
+                            ProjectPathEditor(onCancel = { if (pathEditor === editor) pathEditor = null }) { path ->
+                                if (pathEditor !== editor || !insertAvailable()) DraftInsertResult.Unavailable
+                                else chat.insertProjectReference(row, path, label).also { result ->
+                                    if (result == DraftInsertResult.Inserted) pathEditor = null
+                                }
+                            }
                         }
-                    }
-                    if (draft.length >= 3600 || (draft.isNotBlank() && !canSendText(draft))) {
-                        Text(stringResource(R.string.live_chat_limit, draft.length), style = MaterialTheme.typography.labelSmall)
+                    } else {
+                        if (canInsert) {
+                            TextButton(onClick = {
+                                if (insertAvailable() && pathEditor == null) {
+                                    quoteResult = null
+                                    pathEditor = Any()
+                                }
+                            }, modifier = Modifier.testTag("chat-path-open")) { Text(stringResource(R.string.chat_path_open)) }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(draft, { quoteResult = null; chat.drafts[row] = it }, Modifier.weight(1f),
+                                enabled = !sending, shape = RoundedCornerShape(22.dp), maxLines = 4,
+                                placeholder = { Text(stringResource(R.string.live_chat_message, row.agent)) })
+                            FilledIconButton(onClick = { deliver(false) }, enabled = !sending && canSendText(draft),
+                                modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.live_chat_send))
+                            }
+                        }
+                        if (draft.length >= 3600 || (draft.isNotBlank() && !canSendText(draft))) {
+                            Text(stringResource(R.string.live_chat_limit, draft.length), style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }

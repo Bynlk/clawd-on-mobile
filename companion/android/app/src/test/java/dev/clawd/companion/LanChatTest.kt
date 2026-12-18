@@ -90,6 +90,31 @@ class LanChatTest {
         peer.takeIf { allowed && (!write || row.chat == "write") }
     }
 
+    @Test fun projectReferenceUsesTheCurrentGrantAndDoesNotSend() = runBlocking {
+        val current = a.copy(chatEpoch = "a".repeat(32))
+        val other = b.copy(chatEpoch = current.chatEpoch)
+        val stale = current.copy(chatEpoch = "b".repeat(32))
+        val chat = LanChat(transport, ReceiptLedger(store)) { row, write ->
+            peer.takeIf { allowed && write && row == current }
+        }
+        chat.restore(setOf(a.deviceId, b.deviceId))
+        chat.drafts[current] = "Keep this"
+        chat.drafts[other] = "Same title"
+        assertEquals(DraftInsertResult.Unavailable, chat.insertProjectReference(other, "docs/a.md", "Path:"))
+        assertEquals(DraftInsertResult.Unavailable, chat.insertProjectReference(stale, "docs/a.md", "Path:"))
+        assertEquals(DraftInsertResult.Inserted, chat.insertProjectReference(current, "docs\\a.md", "Path:"))
+        assertEquals("Keep this\n\nPath: docs/a.md", chat.drafts[current])
+        assertEquals("Same title", chat.drafts[other])
+        chat.drafts[current] = "x".repeat(3989)
+        assertEquals(DraftInsertResult.TooLong, chat.insertProjectReference(current, "docs/a.md", "Path:"))
+        assertEquals(3989, chat.drafts[current].length)
+        allowed = false
+        assertEquals(DraftInsertResult.Unavailable, chat.insertProjectReference(current, "a", "Path:"))
+        assertEquals(0, sends)
+        assertEquals(0, checks)
+        assertTrue(store.saved.isEmpty())
+    }
+
     @Test fun aRelayHistoryPageCannotSurviveRouteReplacementOrFallBackToLan() = runBlocking {
         val read = a.copy(chat = "read", chatEpoch = "a".repeat(32))
         val endpoint = RelayEndpoint("relay.example", 443, "b".repeat(64), "c".repeat(32), "d".repeat(64))

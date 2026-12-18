@@ -31,8 +31,8 @@ class ChatCodeQuoteTest {
         chat.drafts[other] = "other"
         val body = "  x\t\n\n````\n\ty  \n"
         val msg = message("intro\n~~~js\nfirst\n~~~\n~~~~\n$body\n~~~~")
-        assertEquals(CodeQuoteResult.Unavailable, insert(msg))
-        assertEquals(CodeQuoteResult.Inserted, insert(msg, 2))
+        assertEquals(DraftInsertResult.Unavailable, insert(msg))
+        assertEquals(DraftInsertResult.Inserted, insert(msg, 2))
         assertEquals("old  \n\n\n代码\n`````\n$body\n`````", chat.drafts[row])
         assertEquals("other", chat.drafts[other])
         assertTrue(store.saved.isEmpty())
@@ -44,12 +44,12 @@ class ChatCodeQuoteTest {
         for (source in listOf("~~~\nx", "~~~~\nx\n~~~", "~~~\nx\n```", "~~~\nx\n~~~ suffix",
                 "~~~\n  \t\n~~~", "inline `code`", "~~~\n" + "x".repeat(4096) + "\n~~~")) {
             assertFalse(parseChatMarkdown(source).any { it.quotable })
-            assertEquals(CodeQuoteResult.Unavailable, insert(message(source)))
+            assertEquals(DraftInsertResult.Unavailable, insert(message(source)))
         }
-        assertEquals(CodeQuoteResult.Unavailable, insert(message(code.text, truncated = true)))
-        assertEquals(CodeQuoteResult.Unavailable, insert(message(code.text, role = "user")))
-        assertEquals(CodeQuoteResult.Unavailable, insert(index = -1))
-        assertEquals(CodeQuoteResult.Unavailable, insert(index = 1))
+        assertEquals(DraftInsertResult.Unavailable, insert(message(code.text, truncated = true)))
+        assertEquals(DraftInsertResult.Unavailable, insert(message(code.text, role = "user")))
+        assertEquals(DraftInsertResult.Unavailable, insert(index = -1))
+        assertEquals(DraftInsertResult.Unavailable, insert(index = 1))
         assertEquals("unchanged", chat.drafts[row])
     }
 
@@ -58,13 +58,13 @@ class ChatCodeQuoteTest {
         val suffix = "\n\n代码\n```\nx\n```"
         val fit = "😀" + "a".repeat(4000 - suffix.length - 2)
         chat.drafts[row] = fit + "z"
-        assertEquals(CodeQuoteResult.TooLong, insert())
+        assertEquals(DraftInsertResult.TooLong, insert())
         assertEquals(fit + "z", chat.drafts[row])
         chat.drafts[row] = fit
-        assertEquals(CodeQuoteResult.Inserted, insert())
+        assertEquals(DraftInsertResult.Inserted, insert())
         assertEquals(fit + suffix, chat.drafts[row])
         chat.drafts[row] = "x\u0000"
-        assertEquals(CodeQuoteResult.Unavailable, insert())
+        assertEquals(DraftInsertResult.Unavailable, insert())
         assertEquals("x\u0000", chat.drafts[row])
     }
 
@@ -73,26 +73,26 @@ class ChatCodeQuoteTest {
         for (invalid in listOf(row.copy(chat = "read"), row.copy(activity = "attention"), row.copy(chatEpoch = null),
                 row.copy(chatEpoch = "x".repeat(32)), other)) {
             current = invalid
-            assertEquals(CodeQuoteResult.Unavailable, insert(target = invalid))
+            assertEquals(DraftInsertResult.Unavailable, insert(target = invalid))
         }
         current = row
-        assertEquals(CodeQuoteResult.Inserted, insert())
+        assertEquals(DraftInsertResult.Inserted, insert())
         chat.drafts.retain(emptyList())
         current = row.copy(chatEpoch = "b".repeat(32))
-        assertEquals(CodeQuoteResult.Unavailable, insert())
+        assertEquals(DraftInsertResult.Unavailable, insert())
         assertEquals("", chat.drafts[current])
         assertEquals("", chat.drafts[row])
     }
 
     @Test fun unresolvedReceiptAndSuspendedSourceKeepDraftUntouched() {
         chat.drafts[row] = "unchanged"
-        assertEquals(CodeQuoteResult.Unavailable, insert())
+        assertEquals(DraftInsertResult.Unavailable, insert())
         ready()
         chat.drafts.retain(emptyList(), setOf(row.deviceId))
-        assertEquals(CodeQuoteResult.Unavailable, insert())
+        assertEquals(DraftInsertResult.Unavailable, insert())
         chat.drafts.retain(listOf(row))
         runBlocking { ledger.update { mapOf((row.deviceId to row.id) to "f".repeat(32)) } }
-        assertEquals(CodeQuoteResult.Unavailable, insert())
+        assertEquals(DraftInsertResult.Unavailable, insert())
         assertEquals("unchanged", chat.drafts[row])
     }
 
@@ -100,7 +100,7 @@ class ChatCodeQuoteTest {
         ready()
         var calls = 0
         val interrupted = LanChat(transport, ledger) { _, _ -> if (++calls == 1) peer else null }
-        assertEquals(CodeQuoteResult.Unavailable, interrupted.insertCodeQuote(row, code, 0, "Code"))
+        assertEquals(DraftInsertResult.Unavailable, interrupted.insertCodeQuote(row, code, 0, "Code"))
         assertEquals("", interrupted.drafts[row])
     }
 

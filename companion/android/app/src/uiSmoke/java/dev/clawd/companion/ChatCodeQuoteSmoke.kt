@@ -122,6 +122,41 @@ class ChatCodeQuoteSmoke {
         }
     }
 
+    @Test fun projectPathEditorCancelsAndRejectsStaleApplyWithoutSending() {
+        val f = Fixture(initialEmbedded = false)
+        val open = compose.onNodeWithTag("chat-path-open")
+        compose.waitUntil(6000) { open.isDisplayed() }
+        focusSecureDialog()
+        compose.runOnIdle { f.chat.drafts[a] = "Draft A" }
+        open.performClick()
+        val input = compose.onNodeWithTag("chat-path-input").assertIsDisplayed()
+        val insert = compose.onNodeWithTag("chat-path-insert")
+        input.performTextInput("../private")
+        input.assertTextContains("../private")
+        insert.performClick()
+        compose.onNodeWithTag("chat-path-error").assertIsDisplayed()
+        compose.onNodeWithTag("chat-path-cancel").performClick()
+        compose.runOnIdle { assertEquals("Draft A", f.chat.drafts[a]) }
+        open.performClick()
+        input.performTextInput("docs/notes.md")
+        val stale = insert.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        insert.performClick()
+        compose.runOnIdle {
+            val label = compose.activity.getString(R.string.chat_path_marker)
+            assertEquals("Draft A\n\n$label docs/notes.md", f.chat.drafts[a])
+            f.selected.value = b
+        }
+        compose.waitUntil(6000) { open.isDisplayed() }
+        focusSecureDialog()
+        open.performClick()
+        input.performTextInput("docs/for-b.md")
+        compose.runOnIdle {
+            stale()
+            assertEquals("", f.chat.drafts[b])
+            assertEquals(0, f.sends.get())
+        }
+    }
+
     @Test fun completeAssistantBlocksAppendExactTextAndRejectOverflowWithNoSend() {
         val f = Fixture(initialEmbedded = true)
         codeButton(first, second).assertIsDisplayed()

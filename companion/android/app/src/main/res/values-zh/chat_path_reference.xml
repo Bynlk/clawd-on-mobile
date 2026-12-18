@@ -1,0 +1,11 @@
+<resources>
+    <string name="chat_path_open">引用项目路径</string>
+    <string name="chat_path_explanation">输入相对于当前电脑项目的路径。草稿将加入路径文字，不附加文件。</string>
+    <string name="chat_path_label">项目相对路径</string>
+    <string name="chat_path_marker">项目路径：</string>
+    <string name="chat_path_add">加入草稿</string>
+    <string name="chat_path_cancel">取消</string>
+    <string name="chat_path_invalid">请输入类似 docs/notes.md 的相对路径，最多 240 字符。</string>
+    <string name="chat_path_too_long">加入该引用会超出草稿长度上限。</string>
+    <string name="chat_path_unavailable">当前无法修改草稿。</string>
+</resources>
