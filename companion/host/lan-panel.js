@@ -55,6 +55,8 @@
   let relayDevice;
   let choosing;
   let confirmId;
+  let managedPrompt = "";
+  let managedChoice;
   globalThis.renderCompanionLan = (panel, core, state, act) => {
     const [network, help, start, stop, invite, renew, instructions, absent, error, online,
       offline, share, unshare, forget, scope, confirm] = labels[core.state.snapshot?.lang] || labels.en;
@@ -77,9 +79,66 @@
       questionLabels[core.state.snapshot?.lang] || questionLabels.en;
     const [approval, approvalHint, enableApprovals, disableApprovals, shareApproval, approvalError] =
       approvalLabels[core.state.snapshot?.lang] || approvalLabels.en;
+    const managed = state.managedCodex;
+    const managedQuestion = managed?.question;
+    const zh = core.state.snapshot?.lang === "zh";
     if (state.chatError) row(chat, chatError).descriptionElement.setAttribute("role", "alert");
     if (state.questionError) row(question, questionError).descriptionElement.setAttribute("role", "alert");
     if (state.approvalError) row(approval, approvalError).descriptionElement.setAttribute("role", "alert");
+    if (lan?.running && managed) {
+      const title = zh ? "Codex 只读计划" : "Codex read-only planning";
+      const active = managed.state === "ready" || managed.state === "busy" || managed.state === "opening";
+      const summary = managed.state === "failed" ? (zh ? "Codex 连接已结束。请检查所选程序和配置。" : "The Codex connection ended. Check the executable and profile.")
+        : managed.state === "opening" ? (zh ? "正在连接 Codex…" : "Connecting to Codex…")
+          : managed.state === "busy" ? (zh ? "正在处理本次计划。" : "Planning is in progress.")
+            : (zh ? "用所选项目和配置开启新的只读线程。" : "Start a new read-only thread with the selected project and profile.");
+      button(row(title, summary), active ? (zh ? "停止" : "Stop") : (zh ? "开启计划" : "Start planning"),
+        "codex-start-stop", () => {
+          if (active) { managedPrompt = ""; managedChoice = undefined; }
+          act({ op: active ? "managedCodexStop" : "managedCodexStart" });
+        });
+      if (managed.state === "ready") {
+        const label = zh ? "计划任务" : "Planning task";
+        const task = row(label);
+        const input = document.createElement("input");
+        input.type = "text";
+        input.maxLength = 4000;
+        input.value = managedPrompt;
+        input.setAttribute("aria-label", label);
+        input.setAttribute("data-settings-focus-key", "lan-codex-prompt");
+        input.addEventListener("input", () => { managedPrompt = input.value; });
+        const submit = () => {
+          const prompt = managedPrompt.trim();
+          if (!prompt) return;
+          managedPrompt = "";
+          input.value = "";
+          act({ op: "managedCodexPrompt", prompt });
+        };
+        input.addEventListener("keydown", event => {
+          if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); submit(); }
+        });
+        task.controlElement.appendChild(input);
+        button(task, zh ? "开始" : "Start", "codex-prompt-submit", submit);
+      }
+      if (managed.reply) row(zh ? "Codex 回复" : "Codex reply", managed.reply);
+      if (managed.unsupported) row(title, zh ? "这个请求需要其他交互方式。可停止当前计划。" : "This request needs a different interaction. You can stop this plan.");
+      if (managedQuestion) {
+        const selection = managedChoice?.id === managedQuestion.id ? managedChoice.index : -1;
+        row(managedQuestion.question, managedQuestion.shared ? (zh ? "已分享给一台手机。" : "Shared with one phone.") : "");
+        managedQuestion.options.forEach((option, choice) => {
+          button(row(option.label, option.description), selection === choice ? (zh ? "确认回答" : "Confirm answer")
+            : (zh ? "选择" : "Select"), "codex-choice-" + choice, () => {
+            if (selection === choice) {
+              managedChoice = undefined;
+              act({ op: "managedCodexAnswer", requestId: managedQuestion.id, choice });
+            } else {
+              managedChoice = { id: managedQuestion.id, index: choice };
+              core.ops.requestRender({ content: true, preserveScroll: true });
+            }
+          });
+        });
+      }
+    }
     if (lan?.unsavedRevocation) {
       const messages = {
         zh: ["撤权未保存，当前已限制访问。重启插件后旧权限可能恢复，请在重启前重试。", "重试保存"],
@@ -146,6 +205,10 @@
           : item.multiple ? (zh ? "手机多选提问" : "Multiple-choice question") : question;
         button(row(title + " · " + device.code + " · Claude Code " + item.sessionCode, item.question), shareQuestion,
           "question-" + id + "-" + item.id, () => act({ op: "shareQuestion", id, requestId: item.id }));
+      }
+      if (active && device.allowed && state.questionsEnabled && managedQuestion && !managedQuestion.shared) {
+        button(row("Codex · " + device.code, managedQuestion.question), shareQuestion, "codex-share-" + id,
+          () => act({ op: "shareQuestion", id, requestId: managedQuestion.id }));
       }
       if (active && device.allowed && state.approvalsEnabled) for (const item of state.approvalRows ?? []) {
         button(row(approval + " · " + device.code + " · Claude Code " + item.sessionCode, item.question), shareApproval,

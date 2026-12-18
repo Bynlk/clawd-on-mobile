@@ -2,6 +2,7 @@
 
 const { pathToFileURL } = require("node:url");
 const path = require("node:path");
+const fs = require("node:fs");
 const { createRuntime } = require("./host/runtime");
 
 const { interfaces, control, summaries, petState } = require("./host/mobile");
@@ -10,6 +11,7 @@ const replies = require("./host/replies");
 const { createChat } = require("./host/chat");
 const { createDelivery } = require("./host/delivery");
 const { createMobileQuestions } = require("./host/mobile-questions");
+const { createManagedCodex } = require("./host/codex-managed");
 const READ = "companion-plugins:snapshot";
 const WRITE = "companion-plugins:set-enabled";
 const CHANGE = "companion-plugins:changed";
@@ -48,7 +50,7 @@ async function confirmQuestion(win, { device, request }) {
     message: approval
       ? (zh ? "让指定手机审批这次文件读取？" : "Share this file-read approval with this phone?")
       : (zh ? "把提问分享给指定手机？" : "Share the questions with this phone?"),
-    detail: [device.name + " · " + device.code, "Claude Code · " + request.target.slice(0, 8), ...details].join("\n\n"),
+    detail: [device.name + " · " + device.code, (request.agent ?? "Claude Code") + " · " + request.target.slice(0, 8), ...details].join("\n\n"),
   });
   return result.response === 1;
 }
@@ -76,9 +78,35 @@ async function chooseDesktopRelay(win, current) {
     ? { ...endpoint, backgroundNotices: [2, 4].includes(review.response), readHistory: review.response >= 3 } : null;
 }
 
+async function chooseManagedCodex(win, current) {
+  const { dialog, app } = require("electron");
+  const zh = app.getLocale().startsWith("zh");
+  async function choose(title, property, valid) {
+    const result = await dialog.showOpenDialog(win, { title, properties: [property] });
+    if (!current() || result.canceled || result.filePaths.length !== 1) return null;
+    const value = fs.realpathSync.native(result.filePaths[0]);
+    if (!valid(value)) throw Error("Invalid managed Codex selection");
+    return value;
+  }
+  const executable = await choose(zh ? "选择本机 Codex 程序" : "Choose the local Codex executable", "openFile",
+    value => /^codex(?:\.exe)?$/i.test(path.basename(value)) && fs.statSync(value).isFile());
+  if (!executable) return null;
+  const directory = value => fs.statSync(value).isDirectory();
+  const cwd = await choose(zh ? "选择 Codex 计划项目" : "Choose the Codex planning project", "openDirectory", directory);
+  if (!cwd) return null;
+  const home = await choose(zh ? "选择已配置的 Codex 配置目录" : "Choose a configured Codex profile directory", "openDirectory", directory);
+  if (!home) return null;
+  const confirmation = await dialog.showMessageBox(win, { type: "question", cancelId: 0, defaultId: 0,
+    buttons: zh ? ["取消", "开启只读计划"] : ["Cancel", "Start read-only planning"],
+    message: zh ? "在所选项目中开启新的 Codex 计划？" : "Start a new Codex plan in the selected project?",
+    detail: [executable, cwd, home].join("\n"),
+  });
+  return confirmation.response === 1 && current() ? { executable, cwd, home } : null;
+}
+
 function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessions, readRuntime, pending,
   isPermissionEntryLive, chatOptions, confirmReply = replies.ask, reviewQuestion = confirmQuestion,
-  chooseRelay = chooseDesktopRelay }, factory = createRuntime) {
+  chooseRelay = chooseDesktopRelay, chooseCodex = chooseManagedCodex }, factory = createRuntime) {
   let revision = 0;
   let closed = false;
   const installed = [];
@@ -102,6 +130,9 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   let choosingRelay = false;
   let questions;
   let approvals;
+  let managed;
+  let choosingCodex = false;
+  let codexGeneration = Symbol();
   let questionError = false;
   let approvalError = false;
   function freeze(id) {
@@ -112,12 +143,15 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       reopening.clear();
       questions?.enable(false);
       approvals?.enable(false);
+      codexGeneration = Symbol();
+      managed?.stop();
     } else {
       blocked.add(id);
       reopening.delete(id);
       recipients.delete(id);
       questions?.revoke(id);
       approvals?.revoke(id);
+      managed?.revoke(id);
     }
     chat?.invalidate(id);
   }
@@ -137,6 +171,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       recipients.delete(id);
       questions?.revoke(id);
       approvals?.revoke(id);
+      managed?.revoke(id);
     }
     for (const id of online) if (!recipients.has(id)) recipients.set(id, Symbol());
   }
@@ -146,6 +181,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
     return { enabled, status, error, version, revision, lan: visibleLan, failed, chatError, choices, targets,
       questionsAvailable: Boolean(questions), questionsEnabled: questions?.enabled() === true,
       questionRows: questions?.local() ?? [], questionError,
+      managedCodex: managed?.snapshot(),
       approvalsEnabled: approvals?.enabled() === true, approvalRows: approvals?.local() ?? [], approvalError,
       hosts: status === "running" ? interfaces() : [] };
   }
@@ -193,13 +229,17 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
     };
     questions = createMobileQuestions(context);
     approvals = createMobileQuestions({ ...context, approval: true });
+    managed = createManagedCodex({ recipient: context.recipient, onChange: context.onChange });
   }
   function onRequest(request) {
     const denied = { ok: false, error: "denied" };
     if (closed) return denied;
     if (["questions", "questionsV2", "questionForms", "answerQuestion", "answerMultiQuestion", "answerQuestionText",
       "answerQuestionForm"].includes(request?.op)) {
-      return questions?.request(request) ?? denied;
+      const codex = questions?.enabled() ? managed?.request(request) : null;
+      if (request.op.startsWith("answer") && codex) return codex;
+      const local = questions?.request(request) ?? denied;
+      return codex && local.ok ? { ...local, items: [codex, ...local.items].slice(0, 32) } : local;
     }
     if (["readApprovals", "answerReadApproval"].includes(request?.op)) return approvals?.request(request) ?? denied;
     if (!["pet", "noticeState"].includes(request?.op)) return chat?.request(request) || denied;
@@ -228,6 +268,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   const runtime = factory({ profile, onRequest,
     onChange(snapshot) {
     if (closed) return;
+    if (!snapshot.lan?.running) managed?.stop();
     reconcileRecipients(snapshot.lan, snapshot.failed);
     const allowed = snapshot.lan?.running && snapshot.lan.devices.some(canShare);
     if (!allowed) { choices = []; targets = []; }
@@ -259,6 +300,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   close.suspendDecisions = () => {
     questions?.reset();
     approvals?.reset();
+    managed?.revoke();
   };
   function handle(channel, action) {
     ipcMain.handle(channel, (event, ...args) => {
@@ -302,11 +344,38 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
         relayGeneration = Symbol();
         chat?.invalidateRelay();
       }
+      if (command.op === "managedCodexStart") {
+        if (!managed || choosingCodex || stopped || !runtime.snapshot().lan?.running ||
+            !["stopped", "failed"].includes(managed.snapshot().state)) throw Error("Codex unavailable");
+        choosingCodex = true;
+        const owner = target();
+        const frame = owner.mainFrame;
+        const generation = codexGeneration;
+        const active = () => !closed && generation === codexGeneration && target() === owner && owner.mainFrame === frame &&
+          !stopped && runtime.snapshot().lan?.running === true;
+        return Promise.resolve().then(() => active() ? chooseCodex(getSettingsWindow(), active) : null)
+          .then(selection => selection && active() ? managed.start(selection) : false)
+          .then(() => runtime.snapshot()).finally(() => { choosingCodex = false; });
+      }
+      if (command.op === "managedCodexStop") {
+        codexGeneration = Symbol();
+        managed?.stop();
+        return runtime.snapshot();
+      }
+      if (command.op === "managedCodexPrompt") {
+        if (!managed || stopped) throw Error("Codex unavailable");
+        return managed.prompt(command.prompt).then(() => runtime.snapshot());
+      }
+      if (command.op === "managedCodexAnswer") {
+        if (!stopped) managed?.answer(command.requestId, command.choice);
+        return runtime.snapshot();
+      }
       if (command.op === "questionsEnabled" || command.op === "approvalsEnabled") {
         const approval = command.op === "approvalsEnabled";
         const inbox = approval ? approvals : questions;
         if (!inbox || (command.allowed && !runtime.snapshot().lan?.running)) throw Error("Unavailable");
         inbox.enable(command.allowed);
+        if (!approval && !command.allowed) managed?.revoke();
         if (approval) approvalError = false; else questionError = false;
         return runtime.snapshot();
       }
@@ -317,7 +386,8 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       const current = () => !closed && token && recipients.get(command.id) === token && target() === owner;
       if (command.op === "shareQuestion" || command.op === "shareApproval") {
         const approval = command.op === "shareApproval";
-        const inbox = approval ? approvals : questions;
+        if (!approval && !questions?.enabled()) throw Error("Unavailable");
+        const inbox = approval ? approvals : managed?.owns(command.requestId) ? managed : questions;
         if (!inbox || !current()) throw Error("Unavailable");
         return inbox.share(command.requestId, command.id, item => reviewQuestion(getSettingsWindow(), item), current)
           .catch(() => false)
