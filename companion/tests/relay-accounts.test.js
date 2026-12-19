@@ -270,3 +270,125 @@ test("missing account files, ledger replacement and configuration rollback canno
   await assert.rejects(f.start());
   assert.ok(!fs.existsSync(db));
 });
+
+test("renew and activate preserve current account state while each owner refreshes only their own route", async t => {
+  const f = await fixture(t);
+  const local = (...names) => path.join(path.dirname(f.dir), ...names);
+  const run = async (name, ...args) => {
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, [path.join(__dirname, "../relay", name + ".js"), ...args],
+      { timeout: 15000 });
+    assert.doesNotMatch(stdout + stderr, /secret|private key|inviteKey|Bearer/i);
+    return stdout;
+  };
+  const cert = async (op, ...args) => JSON.parse(await run("manager", op, f.dir, ...args));
+  const client = (...args) => run("manage-client", String(f.service.port), ...args);
+  const owner = await f.enroll(f.bootstrap(), "Owner");
+  const invitation = (await f.call(owner, "invite")).invite;
+  const user = await f.enroll(invitation, "User");
+  fs.writeFileSync(local("owner.json"), JSON.stringify(owner));
+  fs.writeFileSync(local("user.json"), JSON.stringify(user));
+  const old = (await cert("status")).current;
+  assert.equal(old.status, "valid");
+  const pin = key();
+  const load = dir => ({
+    desktop: JSON.parse(fs.readFileSync(local(dir, "desktop.json"))),
+    android: JSON.parse(fs.readFileSync(local(dir, "android.json"))),
+    ca: fs.readFileSync(local(dir, "desktop-ca.pem"), "utf8"),
+  });
+  const refresh = (name, src, dest) => client("refresh", local(name + ".json"), local(src, "desktop.json"),
+    local(src, "android.json"), local(dest));
+  const check = async profile => {
+    const pair = legs(profile);
+    const [pc, phone] = await Promise.all([pair.desktop(), pair.phone()]);
+    try {
+      const signal = AbortSignal.timeout(2000);
+      const result = Promise.all([once(pc, "data", { signal }), once(phone, "data", { signal })]);
+      pc.write("desktop"); phone.write("phone");
+      const [[a], [b]] = await result;
+      assert.equal(a.toString(), "phone");
+      assert.equal(b.toString(), "desktop");
+    } finally { pc.destroy(); phone.destroy(); }
+  };
+  for (const name of ["owner", "user"]) {
+    await client("add", local(name + ".json"), name, pin, local(name));
+    await check(load(name));
+  }
+  await assert.rejects(cert("renew"));
+  assert.deepEqual((await cert("status")).current, old);
+  await f.service.close();
+  const next = await cert("renew");
+  assert.equal(next.previous, old.fingerprint);
+  assert.notEqual(next.current.fingerprint, old.fingerprint);
+  assert.deepEqual((await cert("status")).available, [old]);
+  await assert.rejects(cert("activate", key()));
+  await assert.rejects(cert("activate", "../relay"));
+  await f.start();
+  await assert.rejects(refresh("owner", "user", "wrong"));
+  assert.equal(fs.existsSync(local("wrong")), false);
+  await assert.rejects(client("refresh", local("user.json"), local("user", "desktop.json"),
+    local("owner", "android.json"), local("mismatch")));
+  const invalid = { ...load("user").android, dialSecret: key() };
+  fs.writeFileSync(local("invalid.json"), JSON.stringify(invalid));
+  await assert.rejects(client("refresh", local("user.json"), local("user", "desktop.json"),
+    local("invalid.json"), local("mismatch")));
+  assert.equal(fs.existsSync(local("mismatch")), false);
+  for (const name of ["owner", "user"]) {
+    const original = load(name);
+    await assert.rejects(legs(original).phone());
+    await refresh(name, name, name + "-new");
+    const updated = load(name + "-new");
+    assert.deepEqual(updated.desktop, { ...original.desktop, fingerprint: next.current.fingerprint });
+    assert.deepEqual(updated.android, { ...original.android, fingerprint: next.current.fingerprint });
+    await check(updated);
+    await assert.rejects(refresh(name, name, name + "-new"));
+    assert.deepEqual(original, load(name));
+  }
+  await f.call(user, "remove", { id: load("user").desktop.route });
+  await assert.rejects(refresh("user", "user", "withdrawn"));
+  await f.call(owner, "disable", { id: (await f.call(owner, "list")).members[0].id });
+  await f.service.close();
+  assert.deepEqual((await cert("activate", old.fingerprint)).current, old);
+  await f.start();
+  await check(load("owner"));
+  await assert.rejects(legs(load("user")).phone(), /403/);
+  await assert.rejects(f.call(user, "list"), /denied/);
+  await assert.rejects(f.enroll(invitation, "replay"), /denied/);
+  await assert.rejects(legs(load("owner-new")).phone());
+  await f.service.close();
+  assert.deepEqual((await cert("activate", next.current.fingerprint)).current, next.current);
+});
+
+test("managed renewal recovers from expiry and refuses wrong keys, mismatched identity or expired rollback", async t => {
+  const { rotateCertificate, certificateStatus } = require("../relay/managed-cert");
+  const { forge } = require("../plugins/android/lan-deps");
+  const f = await fixture(t);
+  const admin = await f.enroll(f.bootstrap(), "Owner");
+  await f.service.close();
+  const file = name => path.join(f.dir, name);
+  const original = fs.readFileSync(file("manager.json"));
+  const key = forge.pki.privateKeyFromPem(fs.readFileSync(file("relay.key"), "utf8"));
+  const cert = forge.pki.certificateFromPem(fs.readFileSync(file("relay.pem"), "utf8"));
+  cert.validity.notBefore = new Date(Date.now() - 91 * 86400000);
+  cert.validity.notAfter = new Date(Date.now() - 86400000);
+  cert.sign(key, forge.md.sha256.create());
+  fs.writeFileSync(file("relay.pem"), forge.pki.certificateToPem(cert));
+  const old = certificateStatus(f.dir).current;
+  assert.equal(old.status, "expired");
+  await assert.rejects(f.start());
+  const identity = fs.readFileSync(file("revocations/identity"));
+  fs.writeFileSync(file("revocations/identity"), "0".repeat(32));
+  await assert.rejects(rotateCertificate(f.dir));
+  assert.deepEqual(fs.readFileSync(file("manager.json")), original);
+  fs.writeFileSync(file("revocations/identity"), identity);
+  const next = await rotateCertificate(f.dir);
+  assert.equal(next.current.status, "valid");
+  await assert.rejects(rotateCertificate(f.dir, old.fingerprint), /Inactive/);
+  await f.start();
+  assert.equal((await f.call(admin, "list")).fingerprint, next.current.fingerprint);
+  await f.service.close();
+  const fresh = fs.readFileSync(file("manager.json"));
+  fs.copyFileSync(file("relay.key"), file(JSON.parse(fresh).tls.keyFile));
+  await assert.rejects(f.start());
+  await assert.rejects(rotateCertificate(f.dir));
+  assert.deepEqual(fs.readFileSync(file("manager.json")), fresh);
+});

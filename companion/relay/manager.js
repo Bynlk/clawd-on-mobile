@@ -7,7 +7,8 @@ const path = require("node:path");
 const { host } = require("./server");
 const { validPort } = require("./client");
 const { interfaces } = require("../host/mobile");
-const { readRelayConfig, prepareRelay } = require("./self-host");
+const { prepareRelay } = require("./self-host");
+const { managedConfig, material, certificateStatus, rotateCertificate } = require("./managed-cert");
 const { initializeAccounts, openAccounts, createAccounts, ActionError } = require("./accounts");
 const { serveConsole } = require("./console");
 
@@ -84,10 +85,9 @@ function managementServer(identity, accounts, now, fault) {
 
 async function startManager(directory, port = 8444, { now = Date.now } = {}) {
   const dir = path.resolve(directory);
-  const config = readRelayConfig(path.join(dir, "manager.json"));
-  if (config.version !== 2 || config.routes.length || config.revocations.directory !== path.join(dir, "revocations") ||
-      config.tls.keyFile !== "relay.key" || config.tls.certFile !== "relay.pem" || !privateAddress(config.listen.host) ||
-      (port !== 0 && !validPort(port))) throw Error("Invalid managed configuration");
+  const config = managedConfig(dir);
+  if (port !== 0 && !validPort(port)) throw Error("Invalid management port");
+  const expected = JSON.stringify(config);
   const db = openAccounts(dir, config);
   let relay, control, accounts, sweeping, closing;
   const { promise: done, resolve } = Promise.withResolvers();
@@ -104,10 +104,12 @@ async function startManager(directory, port = 8444, { now = Date.now } = {}) {
   }
   const fault = () => void stop("fault");
   try {
+    if (JSON.stringify(managedConfig(dir)) !== expected) throw Error("Configuration changed");
+    const verified = material(dir, config);
     const prepared = prepareRelay(config, dir, Date.now(), fault);
     relay = prepared.relay;
     const { leaf } = prepared;
-    if (!leaf.checkIP(config.listen.host)) throw Error("Relay certificate mismatch");
+    if (leaf.fingerprint256 !== verified.leaf.fingerprint256) throw Error("Relay certificate mismatch");
     accounts = createAccounts({ dir, config, db, relay, leaf, now });
     control = managementServer(config.revocations.identity, accounts, now, fault);
     await new Promise((ready, reject) => {
@@ -130,13 +132,22 @@ async function startManager(directory, port = 8444, { now = Date.now } = {}) {
 }
 
 async function main(args) {
+  if (args.length === 2 && args[0] === "status") {
+    console.log(JSON.stringify(certificateStatus(args[1]), null, 2));
+    return;
+  }
+  if ((args.length === 2 && args[0] === "renew") || (args.length === 3 && args[0] === "activate")) {
+    console.log(JSON.stringify(await rotateCertificate(args[1], args[2]), null, 2));
+    return;
+  }
   if (args.length === 4 && args[0] === "init" && /^[1-9][0-9]{0,4}$/.test(args[3])) {
     initManager(args[1], args[2], Number(args[3]));
     console.log("Managed relay initialized");
     return;
   }
   if (args[0] !== "serve" || ![2, 3].includes(args.length) || !/^[1-9][0-9]{0,4}$/.test(args[2] ?? "8444")) {
-    console.error("Usage: node companion/relay/manager.js init <new-directory> <private-ip> <relay-port> | serve <directory> [management-port]");
+    console.error("Usage: node companion/relay/manager.js init <new-directory> <private-ip> <relay-port> | " +
+      "serve <directory> [management-port] | status <directory> | renew <directory> | activate <directory> <fingerprint>");
     process.exitCode = 2;
     return;
   }

@@ -3,10 +3,11 @@
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
-const { randomBytes } = require("node:crypto");
+const { randomBytes, X509Certificate } = require("node:crypto");
+const { readDesktopRelay, readPhoneRelay } = require("./desktop-config");
 const { readRegular } = require("./files");
 const { writeProfiles } = require("./provision");
-const { host } = require("./server");
+const { host, digest } = require("./server");
 const { validPort } = require("./client");
 
 function credential(file) {
@@ -47,9 +48,35 @@ function request(port, token, input) {
 
 function encode(value) { return JSON.stringify(value, null, 2) + "\n"; }
 
+function privateCertificate(pem, fingerprint, address) {
+  const leaf = new X509Certificate(pem);
+  if (leaf.fingerprint256.replaceAll(":", "").toLowerCase() !== fingerprint || !leaf.checkIP(address) ||
+      leaf.subject !== leaf.issuer || !leaf.verify(leaf.publicKey)) throw Error("Invalid relay certificate");
+  return leaf;
+}
+
+async function refreshProfiles(port, token, desktopFile, phoneFile, destination) {
+  const desktop = readDesktopRelay(desktopFile);
+  const phone = readPhoneRelay(phoneFile);
+  if (desktop.hostname !== phone.host || desktop.port !== phone.port || desktop.route !== phone.route ||
+      desktop.fingerprint !== phone.fingerprint || !desktop.ca) throw Error("Mismatched profiles");
+  privateCertificate(desktop.ca, desktop.fingerprint, desktop.hostname);
+  const { id, host, port: relayPort, ca, fingerprint } = await request(port, token, { op: "refresh", id: desktop.route,
+    offerDigest: digest(desktop.secret).toString("hex"), dialDigest: digest(phone.dialSecret).toString("hex") });
+  if (id !== phone.route || host !== phone.host || relayPort !== phone.port) throw Error("Wrong endpoint");
+  const current = privateCertificate(ca, fingerprint, host);
+  if (Date.parse(current.validFrom) > Date.now() || Date.parse(current.validTo) <= Date.now()) throw Error("Invalid date");
+  const endpoint = { version: 1, host, port: relayPort, route: id, fingerprint };
+  writeProfiles(destination, new Map([
+    ["desktop.json", encode({ ...endpoint, offerSecret: desktop.secret, caFile: "desktop-ca.pem" })],
+    ["desktop-ca.pem", current.toString()], ["android.json", encode({ ...phone, fingerprint })],
+  ]));
+  return fingerprint;
+}
+
 async function main([address, op, file, ...args]) {
   const port = Number(address);
-  const sizes = { list: 0, invite: 1, enroll: 2, cancel: 1, remove: 1, disable: 1, add: 3 };
+  const sizes = { list: 0, invite: 1, enroll: 2, cancel: 1, remove: 1, disable: 1, add: 3, refresh: 3 };
   if (!validPort(port) || !file || !Object.hasOwn(sizes, op) || args.length !== sizes[op] || args.some(arg => !arg)) {
     console.error("Usage: node companion/relay/manage-client.js <port> <action> <credential-file> [action arguments]");
     process.exitCode = 2;
@@ -75,6 +102,8 @@ async function main([address, op, file, ...args]) {
     if (fs.existsSync(destination) || !fs.statSync(path.dirname(path.resolve(destination))).isDirectory()) throw Error();
     const { desktop, android, ca } = await request(port, token, { op, label, pin });
     writeProfiles(destination, new Map([["desktop.json", encode(desktop)], ["android.json", encode(android)], ["desktop-ca.pem", ca]]));
+  } else if (op === "refresh") {
+    console.log("SHA-256 " + await refreshProfiles(port, token, ...args));
   } else if (op === "list") {
     console.log(encode(await request(port, token, { op })));
     return;
@@ -89,4 +118,4 @@ if (require.main === module) main(process.argv.slice(2)).catch(error => {
   console.error("Management error: " + category + ". Check account and route state before retrying.");
   process.exitCode = 1;
 });
-module.exports = { credential, request };
+module.exports = { credential, request, refreshProfiles };

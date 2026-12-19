@@ -57,6 +57,35 @@ node $client 8444 disable $admin <普通用户编号>
 
 以上尖括号占位符需整体替换为实际编号。持续认证失败或请求过密时可能限流一分钟，已有合法凭据仍可撤权。服务使用 90 天私网证书，`list` 返回到期时间戳。当前多用户模式尚无自动续证。用 Ctrl+C 停服，重启继续用 `serve`。保留数据库、配置、密钥及同一份最新撤权目录。旧数据库可能恢复已停用的登录权限或邀请。不要回滚用户数据库、清空或回退撤权目录。
 
+### 多用户证书续期与回退
+
+管理员可以随时运行 `status` 查看当前证书和可选的历史版本。显示 `due` 表示剩余不超过 14 天，`expired` 表示已过期。选择维护时间，停止原服务后运行 `renew`，过期也能续。使用原服务目录，不换数据库或撤权目录。记录输出的前后两个完整指纹，确认新指纹再启动。
+
+```powershell
+$manager = "companion/relay/manager.js"
+$root = "$HOME/clawd-managed"
+node $manager status $root
+node $manager renew $root
+node $manager serve $root 8444
+```
+
+每位用户在自己的电脑上使用原登录文件和原来的两份配置更新证书。命令行导出的配置如下。网页下载的文件带路由号，请换成自己的完整文件名，并将电脑证书放在原电脑 JSON 旁边。
+
+```powershell
+$old = "$HOME/my-clawd-device"
+node companion/relay/manage-client.js 8444 refresh "$HOME/my-clawd-login.json" "$old/desktop.json" "$old/android.json" "$HOME/my-clawd-renewed"
+```
+
+当输出指纹与管理员告知的新指纹一致时，将新目录中的电脑配置及证书交给电脑、手机配置交给原配对手机，重新导入两端。设备密钥留在本机，服务只核对账号、路由和凭据摘要。原文件不变。原配置缺失请先撤销旧路由，再重新添加。私钥或路由密钥可能泄露时，必须更换受影响的路由和凭据。
+
+换证失败时先用 `status` 核对生效版本。要回退，停服后运行下方命令，输入历史版本中仍有效的完整指纹。回退不会恢复账号、邀请或路由。两端重新使用该版本的配置，或按上面的步骤再次更新到新目录。目录中的所有私钥都需妥善保管。
+
+```powershell
+$fingerprint = Read-Host '要启用的历史证书 SHA-256 指纹'
+node $manager activate $root $fingerprint
+node $manager serve $root 8444
+```
+
 ## 私网快速启动
 
 先在电脑上启用 Android 伴侣并完成一次局域网配对，记下配对页完整的电脑 SHA-256 指纹。选择一台两端都能访问的私网主机，在仓库根目录准备好 Node 22 或更高版本和锁定依赖（首次执行 `npm ci --prefix companion/build --ignore-scripts`）。在仅当前账户可读的父目录下选一个还不存在的子目录。以下示例在 PowerShell 中运行，IP 要换成本机的实际私网地址。

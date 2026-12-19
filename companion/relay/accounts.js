@@ -152,6 +152,14 @@ function createAccounts({ dir, config, db, relay, leaf, now }) {
     const user = db.prepare("SELECT id,name,admin FROM accounts WHERE login=?").get(hash("login", token));
     check(user, "denied");
     if (op === "list") { fields(); return list(user); }
+    if (op === "refresh") {
+      fields("id", "offerDigest", "dialDigest");
+      check(hex(id, 32) && hex(input.offerDigest, 64) && hex(input.dialDigest, 64));
+      const route = db.prepare("SELECT 1 FROM routes WHERE owner=? AND id=? AND offerDigest=? AND dialDigest=?")
+        .get(user.id, id, input.offerDigest, input.dialDigest);
+      check(route && relay.stats(id), "denied");
+      return { ...config.listen, id, ca: leaf.toString(), fingerprint: leaf.fingerprint256.replaceAll(":", "").toLowerCase() };
+    }
     if (op === "add") {
       fields("label", "pin");
       check(label(input.label) && hex(input.pin, 64));
