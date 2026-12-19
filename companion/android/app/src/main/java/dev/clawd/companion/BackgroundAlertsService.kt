@@ -56,6 +56,9 @@ internal object BackgroundAlertsRuntime {
     val run: StateFlow<BackgroundAlertRun> = mutableRun
     private val mutableDecisions = MutableStateFlow(false)
     val decisions: StateFlow<Boolean> = mutableDecisions
+    private val mutableClaude = MutableStateFlow(false)
+    val claudeAlerts: StateFlow<Boolean> = mutableClaude
+    fun setClaudeAlerts(value: Boolean) { mutableClaude.value = value }
     val relayRoutes = RelayRoutes()
 
     fun visible(token: Any, open: Boolean) {
@@ -137,6 +140,8 @@ internal fun backgroundAlertNotification(context: Context, running: Boolean, dec
         .setOnlyAlertOnce(true)
         .setOngoing(running)
         .setAutoCancel(!running)
+    // Android's automatic group summary launches MAIN and loses the devices destination.
+    if (requests) builder.setGroup("clawd.shared.requests")
     if (running) {
         val stop = PendingIntent.getService(context, 1, Intent(context, BackgroundAlertsService::class.java)
             .setAction(STOP_BACKGROUND_ALERTS), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -154,7 +159,7 @@ class BackgroundAlertsService : Service() {
     private val decisionNotices = DecisionNotices()
 
     private data class PollAccess(val revision: Long, val visibility: BackgroundAlertsRuntime.Visibility,
-        val routes: Map<String, RelayPath>, val decisions: Boolean)
+        val routes: Map<String, RelayPath>, val decisions: Boolean, val claude: Boolean)
 
     private fun cancelAlerts() {
         notices.cancel(BACKGROUND_ALERT_ID)
@@ -221,12 +226,14 @@ class BackgroundAlertsService : Service() {
         val slots = Semaphore(4)
         val vault = LanVault(application)
         val relayRoutes = BackgroundAlertsRuntime.relayRoutes
-        combine(LanVault.revisions, BackgroundAlertsRuntime.visibility, relayRoutes.changes, BackgroundAlertsRuntime.decisions, ::PollAccess)
+        combine(LanVault.revisions, BackgroundAlertsRuntime.visibility, relayRoutes.changes, BackgroundAlertsRuntime.decisions,
+            BackgroundAlertsRuntime.claudeAlerts, ::PollAccess)
             .onEach { cancelAlerts() }
-            .collectLatest { (revision, visibility, routes, decisions) ->
+            .collectLatest { (revision, visibility, routes, decisions, claude) ->
                 if (visibility.open) return@collectLatest
                 fun current() = LanVault.revisions.value == revision && BackgroundAlertsRuntime.visibility.value == visibility &&
-                    relayRoutes.current === routes && BackgroundAlertsRuntime.decisions.value == decisions
+                    relayRoutes.current === routes && BackgroundAlertsRuntime.decisions.value == decisions &&
+                    BackgroundAlertsRuntime.claudeAlerts.value == claude
                 fun allowed(): Boolean {
                     if (canNotify()) return true
                     stopMonitoring()
@@ -256,6 +263,10 @@ class BackgroundAlertsService : Service() {
                                 if (!current() || !allowed()) return@launch
                                 withContext(Dispatchers.IO) { runCatching { client.decisionNoticeState(peer, relay) }.getOrNull() }
                             } else null
+                            val directClaude = if (claude && relay == null) slots.withPermit {
+                                if (!current() || !allowed()) return@launch
+                                withContext(Dispatchers.IO) { runCatching { client.claudeNoticeState(peer) }.getOrNull() }
+                            } else null
                             LanVault.withStableRevision {
                                 if (isActive && current() && allowed()) {
                                     when (tracker.update(peer.pin, result.getOrNull())) {
@@ -264,7 +275,7 @@ class BackgroundAlertsService : Service() {
                                         BackgroundAlertChange.Clear -> notices.cancel(BACKGROUND_ALERT_ID)
                                         BackgroundAlertChange.None -> Unit
                                     }
-                                    when (decisionNotices.update(peer.pin, decision)) {
+                                    when (decisionNotices.updateSources(peer.pin, decision, directClaude)) {
                                         BackgroundAlertChange.Show -> notices.notify(BACKGROUND_DECISION_ID,
                                             backgroundAlertNotification(this@BackgroundAlertsService, running = false, decision = true))
                                         BackgroundAlertChange.Clear -> notices.cancel(BACKGROUND_DECISION_ID)

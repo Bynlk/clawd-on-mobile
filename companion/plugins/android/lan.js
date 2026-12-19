@@ -149,6 +149,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
   const petRequests = new Map();
   const noticeRequests = new Map();
   const decisionNoticeRequests = new Map();
+  const claudeNoticeRequests = new Map();
   let noticeEpochs = new WeakMap();
   let state, server, invitation, timer;
   let unsavedRevocation = false;
@@ -490,9 +491,9 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     });
   }
 
-  function handleDecisionNotice(device, route) {
-    const read = (id, signal) => requestDecisionNotice?.(id, signal, route?.decisionRoute);
-    return readWorkState(device, route?.decisionRequests ?? decisionNoticeRequests, read, response => {
+  function handleDecisionNotice(device, route, claude = false) {
+    const read = (id, signal) => requestDecisionNotice?.(id, signal, route?.decisionRoute, claude);
+    return readWorkState(device, claude ? claudeNoticeRequests : route?.decisionRequests ?? decisionNoticeRequests, read, response => {
       if (route && route !== relayHistory) return failure("denied");
       if (response?.ok !== true || !(response.pending === null || typeof response.pending === "string" &&
           /^[0-9a-f]{32}$/.test(response.pending))) return failure("unavailable");
@@ -631,6 +632,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     if (req.op === "pet") return handlePet(device);
     if (req.op === "noticeState") return handleNoticeState(device);
     if (req.op === "decisionNoticeState") return handleDecisionNotice(device);
+    if (req.op === "claudeNoticeState") return handleDecisionNotice(device, null, true);
     const response = { v: 1, ok: true, name, sessions: [] };
     if (pair) {
       if (!label(req.name) || !secret(req.token)) return failure("invalid");
@@ -822,6 +824,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     petRequests.clear();
     noticeRequests.clear();
     decisionNoticeRequests.clear();
+    claudeNoticeRequests.clear();
     noticeEpochs = new WeakMap();
     relayHistory?.close();
     relayHistory = null;

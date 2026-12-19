@@ -19,6 +19,7 @@ class BackgroundAlertsSmoke {
     @Test fun decisionAlertIsOptInAnonymousAndDoesNotOpenARequest() {
         val context = RuntimeEnvironment.getApplication()
         assertFalse(BackgroundAlertsRuntime.decisions.value)
+        assertFalse(BackgroundAlertsRuntime.claudeAlerts.value)
         val note = backgroundAlertNotification(context, running = false, decision = true)
         assertEquals(BACKGROUND_ALERT_CHANNEL, note.channelId)
         assertEquals(Notification.VISIBILITY_SECRET, note.visibility)
@@ -34,6 +35,9 @@ class BackgroundAlertsSmoke {
         assertTrue(target.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP != 0)
         val normal = backgroundAlertNotification(context, running = false)
         val ongoing = backgroundAlertNotification(context, running = true)
+        assertEquals("clawd.shared.requests", note.group)
+        assertNotEquals(note.group, normal.group)
+        assertNotEquals(note.group, ongoing.group)
         assertNotEquals(note.contentIntent, normal.contentIntent)
         assertNotEquals(note.contentIntent, ongoing.contentIntent)
         assertNull(shadowOf(normal.contentIntent).savedIntent.action)

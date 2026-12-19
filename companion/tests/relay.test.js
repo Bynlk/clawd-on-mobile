@@ -321,8 +321,8 @@ test("decision notices are anonymous, direct, and restricted to an authorized pa
   let now = Date.now();
   let nominated;
   const token = "0".repeat(32);
-  const peer = await desktop(t, { now: () => now, requestDecisionNotice: id =>
-    ({ ok: true, pending: id === nominated ? token : null, title: "Private title" }) });
+  const peer = await desktop(t, { now: () => now, requestDecisionNotice: (id, _signal, _route, claude) =>
+    ({ ok: true, pending: id === nominated ? (claude ? "c".repeat(32) : token) : null, title: "Private title" }) });
   const phone = random(32), other = random(32);
   for (const key of [phone, other]) {
     const { token } = JSON.parse((await peer.lan.invite()).invite.text);
@@ -331,16 +331,21 @@ test("decision notices are anonymous, direct, and restricted to an authorized pa
   const [a, b] = peer.lan.snapshot().devices;
   nominated = a.id;
   const packet = { v: 1, op: "decisionNoticeState", key: phone };
+  const claude = { ...packet, op: "claudeNoticeState" };
+  assert.equal((await request(peer, claude)).error, "denied");
   assert.equal((await request(peer, packet)).error, "denied");
   for (const id of [a.id, b.id]) { peer.lan.grant(id, true); peer.lan.activity(id, true); }
   now += 16001;
   assert.deepEqual(await request(peer, packet), { v: 1, ok: true, pending: token });
+  assert.deepEqual(await request(peer, claude), { v: 1, ok: true, pending: "c".repeat(32) });
+  assert.deepEqual(await request(peer, { ...claude, key: other }), { v: 1, ok: true, pending: null });
   assert.deepEqual(await request(peer, { ...packet, key: other }), { v: 1, ok: true, pending: null });
   assert.equal(peer.lan.snapshot().devices[0].online, false);
   const { add, port } = await fixture(t);
   const route = add();
   const accept = peer.lan.relayAcceptor(true, true);
   const stop = offerSummaries({ hostname: host, port, ca: certificate.cert, fingerprint, route: route.id, secret: route.offer }, accept);
+  assert.equal((await request(peer, claude, await dialOffered(route))).error, "denied");
   t.after(() => { stop(); accept.close(); });
   assert.equal((await request(peer, packet, await dialOffered(route))).error, "denied");
   peer.lan.activity(a.id, false);

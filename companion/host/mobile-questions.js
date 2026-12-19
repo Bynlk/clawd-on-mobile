@@ -9,7 +9,7 @@ const id = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const reject = () => ({ ok: false, error: "denied" });
 
-function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, readRuntime, recipient, onChange,
+function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, readRuntime, recipient, reminder = () => null, onChange,
   approval = false }) {
   let inbox;
   const grants = new Map();
@@ -43,7 +43,8 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
 
   function grantOf(device) {
     const local = grants.get(device);
-    const current = recipient(device);
+    const current = local?.background ? reminder(device) : recipient(device);
+    if (local?.claimed && current?.activity !== true) return null;
     return local && current?.lease === local.lease ? local.epoch : null;
   }
 
@@ -68,13 +69,19 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
     enable(true);
   }
 
-  function revoke(device) {
+  function revoke(device, lease) {
     if (device === undefined) {
       for (const item of grants.keys()) revoke(item);
       return;
     }
+    if (lease !== undefined && grants.get(device)?.lease !== lease) return;
     grants.delete(device);
     inbox?.invalidateDevice(device);
+  }
+
+  function revokeReminder(device) {
+    const grant = grants.get(device);
+    if (grant?.background || grant?.claimed) revoke(device);
   }
 
   const unshared = () => inbox?.localRequests(false) ?? [];
@@ -85,17 +92,24 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
 
   async function share(requestId, deviceId, confirm, ownerStillCurrent) {
     const currentInbox = inbox;
-    const device = recipient(deviceId);
+    const device = reminder(deviceId) || recipient(deviceId);
     const request = unshared().find(value => value.id === requestId && value.kind === kind);
     if (!device || !request) return false;
     if (await confirm({ device, request }) !== true || inbox !== currentInbox || !ownerStillCurrent()
-      || recipient(deviceId)?.lease !== device.lease) return false;
+      || (device.background ? reminder(deviceId) : recipient(deviceId))?.lease !== device.lease) return false;
     const existingEpoch = grantOf(deviceId);
     if (existingEpoch && currentInbox.requestsFor(deviceId, existingEpoch).length) return false;
-    if (!existingEpoch) grants.set(deviceId, { lease: device.lease, epoch: randomBytes(16).toString("hex") });
+    grants.set(deviceId, { lease: device.lease, epoch: randomBytes(16).toString("hex"),
+      ...(device.background ? { background: true, token: randomBytes(16).toString("hex") } : {}) });
     if (currentInbox.shareOnce(requestId, deviceId)) return true;
-    if (!existingEpoch) grants.delete(deviceId);
+    grants.delete(deviceId);
     return false;
+  }
+
+  function notice(deviceId, lease) {
+    const grant = grants.get(deviceId);
+    if (!grant?.background || grant.lease !== lease || !grantOf(deviceId)) return null;
+    return inbox?.requestsFor(deviceId, grant.epoch).length ? grant.token : null;
   }
 
   function request(input) {
@@ -107,9 +121,16 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
     const variedList = !approval && op === "questionsV2";
     const forms = !approval && op === "questionForms";
     if ((op === listOp || variedList || forms) && Object.keys(input).length === 2) {
-      const items = epoch ? inbox?.requestsFor(deviceId, epoch) ?? [] : [];
-      return { ok: true, items: items.filter(item => item.kind === kind &&
-        (forms || (!item.prompts && (variedList || !item.multiple)))).map(item => {
+      const items = (epoch ? inbox?.requestsFor(deviceId, epoch) ?? [] : []).filter(item => item.kind === kind &&
+        (forms || (!item.prompts && (variedList || !item.multiple))));
+      const grant = grants.get(deviceId);
+      if (items.length && grant?.background) {
+        // Only a compatible, foreground list request can claim the pending decision.
+        const visit = recipient(deviceId);
+        if (visit?.lease !== current.lease || visit.activity !== true || grantOf(deviceId) !== epoch) return reject();
+        grants.set(deviceId, { lease: current.lease, epoch, claimed: true });
+      }
+      return { ok: true, items: items.map(item => {
         const idFields = { id: item.id, sessionId: item.target.split(":")[0] };
         if (approval) return { ...idFields, tool: "Read", path: item.detail };
         if (item.prompts) return { ...idFields, prompts: item.prompts.map(questionWire) };
@@ -117,6 +138,7 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
           { question: item.question, options: item.options }) };
       }) };
     }
+    if (grants.get(deviceId)?.background) return reject();
     const formAnswer = !approval && op === "answerQuestionForm";
     if (formAnswer && Object.keys(input).length === 4 && id(requestId) && epoch
       && inbox?.decide(requestId, deviceId, epoch, { form: input.answers })) return { ok: true, status: "accepted" };
@@ -132,7 +154,7 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
     return reject();
   }
 
-  return { enable, reset, clients, revoke, local, share, request, enabled: () => Boolean(inbox) };
+  return { enable, reset, clients, revoke, revokeReminder, local, share, request, notice, enabled: () => Boolean(inbox) };
 }
 
 function questionWire(item) {
@@ -140,4 +162,18 @@ function questionWire(item) {
     ...(item.freeText ? { freeText: true } : {}) };
 }
 
-module.exports = { createMobileQuestions };
+// Keep a single opaque signal even if both kinds are pending. Removing one must not
+// re-alert for the other, and a new approval must not be hidden behind a question.
+function combinedNotice(entry, question, approval) {
+  if (!question && !approval) {
+    delete entry.notice;
+    return null;
+  }
+  const previous = entry.notice;
+  const added = (question && previous?.question !== question) || (approval && previous?.approval !== approval);
+  const signal = added ? randomBytes(16).toString("hex") : previous.signal;
+  entry.notice = { question, approval, signal };
+  return signal;
+}
+
+module.exports = { createMobileQuestions, combinedNotice };

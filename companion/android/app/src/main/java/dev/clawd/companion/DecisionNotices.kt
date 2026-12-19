@@ -17,5 +17,14 @@ internal class DecisionNotices(private val now: () -> Long = android.os.SystemCl
         return if (seen.putIfAbsent(device to token, time + 120_000L) == null) BackgroundAlertChange.Show else BackgroundAlertChange.None
     }
 
+    fun updateSources(device: String, codex: String?, claude: String?): BackgroundAlertChange {
+        val changes = listOf(update(device, codex), update("claude:$device", claude))
+        return when {
+            BackgroundAlertChange.Show in changes -> BackgroundAlertChange.Show
+            current.isEmpty() && BackgroundAlertChange.Clear in changes -> BackgroundAlertChange.Clear
+            else -> BackgroundAlertChange.None
+        }
+    }
+
     fun hide() = current.clear()
 }

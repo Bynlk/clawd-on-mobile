@@ -41,6 +41,7 @@ internal fun BackgroundAlertPreference(hasPeers: Boolean) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val run by BackgroundAlertsRuntime.run.collectAsState()
     val decisions by BackgroundAlertsRuntime.decisions.collectAsState()
+    val claude by BackgroundAlertsRuntime.claudeAlerts.collectAsState()
     var permission by remember(context) { mutableStateOf(backgroundAlertPermission(context)) }
     var channels by remember(context) { mutableStateOf(backgroundAlertChannels(context)) }
     var askable by remember(context) { mutableStateOf(permissionMissing(context)) }
@@ -78,6 +79,11 @@ internal fun BackgroundAlertPreference(hasPeers: Boolean) {
             Switch(checked = decisions, onCheckedChange = { enabled ->
                 if (lifecycle.currentState == Lifecycle.State.RESUMED) BackgroundAlertsRuntime.setDecisions(enabled)
             }, modifier = Modifier.testTag("background-decision-toggle").semantics { contentDescription = decisionLabel })
+            val claudeLabel = stringResource(R.string.background_claude_preference)
+            Text(claudeLabel, style = MaterialTheme.typography.titleSmall)
+            Switch(checked = claude, onCheckedChange = { enabled ->
+                if (lifecycle.currentState == Lifecycle.State.RESUMED) BackgroundAlertsRuntime.setClaudeAlerts(enabled)
+            }, modifier = Modifier.testTag("background-claude-toggle").semantics { contentDescription = claudeLabel })
             if (status != null) Text(stringResource(status), style = MaterialTheme.typography.bodySmall)
             OutlinedButton(
                 onClick = {

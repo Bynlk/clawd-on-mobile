@@ -238,12 +238,13 @@ internal class LanClient(private val allowLoopback: Boolean = false) : ChatTrans
             addProperty("key", peer.key)
         }, path?.endpointFor(peer)))
 
-    fun decisionNoticeState(peer: LanCredentials, path: RelayPath? = null): String? {
-        val result = transmit(peer, JsonObject().apply {
-            addProperty("v", 1)
-            addProperty("op", "decisionNoticeState")
-            addProperty("key", peer.key)
-        }, path?.endpointFor(peer))
+    fun decisionNoticeState(peer: LanCredentials, path: RelayPath? = null): String? =
+        noticeToken(transmit(peer, directRequest(peer, "decisionNoticeState"), path?.endpointFor(peer)))
+
+    fun claudeNoticeState(peer: LanCredentials): String? =
+        noticeToken(transmit(peer, directRequest(peer, "claudeNoticeState")))
+
+    private fun noticeToken(result: JsonObject): String? {
         require(result.keySet() == setOf("v", "ok", "pending"))
         return result.get("pending").takeUnless { it.isJsonNull }?.let {
             require(it.isJsonPrimitive && it.asJsonPrimitive.isString && questionId.matches(it.asString))

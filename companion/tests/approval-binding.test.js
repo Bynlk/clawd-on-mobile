@@ -10,7 +10,25 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { createApprovalBinder } = require("../host/approval-binding");
 const { createApprovalInbox } = require("../host/approval-inbox");
-const { createMobileQuestions } = require("../host/mobile-questions");
+const { createMobileQuestions, combinedNotice } = require("../host/mobile-questions");
+
+test("overlapping Claude shares rotate one anonymous signal only on additions", () => {
+  const phone = {};
+  assert.equal(combinedNotice(phone, null, null), null);
+  const first = combinedNotice(phone, "question", null);
+  assert.match(first, /^[0-9a-f]{32}$/);
+  assert.equal(combinedNotice(phone, "question", null), first);
+  const next = combinedNotice(phone, "question", "approval");
+  assert.match(next, /^[0-9a-f]{32}$/);
+  assert.notEqual(first, next);
+  assert.equal(combinedNotice(phone, "question", "approval"), next);
+  assert.equal(combinedNotice(phone, null, "approval"), next);
+  assert.notEqual(combinedNotice({}, null, "approval"), next);
+  const third = combinedNotice(phone, "new question", "approval");
+  assert.notEqual(third, next);
+  assert.equal(combinedNotice(phone, "new question", null), third);
+  assert.equal(combinedNotice(phone, null, null), null);
+});
 
 // Load only the pinned permission logic. No working-tree sources, real
 // Electron, settings, hooks, filesystem adapters, network or CLI processes.
@@ -119,6 +137,74 @@ function inboxHarness(t) {
 
 const turn = () => new Promise(resolve => setImmediate(resolve));
 const upstreamDecision = entry => JSON.parse(entry.replies[0]).hookSpecificOutput.decision;
+
+test("Claude reminder grants disclose no question until the intended direct foreground visit", async t => {
+  const h = harness();
+  const phone = "a".repeat(32), other = "b".repeat(32);
+  const id = "00000000-0000-0000-0000-000000000055";
+  const row = { id, rawSessionId: id, agentId: "claude-code", cwd: "/fixture/same" };
+  const runtime = { ...row, agentPid: 123, pidReachable: true };
+  let direct;
+  const background = { lease: Symbol(), background: true };
+  const mobile = createMobileQuestions({ ...h.deps, readSessions: () => ({ sessions: [row] }),
+    readRuntime: () => runtime, recipient: dev => dev === phone ? direct : { lease: Symbol() },
+    reminder: dev => dev === phone ? background : null });
+  t.after(() => mobile.enable(false));
+  mobile.enable(true);
+  h.others.push(...mobile.clients());
+  const original = h.start(id, true);
+  await turn();
+  const [item] = mobile.local();
+  assert.ok(await mobile.share(item.id, phone, async ({ device }) => device.background, () => true));
+  const token = mobile.notice(phone, background.lease);
+  assert.match(token, /^[a-f0-9]{32}$/);
+  assert.notEqual(token, item.id);
+  assert.equal(mobile.notice(phone, Symbol()), null);
+  assert.equal(mobile.notice(other, background.lease), null);
+  const list = deviceId => mobile.request({ op: "questions", deviceId });
+  const answer = deviceId => mobile.request({ op: "answerQuestion", deviceId, requestId: item.id, choice: 1 });
+  assert.equal(list(phone).ok, false);
+  assert.equal(answer(phone).ok, false);
+  direct = { lease: Symbol(), activity: true };
+  assert.equal(answer(phone).ok, false);
+  assert.deepEqual(list(other).items, []);
+  assert.equal(list(phone).items.length, 1);
+  assert.equal(mobile.notice(phone, background.lease), null);
+  assert.equal(answer(other).ok, false);
+  direct = { lease: Symbol() };
+  assert.equal(answer(phone).ok, false);
+  assert.deepEqual(list(phone).items, []);
+  assert.equal(original.replies.length, 0);
+});
+
+test("withdrawing activity after a foreground claim cannot revive a Claude reminder", async t => {
+  const h = harness();
+  const phone = "a".repeat(32);
+  const id = "00000000-0000-0000-0000-000000000087";
+  const row = { id, rawSessionId: id, agentId: "claude-code", cwd: "/fixture" };
+  const runtime = { ...row, agentPid: 123, pidReachable: true };
+  const background = { lease: Symbol(), background: true };
+  const direct = { lease: Symbol(), activity: true };
+  const mobile = createMobileQuestions({ ...h.deps, readSessions: () => ({ sessions: [row] }),
+    readRuntime: () => runtime, recipient: () => direct, reminder: () => background });
+  t.after(() => mobile.enable(false));
+  mobile.enable(true);
+  h.others.push(...mobile.clients());
+  const original = h.start(id, true);
+  await turn();
+  const [item] = mobile.local();
+  assert.ok(await mobile.share(item.id, phone, async () => true, () => true));
+  const list = () => mobile.request({ op: "questions", deviceId: phone });
+  assert.equal(list().items.length, 1);
+  mobile.revoke(phone, background.lease);
+  assert.equal(list().items.length, 1);
+  direct.activity = false;
+  mobile.revokeReminder(phone);
+  direct.activity = true;
+  assert.deepEqual(list().items, []);
+  assert.equal(mobile.request({ op: "answerQuestion", deviceId: phone, requestId: item.id, choice: 0 }).ok, false);
+  assert.equal(original.replies.length, 0);
+});
 
 test("desktop explicitly shares one live local single-choice question with one paired phone", async t => {
   const h = harness();

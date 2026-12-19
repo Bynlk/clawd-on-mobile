@@ -56,7 +56,8 @@ serve((message, send) => {
         requestChat: (request, signal) => requestHost(send, request, signal),
         requestPet: (deviceId, signal) => requestHost(send, { op: "pet", deviceId }, signal),
         requestNoticeState: (deviceId, signal) => requestHost(send, { op: "noticeState", deviceId }, signal),
-        requestDecisionNotice: (deviceId, signal, route) => requestHost(send, { op: "decisionNoticeState", deviceId,
+        requestDecisionNotice: (deviceId, signal, route, claude) => requestHost(send, {
+          op: claude ? "claudeNoticeState" : "decisionNoticeState", deviceId,
           ...(route ? { decisionRoute: route } : {}) }, signal),
         requestQuestion: (request, signal) => requestHost(send, request, signal),
         codec: require("./codec").profileCodec(message.profileKey) });

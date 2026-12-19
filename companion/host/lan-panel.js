@@ -268,11 +268,12 @@
         button(row(title + " · " + device.code, description), device.activity ? disable : enable,
           "activity-" + id, () => act({ op: "activity", id, allowed: !device.activity }));
       }
-      if (active && device.allowed && state.questionsEnabled) for (const item of state.questionRows ?? []) {
+      const claudeAlerts = device.claudeAlerts ? (zh ? " · 可提醒" : " · reminders enabled") : "";
+      if ((active || device.claudeAlerts) && device.allowed && state.questionsEnabled) for (const item of state.questionRows ?? []) {
         const zh = core.state.snapshot?.lang === "zh";
         const title = item.promptCount ? (zh ? "手机问卷 · " + item.promptCount + " 道题" : item.promptCount + " questions")
           : item.multiple ? (zh ? "手机多选提问" : "Multiple-choice question") : question;
-        button(row(title + " · " + device.code + " · Claude Code " + item.sessionCode, item.question), shareQuestion,
+        button(row(title + " · " + device.code + " · Claude Code " + item.sessionCode + claudeAlerts, item.question), shareQuestion,
           "question-" + id + "-" + item.id, () => act({ op: "shareQuestion", id, requestId: item.id }));
       }
       if (device.allowed && managedQuestion && !managedQuestion.shared &&
@@ -289,8 +290,8 @@
           managedQuestion.question), command ? shareApproval : shareQuestion, "codex-relay-share-" + id,
           () => act({ op: command ? "shareRelayCommand" : "shareRelayQuestion", id, requestId: managedQuestion.id }));
       }
-      if (active && device.allowed && state.approvalsEnabled) for (const item of state.approvalRows ?? []) {
-        button(row(approval + " · " + device.code + " · Claude Code " + item.sessionCode, item.question), shareApproval,
+      if ((active || device.claudeAlerts) && device.allowed && state.approvalsEnabled) for (const item of state.approvalRows ?? []) {
+        button(row(approval + " · " + device.code + " · Claude Code " + item.sessionCode + claudeAlerts, item.question), shareApproval,
           "approval-" + id + "-" + item.id, () => act({ op: "shareApproval", id, requestId: item.id }));
       }
       if (lan.running && device.online && device.allowed && state.targets?.length) {
