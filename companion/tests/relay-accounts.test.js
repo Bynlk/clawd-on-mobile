@@ -392,3 +392,94 @@ test("managed renewal recovers from expiry and refuses wrong keys, mismatched id
   await assert.rejects(rotateCertificate(f.dir));
   assert.deepEqual(fs.readFileSync(file("manager.json")), fresh);
 });
+
+test("encrypted recovery intersects old accounts and routes with the latest permissions and drops all invitations", async t => {
+  const f = await fixture(t);
+  const file = (...names) => path.join(path.dirname(f.dir), ...names);
+  const run = async (...args) => {
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, [
+      path.join(__dirname, "../relay/managed-recovery.js"), ...args,
+    ], { timeout: 10000 });
+    assert.doesNotMatch(stdout + stderr, /secret|private key|inviteKey|Bearer|test operator/i);
+    return JSON.parse(stdout);
+  };
+  const admin = await f.enroll(f.bootstrap(), "test operator");
+  const member = await f.enroll((await f.call(admin, "invite")).invite, "test user");
+  const invite = (await f.call(admin, "invite")).invite;
+  const add = (login, label) => f.call(login, "add", { label, pin: key() });
+  const kept = await add(admin, "kept");
+  const removed = await add(admin, "removed");
+  const disabled = await add(member, "disabled");
+  const files = [file("archive"), file("recovery.key")];
+  const backup = () => run("backup", f.dir, file("initial"), ...files);
+  await assert.rejects(backup());
+  assert.ok(files.every(p => !fs.existsSync(p)));
+  await f.service.close();
+  const old = await backup();
+  assert.equal(old.active, 2);
+  assert.equal(old.routes, 3);
+  const raw = fs.readFileSync(files[0]);
+  for (const value of [admin.secret, member.secret, invite.secret, "test operator", kept.desktop.offerSecret,
+    removed.android.dialSecret, "BEGIN RSA PRIVATE KEY"]) assert.ok(!raw.includes(value));
+  await assert.rejects(backup());
+  await f.start();
+  await f.call(admin, "remove", { id: removed.desktop.route });
+  await f.call(admin, "disable", { id: (await f.call(admin, "list")).members[0].id });
+  const late = await add(admin, "after archive");
+  await f.service.close();
+  const now = await run("checkpoint", f.dir, file("latest"));
+  assert.equal(now.active, 1);
+  assert.equal(now.routes, 2);
+  assert.equal(now.withdrawals, 2);
+  const current = [...files, file("latest"), now.checksum];
+  assert.deepEqual(await run("check", ...current),
+    { active: 1, routes: 1, withdrawals: 2, missingAccounts: 0, missingRoutes: 1 });
+  await assert.rejects(run("check", ...files, file("initial"), now.checksum));
+  await assert.rejects(run("check", ...files, file("latest"), old.checksum));
+  const other = file("other");
+  initManager(other, host, kept.desktop.port);
+  const second = await startManager(other, 0);
+  try {
+    await request(second.port, credential(second.bootstrapFile), { op: "enroll", name: "Other", secret: key() });
+  } finally { await second.close(); }
+  const unrelated = await run("checkpoint", other, file("unrelated"));
+  await assert.rejects(run("check", ...files, file("unrelated"), unrelated.checksum));
+  await require("../relay/managed-cert").rotateCertificate(f.dir);
+  const renewed = await run("checkpoint", f.dir, file("renewed"));
+  await assert.rejects(run("check", ...files, file("renewed"), renewed.checksum));
+  await require("../relay/managed-cert").rotateCertificate(f.dir, kept.android.fingerprint);
+  fs.cpSync(file("latest"), file("damaged"), { recursive: true });
+  fs.appendFileSync(file("damaged", "permissions.json"), " ");
+  await assert.rejects(run("check", ...files, file("damaged"), now.checksum));
+  fs.writeFileSync(file("bad-key"), randomBytes(32));
+  await assert.rejects(run("restore", files[0], file("bad-key"), file("latest"), now.checksum, file("bad")));
+  fs.writeFileSync(file("bad-archive"), raw.subarray(0, raw.length - 1));
+  await assert.rejects(run("restore", file("bad-archive"), files[1], file("latest"), now.checksum, file("bad")));
+  assert.equal(fs.existsSync(file("bad")), false);
+  fs.renameSync(f.dir, file("lost"));
+  const restored = file("restored");
+  assert.equal((await run("restore", ...current, restored)).active, 1);
+  await assert.rejects(run("restore", ...current, restored));
+  const service = await startManager(restored, 0);
+  t.after(() => service.close());
+  try {
+    assert.equal(service.bootstrapFile, null);
+    const list = await request(service.port, admin, { op: "list" });
+    assert.equal(list.routes.length, 1);
+    assert.equal(list.routes[0].id, kept.desktop.route);
+    assert.equal(list.members[0].disabled, true);
+    assert.deepEqual(list.invites, []);
+    await assert.rejects(request(service.port, member, { op: "list" }), /denied/);
+    await assert.rejects(request(service.port, invite, { op: "enroll", name: "Expired", secret: key() }), /denied/);
+    for (const profile of [removed, disabled, late]) await assert.rejects(legs(profile).phone(), /403/);
+    const [pc, phone] = await Promise.all([legs(kept).desktop(), legs(kept).phone()]);
+    try {
+      const signal = AbortSignal.timeout(2000);
+      const pair = Promise.all([once(pc, "data", { signal }), once(phone, "data", { signal })]);
+      pc.write("check"); phone.write("restored");
+      const [[a], [b]] = await pair;
+      assert.equal(a.toString(), "restored");
+      assert.equal(b.toString(), "check");
+    } finally { pc.destroy(); phone.destroy(); }
+  } finally { await service.close(); }
+});

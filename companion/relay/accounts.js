@@ -36,7 +36,7 @@ function initializeAccounts(dir, identity) {
   } finally { db.close(); }
 }
 
-function openAccounts(dir, config) {
+function openAccounts(dir, config, { reconcile = true } = {}) {
   const file = database(dir);
   if (!fs.lstatSync(file).isFile()) throw Error("Invalid account store");
   const db = new DatabaseSync(file);
@@ -51,6 +51,7 @@ function openAccounts(dir, config) {
     const { blocked } = readState(config.revocations);
     for (const row of db.prepare("SELECT id,offerDigest,dialDigest FROM routes").all()) {
       if (Object.values(row).some(value => blocked.has(value))) {
+        if (!reconcile) throw Error("Pending route withdrawal");
         db.prepare("DELETE FROM routes WHERE id=?").run(row.id);
       } else config.routes.push(row);
     }

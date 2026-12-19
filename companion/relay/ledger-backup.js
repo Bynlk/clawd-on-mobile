@@ -130,4 +130,4 @@ if (require.main === module) main(process.argv.slice(2)).then(summary => {
   process.exitCode = 1;
 });
 
-module.exports = { snapshot, inspect, copyLedger, backup, verify, recover };
+module.exports = { snapshot, inspect, copyLedger, backup, verify, recover, ensureOutside };

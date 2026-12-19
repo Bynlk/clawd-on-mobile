@@ -57,6 +57,39 @@ node $client 8444 disable $admin <普通用户编号>
 
 以上尖括号占位符需整体替换为实际编号。持续认证失败或请求过密时可能限流一分钟，已有合法凭据仍可撤权。服务使用 90 天私网证书，`list` 返回到期时间戳。当前多用户模式尚无自动续证。用 Ctrl+C 停服，重启继续用 `serve`。保留数据库、配置、密钥及同一份最新撤权目录。旧数据库可能恢复已停用的登录权限或邀请。不要回滚用户数据库、清空或回退撤权目录。
 
+### 多用户加密备份与恢复
+
+完成首次管理员绑定后停止服务。在独立的私有存储上为权限目录、加密档案和恢复密钥各选一个新路径，示例中的父目录需已存在。恢复密钥和档案应分开保管。命令不会备份登录文件，请另外妥善保管管理员及各用户自己的登录文件。
+
+```powershell
+$tool = "companion/relay/managed-recovery.js"
+$root = "$HOME/clawd-managed"
+$records = "$HOME/clawd-permissions-1"
+$archive = "$HOME/clawd-backup-1.bin"
+$key = "$HOME/clawd-recovery-1.key"
+node $tool backup $root $records $archive $key
+```
+
+将输出中的完整 checksum 保存在独立可信位置。每次换证、增加成员或添加设备后，使用新路径重新全备。仅撤销或停用后，可以在停服期间单独生成一份新的权限目录，同时更新另存的校验值。
+
+```powershell
+$records = "$HOME/clawd-permissions-2"
+node $tool checkpoint $root $records
+```
+
+演练和恢复都要使用最新权限目录及其独立校验值。先运行 check。missingAccounts 和 missingRoutes 表示备份里缺少的有效账号及设备数量，有缺失时优先查找更新的档案和配套密钥。恢复只保留档案及当前权限中同时有效的账号和路由。尚未使用的邀请也会作废。当前证书需与档案匹配。
+
+```powershell
+$stamp = Read-Host '最新权限目录的独立校验值'
+node $tool check $archive $key $records $stamp
+$out = "$HOME/clawd-managed-recovered"
+node $tool restore $archive $key $records $stamp $out
+node companion/relay/manager.js status $out
+node companion/relay/manager.js serve $out 8444
+```
+
+恢复到能使用同一私网地址和端口的主机，确保原实例已经停服。证书已过期请先续期。恢复后核对成员和设备列表，重新备份。旧证书版本、消息及设备口令不在档案里。未能保留最新权限目录及可信校验值时，旧档案无法证明没有后续撤权。此时应新建独立服务并重新绑定，避免恢复旧权限。
+
 ### 多用户证书续期与回退
 
 管理员可以随时运行 `status` 查看当前证书和可选的历史版本。显示 `due` 表示剩余不超过 14 天，`expired` 表示已过期。选择维护时间，停止原服务后运行 `renew`，过期也能续。使用原服务目录，不换数据库或撤权目录。记录输出的前后两个完整指纹，确认新指纹再启动。
