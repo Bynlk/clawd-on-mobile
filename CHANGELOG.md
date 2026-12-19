@@ -1,5 +1,11 @@
 # 更新日志
 
+## 2026-12-19 · 111 · MuMu 完成 Claude Code 读取审批允许与拒绝
+
+- MuMu 1 真实连接完整 Windows 桌面和隔离 Claude Code，各完成一次 `Read` 文件审批允许与拒绝。每轮导入新二维码并核对电脑名称、IP、证书指纹和配对编号。允许路径显示 `sample.txt`，选择「允许一次」后确认，手机显示「电脑已接收决定」，原始 Claude 进程保持同一 PID 和 session，只产生一次合成读取。拒绝路径同样显示文件并确认，原始进程收到拒绝，没有文件内容返回。
+- 证据位于 `companion/.work/desktop-check-TW6vQK` 和 `companion/.work/desktop-check-aVMHqK`。允许轮审批业务完整成功，但脚本最后等待移除配对时超时退出，清理阶段退出码不代表审批失败。拒绝轮完整退出成功。
+- 本次只覆盖 MuMu、隔离 Windows 桌面、隔离 Claude 会话和本地模型替身。物理 Android 手机、日常非隔离会话、其他 Claude 工具或 Agent、跨公网或 VPN、锁屏与省电调度、多手机并发，以及提问路径的 MuMu 实机完整回包仍待验。
+
 ## 2026-12-19 · 110 · 完整桌面 Claude Code 读取审批与进程身份复核
 
 - 修复 Windows 完整桌面状态 Hook 刷新后，原 Claude `Read` 审批无法由前台手机继续领取的问题。领取时重新核对唯一会话、`claude.exe` 进程、交互注册记录、项目目录和进程创建时间，PID 重用、目录变化和歧义目标均 fail closed。
