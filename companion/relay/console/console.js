@@ -107,6 +107,7 @@ async function request(token, input) {
   if (start !== epoch) throw Error();
   if (response.status === 403) {
     if (input.op === "list") { reset(); message("登录文件无效或账户已停用。"); throw Error(); }
+    if (input.op === "refresh") fail("设备已撤销、凭据不匹配或账户已停用。");
     fail("权限不足，或邀请已失效。");
   }
   if (response.status === 429) fail("操作过于频繁，请稍后重试。");
@@ -251,9 +252,12 @@ function render() {
   const rows = snapshot[view].map(item => {
     if (view === "routes") {
       const status = item.active ? item.active + " 条连接" : item.waiting ? "电脑已连接" : "离线";
-      return entry("monitor", item.label, item.id, el("span", status, item.active || item.waiting ? "online" : "offline"),
-        button("撤销", "ban", () => confirmAction("撤销设备", item, "remove",
+      const controls = el("div", undefined, "actions device-actions");
+      if (snapshot.canRefresh) controls.append(button("更新证书", "refresh-cw", () => renewDevice(item), "quiet"));
+      controls.append(button("撤销", "ban", () => confirmAction("撤销设备", item, "remove",
           "此路由的所有连接将断开。原手机和电脑配置将失效。"), "remove"));
+      return entry("monitor", item.label, item.id, el("span", status, item.active || item.waiting ? "online" : "offline"),
+        controls);
     }
     if (view === "members") return entry("users", item.name, item.id,
       el("span", item.disabled ? "已停用" : item.devices + " 台设备", item.disabled ? "offline" : ""),
@@ -295,6 +299,70 @@ function offerFiles(title, text, files) {
   openDialog(title, el("p", text), controls, button("完成", null, dismiss, "primary"));
 }
 
+function offerProfiles(desktop, android, ca, renewed = false) {
+  const suffix = "-" + desktop.route.slice(0, 12) + (renewed ? "-" + desktop.fingerprint.slice(0, 8) : "");
+  const caFile = "desktop-ca" + suffix + ".pem";
+  offerFiles(renewed ? "证书已更新" : "设备配置", renewed ? "SHA-256 · " + desktop.fingerprint : "仅本次可下载。请妥善保管这三个文件。",
+    [["desktop" + suffix + ".json", { ...desktop, caFile }], [caFile, ca], ["android" + suffix + ".json", android]]);
+}
+
+async function sha256(bytes) {
+  const value = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(value)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function renewDevice(item) {
+  if (active) return;
+  const form = el("form");
+  const field = el("input");
+  field.type = "file";
+  field.accept = ".json";
+  field.id = "profiles";
+  field.multiple = field.required = true;
+  const caption = el("label", "原电脑配置与手机配置 · 两份 JSON");
+  caption.htmlFor = field.id;
+  const apply = button("核对并更新", "refresh-cw", null, "primary");
+  apply.type = "submit";
+  form.append(caption, field, apply);
+  form.onsubmit = event => {
+    event.preventDefault();
+    void run(async () => {
+      const start = epoch;
+      const files = [...field.files];
+      field.value = "";
+      if (files.length !== 2 || files.some(file => !file.size || file.size > 4096)) fail("需要两份有效的设备配置。");
+      let profiles;
+      try { profiles = await Promise.all(files.map(async file => JSON.parse(await file.text()))); }
+      catch { fail("配置文件格式错误。"); }
+      if (start !== epoch) return;
+      const hex = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+      const desktop = profiles.find(p => hex(p?.offerSecret));
+      const android = profiles.find(p => hex(p?.dialSecret));
+      if (!desktop || !android || !hex(android.desktopPin) || typeof desktop.caFile !== "string" ||
+          profiles.some(p => p.version !== 1 || Object.keys(p).length !== 7 || p.route !== item.id ||
+            p.host !== snapshot.host || p.port !== snapshot.port || !hex(p.fingerprint)) ||
+          desktop.fingerprint !== android.fingerprint) fail("两份配置需要属于当前设备和同一证书版本。");
+      if (desktop.fingerprint === snapshot.fingerprint) fail("配置已使用当前证书。");
+      const encode = new TextEncoder();
+      const [offerDigest, dialDigest] = await Promise.all([desktop.offerSecret, android.dialSecret].map(
+        secret => sha256(encode.encode(secret))));
+      if (start !== epoch) return;
+      const current = await request(auth, { op: "refresh", id: item.id, offerDigest, dialDigest });
+      const pem = /^-----BEGIN CERTIFICATE-----\s+([A-Za-z0-9+/=\s]+)-----END CERTIFICATE-----\s*$/.exec(current.ca);
+      if (!pem || current.id !== item.id || current.host !== snapshot.host || current.port !== snapshot.port ||
+          current.fingerprint !== snapshot.fingerprint ||
+          await sha256(Uint8Array.from(atob(pem[1]), char => char.charCodeAt(0))) !== current.fingerprint) {
+        fail("服务证书已变更或校验失败。请刷新设备列表。");
+      }
+      if (start !== epoch || !form.isConnected) return;
+      const { fingerprint } = current;
+      offerProfiles({ ...desktop, fingerprint }, { ...android, fingerprint }, current.ca, true);
+    });
+  };
+  openDialog("更新证书", el("strong", item.label), el("code", item.id), form);
+  field.focus();
+}
+
 $("newInvite").onclick = () => run(async () => {
   const { id, invite, expires } = await request(auth, { op: "invite" });
   view = "invites";
@@ -329,10 +397,7 @@ $("newDevice").onclick = () => {
       const fingerprint = pin.value.trim().toLowerCase().replaceAll(":", "");
       if (!label.value.trim() || !/^[a-f0-9]{64}$/.test(fingerprint)) fail("请核对设备名称和 64 位电脑指纹。");
       const { desktop, android, ca } = await request(auth, { op: "add", label: label.value.trim(), pin: fingerprint });
-      const suffix = "-" + desktop.route.slice(0, 12);
-      const caFile = "desktop-ca" + suffix + ".pem";
-      offerFiles("设备配置", "仅本次可下载。请妥善保管这三个文件。",
-        [["desktop" + suffix + ".json", { ...desktop, caFile }], [caFile, ca], ["android" + suffix + ".json", android]]);
+      offerProfiles(desktop, android, ca);
       await refresh();
     });
   };

@@ -125,7 +125,7 @@ function createAccounts({ dir, config, db, relay, leaf, now }) {
     const routes = db.prepare("SELECT id,label FROM routes WHERE owner=? ORDER BY rowid").all(user.id)
       .map(row => ({ ...row, ...relay.stats(row.id) }));
     const { host, port } = config.listen;
-    const result = { id: user.id, name: user.name, admin: !!user.admin, host, port, routes,
+    const result = { id: user.id, name: user.name, admin: !!user.admin, host, port, routes, canRefresh: true,
       fingerprint: leaf.fingerprint256.replaceAll(":", "").toLowerCase(), expires: Date.parse(leaf.validTo) };
     if (user.admin) {
       result.invites = db.prepare("SELECT id,expires FROM invitations ORDER BY expires").all();

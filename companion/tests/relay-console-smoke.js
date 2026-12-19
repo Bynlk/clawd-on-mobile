@@ -131,13 +131,95 @@ async function main() {
     await admin.locator("summary").click();
     assert.equal(await admin.locator(".record b i").count(), 0);
     for (const width of [320, 390, 820, 1440]) await shot(admin, "devices-" + width, width);
+    const update = admin.getByRole("button", { name: "更新证书", exact: true });
+    const legacy = async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      delete data.canRefresh;
+      await route.fulfill({ response, json: data });
+    };
+    await admin.route(url + "/api", legacy);
+    await admin.locator("#refresh").click();
+    await update.waitFor({ state: "detached" });
+    await admin.unroute(url + "/api", legacy);
+    await admin.locator("#refresh").click();
+    await update.waitFor();
+    const validate = admin.getByRole("button", { name: "核对并更新" });
+    const submitFiles = async files => {
+      await admin.locator("#profiles").setInputFiles(files);
+      await validate.click();
+    };
+    await update.click();
+    const before = submitted;
+    await submitFiles([file(pcFile), file(pcFile)]);
+    await admin.getByText("两份配置需要属于当前设备和同一证书版本。").waitFor();
+    await submitFiles([file(pcFile), file(phoneFile)]);
+    await admin.getByText("配置已使用当前证书。").waitFor();
+    assert.equal(submitted, before);
+    await admin.keyboard.press("Escape");
+    const managementPort = manager.port;
+    for (const socket of sockets) socket.destroy();
+    await manager.close();
+    const rotate = require("../relay/managed-cert").rotateCertificate;
+    const renewed = await rotate(file("private"));
+    manager = await startManager(file("private"), managementPort);
+    await admin.locator("#refresh").click();
+    await admin.getByText(renewed.current.fingerprint, { exact: true }).waitFor();
+    await update.click();
+    await shot(admin, "renew", 320, 680);
+    let checked = 0;
+    admin.on("request", req => {
+      if (req.method() !== "POST") return;
+      const body = req.postData() || "";
+      if (body.includes(config.secret) || body.includes(phone.dialSecret) || body.includes(phone.desktopPin)) failures.push("leak");
+      const input = JSON.parse(body);
+      if (input.op === "refresh") {
+        checked++;
+        if (Object.keys(input).sort().join(",") !== "dialDigest,id,offerDigest,op") failures.push("fields");
+      }
+    });
+    const wrong = { ...phone, dialSecret: "1".repeat(64) };
+    fs.writeFileSync(file("wrong.json"), JSON.stringify(wrong));
+    await submitFiles([file("wrong.json"), file(pcFile)]);
+    await admin.getByText("设备已撤销、凭据不匹配或账户已停用。").waitFor();
+    const stale = async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      await route.fulfill({ response, json: { ...data, fingerprint: config.fingerprint } });
+    };
+    await admin.route(url + "/api", stale);
+    await submitFiles([file(phoneFile), file(pcFile)]);
+    await admin.getByText("服务证书已变更或校验失败。请刷新设备列表。").waitFor();
+    await admin.unroute(url + "/api", stale);
+    await submitFiles([file(phoneFile), file(pcFile)]);
+    await admin.locator(".files").waitFor();
+    assert.equal(checked, 3);
+    await shot(admin, "updated", 320, 680);
+    const names = await admin.locator(".files button").allTextContents();
+    assert.equal(names.length, 3);
+    for (const name of names) {
+      assert.ok(name.includes("-" + renewed.current.fingerprint.slice(0, 8)));
+      await download(admin, admin.getByRole("button", { name, exact: true }), file(name));
+    }
+    const refreshed = readDesktopRelay(file(names[0]));
+    const updatedPhone = readPhoneRelay(file(names[2]));
+    assert.equal(refreshed.fingerprint, renewed.current.fingerprint);
+    assert.equal(refreshed.secret, config.secret);
+    assert.deepEqual(updatedPhone, { ...phone, fingerprint: refreshed.fingerprint });
+    const newPair = await Promise.all([connectRelay({ ...refreshed, role: "offer", timeoutMs: 2000 }),
+      connectRelay({ ...refreshed, role: "dial", secret: updatedPhone.dialSecret, timeoutMs: 2000 })]);
+    const seen = once(newPair[1], "data", { signal: AbortSignal.timeout(2000) });
+    newPair[0].write("updated");
+    assert.equal((await seen)[0].toString(), "updated");
+    await admin.getByRole("button", { name: "完成" }).click();
+    await admin.setViewportSize({ width: 1100, height: 840 });
     await admin.getByRole("button", { name: "撤销", exact: true }).click();
     await admin.keyboard.press("Escape");
     assert.equal(await admin.locator(".record").count(), 1);
     await admin.locator(".remove").click();
     await admin.locator("#modal .danger").click();
     await admin.locator(".empty").waitFor();
-    for (const socket of sockets) socket.destroy();
+    for (const socket of newPair) socket.destroy();
     await admin.locator('[data-view="members"]').click();
     await admin.locator("#newInvite").click();
     await download(admin, admin.locator(".files button"), file("invite.json"));

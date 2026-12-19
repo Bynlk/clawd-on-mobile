@@ -68,7 +68,10 @@ nav { margin-top: 30px; gap: 26px; border-bottom: 1px solid var(--line); }
 nav button { color: var(--muted); border-radius: 0; height: 52px; padding-inline: 6px; border-bottom: 2px solid transparent; }
 nav [aria-current] { color: var(--active); border-bottom-color: currentColor; }
 nav button span { font: 14px/1 Consolas,monospace; }
-.record { display: grid; grid-template-columns: 28px minmax(0,1fr) minmax(140px,auto) 88px; gap: 14px; align-items: center; padding: 18px 4px; border-bottom: 1px solid var(--line); }
+.record { display: grid; grid-template-columns: 28px minmax(0,1fr) minmax(140px,auto) max-content; gap: 14px; align-items: center; padding: 18px 4px; border-bottom: 1px solid var(--line); }
+.device-actions button { font-size: 14px; padding-inline: 8px; }
+#profiles { font-size: 14px; }
+#content > code + form { margin-top: 20px; }
 .record > i { color: var(--muted); width: 22px; height: 22px; }
 .record b { display: block; margin-bottom: 5px; font-size: 16px; }
 .record span, .remove { font-size: 14px; }
@@ -134,6 +137,7 @@ i.chevron-down { --icon: url("/icons/chevron-down.svg"); }
   .record > i { display: none; }
   .label { grid-column: 1 / -1; }
   .record span { font-size: 13px; }
+  .device-actions button { padding-inline: 5px; }
   .remove { padding-inline: 6px; }
   dialog { padding: 18px; }
 }
