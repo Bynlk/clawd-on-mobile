@@ -150,7 +150,7 @@ async function chooseManagedCodex(win, current) {
 }
 
 function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessions, readRuntime, pending,
-  isPermissionEntryLive, chatOptions, confirmReply = replies.ask, reviewQuestion = confirmQuestion,
+  isPermissionEntryLive, processIdentity, chatOptions, confirmReply = replies.ask, reviewQuestion = confirmQuestion,
   chooseRelay = chooseDesktopRelay, choosePhoneProfile = choosePhoneRelay, chooseCodex = chooseManagedCodex }, factory = createRuntime) {
   let revision = 0;
   let closed = false;
@@ -369,7 +369,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
     confirm: chatOptions?.confirm || (item => confirmChat(getSettingsWindow(), item)),
   });
   if ([pending, isPermissionEntryLive, readSessions, readRuntime].every(fn => typeof fn === "function")) {
-    const context = { pending, isPermissionEntryLive, readSessions, readRuntime,
+    const context = { pending, isPermissionEntryLive, readSessions, readRuntime, processIdentity,
       reminder: claudeRecipient,
       recipient(id) {
         const lease = recipients.get(id);
@@ -705,6 +705,8 @@ module.exports = {
   suspendDecisions() { dispose?.suspendDecisions(); },
   start(context) {
     try { dispose ??= attach({ ...context,
+      processIdentity: process.platform === "win32" ? require("./host/claude").approvalProcessIdentity(
+        require("../win-process-ancestry").createWindowsProcessQuery()) : undefined,
       secureStorage: require("electron").safeStorage,
       profile: context.profile || path.join(require("electron").app.getPath("userData"), "companion", "android") }); }
     catch { console.warn("Companion plugin host unavailable"); }

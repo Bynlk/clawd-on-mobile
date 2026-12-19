@@ -10,7 +10,7 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const reject = () => ({ ok: false, error: "denied" });
 
 function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, readRuntime, recipient, reminder = () => null, onChange,
-  approval = false }) {
+  approval = false, processIdentity }) {
   let inbox;
   const grants = new Map();
   const generations = new WeakMap();
@@ -33,11 +33,22 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
     if (rows.length !== 1 || rows[0].agentId !== "claude-code" || rows[0].rawSessionId !== entry.rawSessionId) return null;
     const [row] = summaries({ sessions: rows });
     if (!row) return null;
-    let generation = generations.get(runtime);
-    if (!generation || generation.pid !== runtime.agentPid) {
-      generation = { pid: runtime.agentPid, token: randomBytes(16).toString("hex") };
-      generations.set(runtime, generation);
+    let identity = runtime;
+    if (approval && processIdentity) {
+      if (snapshot.sessions.some(other => other.id !== entry.sessionId && other.agentId === "claude-code" &&
+          (other.rawSessionId === entry.rawSessionId || other.agentPid === runtime.agentPid))) return null;
+      const start = processIdentity(runtime);
+      if (!start) return null;
+      identity = JSON.stringify([entry.sessionId, runtime.rawSessionId, runtime.cwd, runtime.platform,
+        runtime.claudeConfigDir, runtime.transcriptPath, start]);
     }
+    const generationKey = approval && processIdentity ? entry : runtime;
+    let generation = generations.get(generationKey);
+    if (!generation) {
+      generation = { identity, pid: runtime.agentPid, token: randomBytes(16).toString("hex") };
+      generations.set(generationKey, generation);
+    }
+    if (generation.identity !== identity || generation.pid !== runtime.agentPid) return null;
     return row.id + ":" + generation.token;
   }
 

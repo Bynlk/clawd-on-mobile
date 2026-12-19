@@ -177,6 +177,32 @@ test("Claude reminder grants disclose no question until the intended direct fore
   assert.equal(original.replies.length, 0);
 });
 
+test("Claude reminder grant is claimed by the same foreground visit before answering", async t => {
+  const h = harness();
+  const phone = "a".repeat(32);
+  const id = "00000000-0000-0000-0000-000000000056";
+  const row = { id, rawSessionId: id, agentId: "claude-code", cwd: "/fixture/same" };
+  const runtime = { ...row, agentPid: 123, pidReachable: true };
+  const background = { lease: Symbol(), background: true };
+  const foreground = { lease: Symbol(), activity: true };
+  const mobile = createMobileQuestions({ ...h.deps, readSessions: () => ({ sessions: [row] }),
+    readRuntime: () => runtime, recipient: () => foreground, reminder: () => background });
+  t.after(() => mobile.enable(false));
+  mobile.enable(true);
+  h.others.push(...mobile.clients());
+  const original = h.start(id, true);
+  await turn();
+  const [item] = mobile.local();
+  assert.ok(await mobile.share(item.id, phone, async ({ device }) => device.background, () => true));
+  assert.equal(mobile.request({ op: "questions", deviceId: phone }).items.length, 1);
+  assert.equal(mobile.request({ op: "answerQuestion", deviceId: phone, requestId: item.id, choice: 1 }).status, "accepted");
+  await turn();
+  assert.equal(original.replies.length, 1);
+  const resolved = JSON.parse(original.replies[0]);
+  assert.equal(resolved.hookSpecificOutput.decision.behavior, "allow");
+  assert.equal(resolved.hookSpecificOutput.decision.updatedInput.answers["same question"], "B");
+});
+
 test("withdrawing activity after a foreground claim cannot revive a Claude reminder", async t => {
   const h = harness();
   const phone = "a".repeat(32);
@@ -770,4 +796,47 @@ test("two remote clients on one entry bind only their own signals and only the f
   assert.equal(JSON.parse(call.replies[0]).hookSpecificOutput.decision.behavior, "deny");
   assert.equal(a.live(), false);
   assert.equal(b.live(), false);
+});
+
+test("a Windows approval survives a status refresh only for the original verified Claude process", async t => {
+  for (const change of ["reuse", "exit", "project", "ambiguous", "stable"]) {
+    const h = harness();
+    const phone = "a".repeat(32);
+    const id = "00000000-0000-0000-0000-000000000091";
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "clawd-identity-")));
+    const source = path.join(dir, "same.txt");
+    fs.writeFileSync(source, "Synthetic value");
+    t.after(() => {
+      fs.rmSync(source, { force: true });
+      fs.rmdirSync(dir);
+    });
+    const row = { id, rawSessionId: id, agentId: "claude-code", cwd: dir };
+    let runtime = { ...row, agentPid: 123, pidReachable: true };
+    let birth = "134123456789012345";
+    let rows = [row];
+    const direct = { lease: Symbol() };
+    const mobile = createMobileQuestions({ ...h.deps, readSessions: () => ({ sessions: rows }),
+      readRuntime: () => runtime, processIdentity: () => birth, recipient: () => direct, approval: true });
+    t.after(() => mobile.enable(false));
+    mobile.enable(true);
+    h.others.push(...mobile.clients());
+    const original = h.start(id, false, { file_path: source });
+    await turn();
+    const [item] = mobile.local();
+    assert.equal(await mobile.share(item.id, phone, async () => true, () => true), true);
+    const answer = () => mobile.request({ op: "answerReadApproval", requestId: item.id, deviceId: phone, choice: 1 });
+    const saved = runtime;
+    runtime = { ...runtime, state: "notification" };
+    if (change === "reuse") birth = "134123456789012346";
+    if (change === "exit") birth = null;
+    if (change === "project") runtime.cwd = path.join(dir, "other");
+    if (change === "ambiguous") rows = [row, { ...row, id: "different" }];
+    assert.equal(answer().ok, change === "stable", change);
+    runtime = saved;
+    rows = [row];
+    birth = "134123456789012345";
+    assert.equal(answer().ok, false);
+    await turn();
+    assert.equal(original.replies.length, change === "stable" ? 1 : 0, change);
+  }
 });

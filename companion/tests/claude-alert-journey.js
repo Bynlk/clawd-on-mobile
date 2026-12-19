@@ -72,28 +72,7 @@ function load(name) {
 for (const name of ["passive-notify-entry", "secret-redact", "text-scale", "permission-overflow-model", "bubble-format"]) load(name);
 const { classifyPermissionInteraction } = load("permission-automation-policy");
 const permission = load("permission");
-function reply(res, body, first) {
-  const block = first ? { type: "tool_use", id: "toolu_isolated_read", name: "Read", input: { file_path: sample } }
-    : { type: "text", text: "Isolated done" };
-  const end = first ? "tool_use" : "end_turn";
-  const base = { id: "msg_isolated_" + apiCalls, type: "message", model: "claude-opus-4-6", role: "assistant",
-    content: [], usage: { input_tokens: 10, output_tokens: 10 }, stop_reason: null, stop_sequence: null };
-  if (!body.stream) {
-    res.writeHead(200, { "Content-Type": "application/json" });
-    return res.end(JSON.stringify({ ...base, content: [block], stop_reason: end }));
-  }
-  const events = [
-    { type: "message_start", message: base },
-    { type: "content_block_start", index: 0, content_block: first ? { ...block, input: {} } : { ...block, text: "" } },
-    { type: "content_block_delta", index: 0, delta: first ? { type: "input_json_delta", partial_json: JSON.stringify(block.input) }
-      : { type: "text_delta", text: block.text } },
-    { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: end, stop_sequence: null }, usage: { output_tokens: 10 } },
-    { type: "message_stop" },
-  ];
-  res.writeHead(200, { "Content-Type": "text/event-stream" });
-  return res.end(events.map(e => "event: " + e.type + "\ndata: " + JSON.stringify(e) + "\n\n").join(""));
-}
+const { reply } = require("./claude-read-model");
 const server = http.createServer(async (req, res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
@@ -126,7 +105,7 @@ const server = http.createServer(async (req, res) => {
   if (req.url.startsWith("/v1/messages")) {
     apiCalls++;
     toolResult ||= raw.includes(marker);
-    return reply(res, body, apiCalls === 1);
+    return reply(res, body, apiCalls === 1, sample, apiCalls);
   }
   res.writeHead(404).end();
 });

@@ -129,4 +129,30 @@ function createClaude({ adapter, platform = process.platform, inspectProcess = i
   return { bind, deliver };
 }
 
-module.exports = { createClaude };
+// A status hook can replace the desktop row while the original approval remains
+// pending. Only the same Windows process and its interactive registry may follow it.
+function approvalProcessIdentity(query, root = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude")) {
+  const sync = require("node:fs");
+  return runtime => {
+    try {
+      const pid = runtime.agentPid;
+      if (!pidOk(pid) || !local(root) || !local(runtime.cwd) || !uuid.test(runtime.rawSessionId) ||
+          (runtime.claudeConfigDir && path.win32.relative(root, runtime.claudeConfigDir))) return null;
+      const file = path.join(root, "sessions", pid + ".json");
+      if (path.relative(file, sync.realpathSync.native(file))) return null;
+      const stat = sync.lstatSync(file);
+      if (!stat.isFile() || stat.nlink !== 1 || stat.size > 65536) return null;
+      const record = JSON.parse(sync.readFileSync(file, "utf8"));
+      if (record.pid !== pid || record.kind !== "interactive" || record.entrypoint !== "cli" ||
+          record.sessionId !== runtime.rawSessionId || !local(record.cwd) || path.win32.relative(record.cwd, runtime.cwd) ||
+          typeof record.procStart !== "string" || !/^[1-9]\d{16,18}$/.test(record.procStart)) return null;
+      const processInfo = query(pid);
+      if (!processInfo?.ok || processInfo.pid !== pid || processInfo.name !== "claude.exe") return null;
+      const { high, low } = processInfo.creationTime;
+      const stamp = ((BigInt(high) << 32n) | BigInt(low)).toString();
+      return stamp === record.procStart ? stamp : null;
+    } catch { return null; }
+  };
+}
+
+module.exports = { createClaude, approvalProcessIdentity };

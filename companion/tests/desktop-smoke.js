@@ -136,7 +136,11 @@ async function smoke() {
     await click("[data-settings-focus-key=lan-invite]");
     await waitFor("new pairing image", () => run("document.querySelector('#content img[src^=\"data:image/gif\"]')?.naturalWidth > 0"));
   }
-  if (phoneHost) {
+  const claudeMode = app.commandLine.getSwitchValue("clawd-check-claude");
+  if (phoneHost && claudeMode) {
+    await require("./desktop-claude-check")({ click, read, profile, root, state, waitFor, mode: claudeMode,
+      external: app.commandLine.hasSwitch("clawd-external-phone"), context: desktopContext });
+  } else if (phoneHost) {
     const paired = async () => (await read()).lan.devices[0];
     const confirmation = path.join(profile, "confirm");
     if (!pass) {
@@ -179,5 +183,30 @@ async function smoke() {
   app.quit();
 }
 
+let desktopContext;
+if (app.commandLine.hasSwitch("clawd-check-claude")) {
+  const inbox = require(path.join(root, "src/companion/host/approval-inbox.js"));
+  const create = inbox.createApprovalInbox;
+  inbox.createApprovalInbox = options => {
+    const target = options.targetOf;
+    const describe = options.describeApproval;
+    let previous, first;
+    return create({ ...options, targetOf(entry) {
+      const value = target(entry);
+      first ??= value;
+      const trace = JSON.stringify({ identified: !!value, same: value === first, supported: !!describe?.(entry),
+        entryHost: !!entry.host, subagent: !!entry.subagentId, platform: entry.platform });
+      if (trace !== previous) console.log("Inbox", trace);
+      previous = trace;
+      return value;
+    } });
+  };
+  const host = require(path.join(root, "src/companion/main.js"));
+  const start = host.start;
+  host.start = context => {
+    desktopContext = context;
+    return start(context);
+  };
+}
 require(path.join(root, "src/main.js"));
 smoke().catch(error => { console.error(error); app.exit(1); });
