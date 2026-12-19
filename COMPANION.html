@@ -5,12 +5,17 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.106</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-19　·　第 106 次更新 · 多用户私网证书续期与回退　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.107</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-19　·　第 107 次更新 · 独立备份撤权记录与恢复 v2 服务　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l107">2026-12-19 · 107 · 独立备份撤权记录与恢复 v2 服务</h3>
+<ul>
+<li><a href="companion/relay/README.md#%E7%8B%AC%E7%AB%8B%E5%A4%87%E4%BB%BD%E6%92%A4%E6%9D%83%E8%AE%B0%E5%BD%95">撤权备份工具</a>支持独立导出、校验及比较当前目录。普通 v2 服务可用独立保管的最新校验值恢复到新目录，继续使用原证书。多用户路由记录也能备份，完整账号恢复另验。</li>
+<li>Windows 与 WSL 2 各 3 项专项通过。模拟撤权目录丢失后，一条实际 TLS 路由可收发，另一条仍被拒。伴侣 Node 220 项通过、2 项跳过。副本和校验值同时过时无法自动发现。</li>
+</ul>
 <h3 id="l106">2026-12-19 · 106 · 多用户私网证书续期与回退</h3>
 <ul>
 <li>多用户中继可查证书期限、停服续期，以及按指纹回退到仍有效的旧证书。每位用户可在本机用原配置更新两端证书，保留配对电脑指纹和设备凭据。详见<a href="companion/relay/README.md#%E5%A4%9A%E7%94%A8%E6%88%B7%E8%AF%81%E4%B9%A6%E7%BB%AD%E6%9C%9F%E4%B8%8E%E5%9B%9E%E9%80%80">中继手册</a>。</li>
@@ -585,7 +590,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.106 · 2026-12-19 · 多用户私网证书续期与回退 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.107 · 2026-12-19 · 独立备份撤权记录与恢复 v2 服务 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -1094,6 +1099,9 @@
 </ul>
 <p>系统桌宠测试记录见 companion/.work/mumu-overlay/pet03/report.md 与 pet04/report.md。最终调试包只调整中英文导入错误提示，复核代码与清单一致，覆盖安装后复测透明图拒绝、原宠保留、圆环首击和停止。66 项 JVM 测试通过，含界面的完整套件共 89 项，87 项通过，跳过两项截图测试。APK 验证包含服务类型、任务移除行为配置和完整权限名称。</p>
 <h2 id="s06">06　自部署中继与通信协议</h2>
+<h3>0.107 · 独立备份撤权记录与恢复 v2 服务</h3>
+<p>v2 路由撤权目录支持独立复制和校验。按身份和全部已提交记录生成校验值。备份时重新读取副本及源，发现变动即失败。普通 v2 使用原服务器配置和证书文件、独立最新校验值与副本恢复到新目录。已知撤权不能减少，旧路径及原配置不覆盖。多用户服务不能用本命令直接恢复账号。</p>
+<p>本项完成度 100%。Windows 与 WSL 2 实测目录丢失后两条 TLS 路由分别保留或拒绝，核对损坏、链接、并发撤权、身份混用和过时副本。撤权后要再次备份并独立保管校验值，两者同时回退或丢失最新凭证时，需停用旧服务并重建路由。</p>
 <h3>0.106 · 多用户私网证书续期与回退</h3>
 <p>多用户管理命令提供状态、续期和按指纹启用已有版本。使用原 SQLite 排他锁与最新撤权目录，新证书通过双向 TLS 探测后一次切换配置。过期可续，已过期的历史版本不能启用。每位用户持本人登录文件和旧的电脑、手机配置，经本机管理端校验设备归属和两侧摘要，只更新受信任证书。新目录保留配对、路由和密钥，需重新导入两端。</p>
 <p>本项完成度 100%，仅计私网命令行手动换证。隔离 Windows 与 WSL 2 验证同时运行时拒绝切换、过期恢复、错证书或密钥、双用户收发及回退不恢复权限。管理员保管所有历史证书私钥。旧凭据丢失或泄露要撤销原路由。自动化、公开服务及实际远程网络另验。</p>
@@ -1316,8 +1324,8 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A04 自部署中继</td>
-<td data-field="当前证据">0.65 独立服务预检和重启撤路由，0.66–0.70 两端只读路由、生成配置和获准的匿名状态读取，0.71 手机可加密记住路由，0.75 MuMu 1 实测导入、断开和恢复，0.76 可直接移除手机配对，0.77 可逐会话授权中继只读历史，0.78 模拟器实测安全窗口、撤权和本地移除，0.90–0.91 真实 Kotlin 客户端经双层 TLS 回环验证权限分级、前台发送和原操作回执，0.92 API 35 模拟器实测导入、输入、查询、断线和恢复，0.94 私网单命令启动与 MuMu 接入，0.95 逐次分享受管请求，0.97 v2 在线撤权及保留最新撤权记录的配置回退，0.98 单路由私网证书续期及过期恢复，0.99 隔离 Linux 跨子网收发，0.100 独立 Docker Engine 构建和运行，0.101 完整桌面与 MuMu 领取配置、切换验证，0.102 多用户私网中继、命令行邀请和在线撤权，0.103 本机网页管理及 Edge 验证，0.106 多用户停服续期、过期恢复与证书回退</td>
-<td data-field="剩余与下一步验收">真机 Keystore 和跨网及 VPN、SSH、Compose 实际部署和公网部署、网页更新配置与自动续证、独立撤权目录备份及灾难恢复</td>
+<td data-field="当前证据">0.65 独立服务预检和重启撤路由，0.66–0.70 两端只读路由、生成配置和获准的匿名状态读取，0.71 手机可加密记住路由，0.75 MuMu 1 实测导入、断开和恢复，0.76 可直接移除手机配对，0.77 可逐会话授权中继只读历史，0.78 模拟器实测安全窗口、撤权和本地移除，0.90–0.91 真实 Kotlin 客户端经双层 TLS 回环验证权限分级、前台发送和原操作回执，0.92 API 35 模拟器实测导入、输入、查询、断线和恢复，0.94 私网单命令启动与 MuMu 接入，0.95 逐次分享受管请求，0.97 v2 在线撤权及保留最新撤权记录的配置回退，0.98 单路由私网证书续期及过期恢复，0.99 隔离 Linux 跨子网收发，0.100 独立 Docker Engine 构建和运行，0.101 完整桌面与 MuMu 领取配置、切换验证，0.102 多用户私网中继、命令行邀请和在线撤权，0.103 本机网页管理及 Edge 验证，0.106 多用户停服续期、过期恢复与证书回退，0.107 独立撤权备份和普通 v2 恢复</td>
+<td data-field="剩余与下一步验收">真机 Keystore 和跨网及 VPN、SSH、Compose 实际部署和公网部署、网页更新配置与自动续证、多用户账号与路由灾难恢复</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A05 Branch 导航</td>
@@ -1432,4 +1440,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.106</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.107</footer></main></div></body></html>

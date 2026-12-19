@@ -196,6 +196,32 @@ node companion/relay/self-host.js revoke "$HOME/clawd-protected/server.json" $ro
 
 保护仅在使用 v2 服务和同一撤权目录时有效。不要再运行旧 v1 服务。管理员直接删除记录或将撤权目录整体回滚后重新启动，服务无法凭旧备份识别所有丢失的记录。请独立备份最新撤权目录，限制访问权限。
 
+### 独立备份撤权记录
+
+初次配置和每次撤权后，在单独的受保护存储中选新目录。普通 v2 使用 server.json，多用户可将下例的配置文件换成 manager.json，仅备份已撤销的路由。记录返回的条数和完整校验值，把最新校验值放在独立可信位置。备份里没有 TLS 私钥、设备口令和账号库。
+
+```powershell
+$ledger = "companion/relay/ledger-backup.js"
+$config = "$HOME/clawd-protected/server.json"
+$copy = "$HOME/isolated-ledger-1"
+node $ledger backup $config $copy
+$stamp = Read-Host '独立保管的最新校验值'
+node $ledger verify $copy $stamp $config
+```
+
+源目录已丢失时，可省略 verify 最后的配置参数，仅核对副本与最新校验值。备份失败或复制期间又发生撤权，请用另一个新目录重试。不要使用不完整的目录。
+
+普通 v2 恢复前停止服务和撤权操作，准备好匹配的 server.json 和它引用的证书、私钥。恢复会生成使用新撤权目录的配置文件。核对无误后只使用新配置，重新开始备份。
+
+```powershell
+$out = "$HOME/clawd-recovered"
+node $ledger recover $config $copy $stamp $out
+node companion/relay/self-host.js check "$out/server.json"
+node companion/relay/self-host.js serve "$out/server.json"
+```
+
+此恢复命令不接受多用户账号配置。保留仍存在的最新撤权目录，不要删除损坏记录以绕过检查。若副本和校验值同时过时，或撤权后尚未完成备份，不能仅凭旧副本证明权限仍有效。无法确认时应重新签发路由并停用旧服务。
+
 ## 启用电脑端
 
 在 Android 伴侣页先开启局域网并完成手机配对。在桌面创建只由电脑持有的 JSON，字段为 `version: 1`、`host`、`port`、`fingerprint`、`route` 和 `offerSecret`。其中指纹是外层中继叶证书的 SHA-256，填写无冒号的 64 字符小写十六进制。自签名或内部 CA 可通过可选 `caFile` 指向 PEM 信任锚，路径相对于 JSON。证书名称需匹配 `host`。文件中使用原始电脑角色凭据，服务器配置只存其摘要。
