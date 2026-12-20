@@ -1,3 +1,5 @@
 <resources>
     <string name="pet_fallback_preview">Default Clawd preview</string>
+    <string name="pet_image_unavailable">The custom image is unavailable. A still image of Clawd appears instead. Import the image again or switch to an animated character.</string>
+    <string name="pet_restore_clawd">Switch to animated Clawd</string>
 </resources>

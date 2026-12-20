@@ -44,11 +44,15 @@ internal class PetLibrary(
 ) {
     private val prefs = context.getSharedPreferences("pets", Context.MODE_PRIVATE)
     private val folder = File(context.noBackupFilesDir, "pets")
+    private val saved = prefs.getString("selected", null)
+    // Keep a missing selection visible until the user switches. The service still
+    // treats this preference as a static image, not a live built-in character.
+    private val missing = saved?.takeIf { imageName.matches(it) && !File(folder, it).isFile }
     var names by mutableStateOf(builtins + folder.listFiles().orEmpty()
         .filter { it.isFile && imageName.matches(it.name) }
-        .sortedBy { it.lastModified() }.map { it.name })
+        .sortedBy { it.lastModified() }.map { it.name } + listOfNotNull(missing))
         private set
-    var selected by mutableStateOf(prefs.getString("selected", null)?.takeIf { it in names } ?: names.first())
+    var selected by mutableStateOf(saved?.takeIf { it in names } ?: names.first())
         private set
     var size by mutableIntStateOf(prefs.getInt("size", 56).coerceIn(32, 128))
         private set
@@ -56,7 +60,7 @@ internal class PetLibrary(
         private set
     var busy by mutableStateOf(false)
         private set
-    val full get() = names.size >= builtins.size + MAX_CUSTOM
+    val full get() = names.count { it !in builtins && it != missing } >= MAX_CUSTOM
     val custom get() = selected !in builtins
 
     fun resize(dp: Int) {
@@ -72,16 +76,21 @@ internal class PetLibrary(
     }
 
     private fun select(name: String) {
+        if (missing != null && selected == missing && name != missing) names = names - missing
         selected = name
         prefs.edit().putString("selected", name).apply()
     }
 
     fun move(delta: Int) = select(names[(names.indexOf(selected) + delta + names.size) % names.size])
 
-    fun remove(): Boolean {
-        if (!custom || busy) return false
+    fun restoreClawd(expected: String) {
+        if (selected == expected && custom && !busy) select(builtins.first())
+    }
+
+    fun remove(expected: String = selected): Boolean {
+        if (selected != expected || !custom || busy) return false
         val file = File(folder, selected)
-        if (file.exists() && !file.delete()) return false
+        if (file.exists() && (!file.isFile || !file.delete())) return false
         names = names - selected
         select(names.first())
         return true

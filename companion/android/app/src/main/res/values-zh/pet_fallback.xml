@@ -1,3 +1,5 @@
 <resources>
     <string name="pet_fallback_preview">默认 Clawd 预览</string>
+    <string name="pet_image_unavailable">无法读取自定义图片，暂时显示静态 Clawd。你可以重新导入图片，或切回动态角色。</string>
+    <string name="pet_restore_clawd">切回动态 Clawd</string>
 </resources>

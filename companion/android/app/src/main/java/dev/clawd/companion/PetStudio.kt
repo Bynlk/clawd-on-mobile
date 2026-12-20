@@ -36,7 +36,7 @@ import kotlin.math.roundToInt
 private fun PetLibrary.title() = if (custom) stringResource(R.string.pet_custom, names.indexOf(selected) - 2) else selected
 
 @Composable
-private fun PetThumbnail(modifier: Modifier) {
+private fun PetThumbnail(modifier: Modifier, unavailable: () -> Unit) {
     val pets = LocalPetLibrary.current
     val name = pets.selected
     val asset = when (name) {
@@ -50,6 +50,7 @@ private fun PetThumbnail(modifier: Modifier) {
     } else key(name) {
         val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
             value = pets.read(name)?.asImageBitmap()
+            if (value == null) unavailable()
         }
         val preview = bitmap
         if (preview == null) Image(painterResource(R.drawable.pet_clawd), stringResource(R.string.pet_fallback_preview), modifier)
@@ -69,7 +70,9 @@ internal fun PetStudio(sourcePicker: @Composable () -> Unit = {}) {
     val pets = LocalPetLibrary.current
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf(false) }
+    val selection = pets.selected
+    var confirm by remember(selection) { mutableStateOf(false) }
+    var unavailable by remember(selection) { mutableStateOf(false) }
     val running by SystemPet.running.collectAsState()
     val dark = MaterialTheme.colorScheme.surface.luminance() < .45f
     val panel = when (pets.selected) {
@@ -145,9 +148,15 @@ internal fun PetStudio(sourcePicker: @Composable () -> Unit = {}) {
                 Row(Modifier.fillMaxWidth().height(80.dp), verticalAlignment = Alignment.CenterVertically) {
                     PetButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, R.string.pet_prev) { pets.move(-1) }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        PetThumbnail(Modifier.size(60.dp))
+                        PetThumbnail(Modifier.size(60.dp)) { unavailable = true }
                     }
                     PetButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, R.string.pet_next) { pets.move(1) }
+                }
+            }
+            if (unavailable && pets.custom) {
+                Text(stringResource(R.string.pet_image_unavailable), style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { pets.restoreClawd(selection) }, enabled = !pets.busy) {
+                    Text(stringResource(R.string.pet_restore_clawd))
                 }
             }
             if (pets.showSize) {
@@ -172,7 +181,7 @@ internal fun PetStudio(sourcePicker: @Composable () -> Unit = {}) {
         SuppressForegroundNotices()
         AlertDialog(onDismissRequest = { confirm = false },
             text = { Text(stringResource(R.string.pet_confirm)) },
-            confirmButton = { TextButton({ confirm = false; if (!pets.remove()) message(R.string.pet_failed) }) {
+            confirmButton = { TextButton({ confirm = false; if (!pets.remove(selection)) message(R.string.pet_failed) }) {
                 Text(stringResource(R.string.pet_remove))
             } },
             dismissButton = { TextButton({ confirm = false }) { Text(stringResource(R.string.pet_cancel)) } })
