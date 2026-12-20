@@ -1,0 +1,4 @@
+<resources>
+    <string name="session_timeline_title">本次打开期间观察到的状态</string>
+    <string name="session_timeline_entry">%1$s · %2$s</string>
+</resources>

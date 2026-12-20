@@ -52,6 +52,29 @@ class LocalTimestampSmoke {
     private val millis = 1_768_349_045_000L
     private val localZone = TimeZone.getTimeZone("America/Los_Angeles")
 
+    @Test fun observedTimelineStaysInSecureDetailAndClearsOnClose() {
+        val row = SessionRow("synthetic", "isolated", "Desk", "Codex", "Atlas", "Synthetic session",
+            millis, activity = "running")
+        val selected = mutableStateOf<SessionRow?>(row)
+        compose.setContent {
+            MaterialTheme { selected.value?.let { SessionInfo(it) { selected.value = null } } }
+        }
+        val heading = compose.activity.getString(R.string.session_timeline_title)
+        val running = compose.activity.getString(R.string.browser_event_running)
+        compose.onNodeWithText(heading).assertExists()
+        compose.runOnIdle {
+            val window = checkNotNull(ShadowDialog.getLatestDialog()?.window)
+            assertTrue(window.attributes.flags and FLAG_SECURE != 0)
+            selected.value = row.copy(activity = "done")
+        }
+        compose.onNodeWithText(running, substring = true).assertExists()
+        compose.runOnIdle { selected.value = null }
+        compose.onNodeWithText(heading).assertDoesNotExist()
+        compose.runOnIdle { selected.value = row.copy(activity = "done") }
+        compose.onNodeWithText(heading).assertExists()
+        compose.onNodeWithText(running, substring = true).assertDoesNotExist()
+    }
+
     @Test fun chineseOverrideOnEnglishSystemKeepsTwentyFourHourTime() =
         exercise(Locale.US, Locale.SIMPLIFIED_CHINESE, "24", "01", "02")
 

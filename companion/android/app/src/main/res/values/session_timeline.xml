@@ -1,0 +1,4 @@
+<resources>
+    <string name="session_timeline_title">Status observed while this detail was open</string>
+    <string name="session_timeline_entry">%1$s · %2$s</string>
+</resources>

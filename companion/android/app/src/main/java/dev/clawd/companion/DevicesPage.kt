@@ -82,6 +82,7 @@ internal fun SessionInfo(row: SessionRow, reply: LanReply? = null, embedded: Boo
             ActivityLabel(row)
             if (row.needsAttention) AttentionNote()
             Text(stringResource(R.string.link_time, localTimestamp(row.updatedAtMillis, seconds = true).text))
+            SessionTimeline(row)
             if (reply != null && reply.sessionId == row.id && !expired && reply.expires > System.currentTimeMillis()) {
                 SharedReply(row.agent, reply)
             } else {

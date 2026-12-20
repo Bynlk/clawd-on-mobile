@@ -576,18 +576,21 @@ private fun SessionEntryContent(row: SessionRow, recent: Boolean, onOpen: (Sessi
 
 @Composable
 internal fun ActivityLabel(row: SessionRow) {
-    val label = when (row.activity) {
+    val label = activityLabelId(row.activity) ?: return
+    Text(stringResource(label), style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold, color = if (row.needsAttention) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.primary)
+}
+
+internal fun activityLabelId(activity: String?): Int? =
+    when (activity) {
         "attention" -> R.string.browser_event_attention
         "interrupted" -> R.string.browser_event_interrupted
         "running" -> R.string.browser_event_running
         "done" -> R.string.browser_event_done
         "idle" -> R.string.browser_event_idle
-        else -> return
+        else -> null
     }
-    Text(stringResource(label), style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold, color = if (row.needsAttention) MaterialTheme.colorScheme.error
-            else MaterialTheme.colorScheme.primary)
-}
 
 
 @Composable
