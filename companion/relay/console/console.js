@@ -175,7 +175,17 @@ $("enroll").onsubmit = event => {
 $("redeem").onclick = () => run(async () => {
   if (!login || !pending) return;
   const start = epoch;
-  await request(pending, { op: "enroll", name: $("username").value.trim(), secret: login.secret });
+  try {
+    await request(pending, { op: "enroll", name: $("username").value.trim(), secret: login.secret });
+  } catch (error) {
+    if (start !== epoch) return;
+    if (error.display) throw error;
+    // The invitation may have been consumed before the connection was lost.
+    reset();
+    message("绑定结果未知。请先选择刚下载的登录文件核对，勿重复绑定。");
+    $("choose").focus();
+    return;
+  }
   auth = login;
   login = pending = null;
   try { await refresh(); }

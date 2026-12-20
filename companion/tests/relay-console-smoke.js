@@ -225,7 +225,26 @@ async function main() {
     await download(admin, admin.locator(".files button"), file("invite.json"));
     await admin.locator("#close").click();
     const user = await open();
-    await enroll(user, file("invite.json"), "协作成员", file("login.json"));
+    let enrollments = 0;
+    await user.route(url + "/api", async route => {
+      if (route.request().postDataJSON().op !== "enroll") return route.fallback();
+      enrollments++;
+      const response = await route.fetch();
+      assert.equal(response.status(), 200);
+      await route.abort("failed");
+    });
+    await user.locator("#credential").setInputFiles(file("invite.json"));
+    await user.locator("#username").fill("协作成员");
+    await download(user, user.locator("#saveLogin"), file("login.json"));
+    await user.locator("#redeem").click();
+    await user.locator("#status:not([hidden])").waitFor();
+    assert.equal(await user.locator("#redeem").isVisible(), false, "lost receipt must retire enrollment");
+    assert.match(await user.locator("#status").textContent(), /绑定结果未知.*登录文件/);
+    assert.equal(await user.locator("#username").inputValue(), "");
+    await user.locator("#credential").setInputFiles(file("login.json"));
+    await user.locator("#workspace").waitFor();
+    assert.equal(await user.locator("#name").innerText(), "协作成员");
+    assert.equal(enrollments, 1);
     assert.equal(await user.locator("nav button:visible").count(), 1);
     await admin.locator("#refresh").click();
     await admin.locator("#inviteCount").getByText("0", { exact: true }).waitFor().catch(async () => {
