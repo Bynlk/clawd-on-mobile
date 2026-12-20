@@ -17,6 +17,16 @@ const { createHistory } = require("../host/history");
 // Both the server and queue CLI run with a fresh profile and allowlisted env.
 const executable = process.env.COMPANION_CODEX_SMOKE;
 const testTui = process.env.COMPANION_CODEX_TUI === "1";
+const testJourney = process.env.COMPANION_CHAT_JOURNEY === "1";
+
+async function runJourney(target) {
+  const run = spawn("pwsh.exe", ["-NoProfile", "-File", path.join(__dirname, "lan-journey.ps1")], {
+    env: { ...process.env, CLAWD_TEST_CODEX: executable, CLAWD_TEST_THREAD: JSON.stringify(target) },
+    windowsHide: true, stdio: "inherit",
+  });
+  assert.equal((await once(run, "close"))[0], 0);
+}
+
 test(testTui ? "live Codex terminal consumes an upstream queue entry in the original thread"
   : "live Codex app-server consumes an upstream queue entry and persists the second turn", {
   skip: process.platform !== "win32" || !executable, timeout: process.env.COMPANION_CHAT_JOURNEY ? 200000 : 60000
@@ -82,7 +92,6 @@ wire_api = "responses"
 requires_openai_auth = false
 `);
   if (testTui) {
-    assert.notEqual(process.env.COMPANION_CHAT_JOURNEY, "1");
     const python = process.env.COMPANION_TEST_PYTHON;
     const winpty = process.env.COMPANION_TEST_WINPTY;
     assert.ok(python && path.isAbsolute(python));
@@ -147,23 +156,27 @@ sandbox = "unelevated"
       catch { return false; }
       assert.equal(header.type, "session_meta");
       const { id, originator } = header.payload;
-      target = { id: "codex:" + id, rawSessionId: id, agentId: "codex", cwd, transcriptPath: file,
+      target = { id: "codex:" + id, rawSessionId: id, agentId: "codex", cwd, codexHome: home, transcriptPath: file,
         codexOriginator: originator, agentPid: pid };
       return (await history.page(target)).messages.some(m => m.text === "first reply");
     }, "initial interactive turn was not logged");
-    const delivery = createDelivery({ upstream: path.join(__dirname, "../.work/base/src"),
-      queueOptions: { executableCandidates: [executable], env, homeDir: root,
-        execFile(command, args, options, callback) {
-          assert.equal(command, executable);
-          assert.deepEqual(args, ["queue", "--thread=" + target.rawSessionId, "--message=" + prompt]);
-          return execFile(command, args, { ...options, cwd, env }, callback);
-        } } });
-    const proof = await delivery.bind(target, [target]);
-    assert.ok(proof);
-    assert.equal(await delivery.send(target, [target], proof, prompt, async () => {
-      process.kill(pid, 0);
-      return true;
-    }), "queued");
+    if (testJourney) {
+      await runJourney(target);
+    } else {
+      const delivery = createDelivery({ upstream: path.join(__dirname, "../.work/base/src"),
+        queueOptions: { executableCandidates: [executable], env, homeDir: root,
+          execFile(command, args, options, callback) {
+            assert.equal(command, executable);
+            assert.deepEqual(args, ["queue", "--thread=" + target.rawSessionId, "--message=" + prompt]);
+            return execFile(command, args, { ...options, cwd, env }, callback);
+          } } });
+      const proof = await delivery.bind(target, [target]);
+      assert.ok(proof);
+      assert.equal(await delivery.send(target, [target], proof, prompt, async () => {
+        process.kill(pid, 0);
+        return true;
+      }), "queued");
+    }
     const messages = await until(async () => {
       const page = await history.page(target);
       return page.messages.some(m => m.text === answer) && page.messages;
@@ -216,12 +229,8 @@ sandbox = "unelevated"
   target.codexOriginator = metadata.originator;
   assert.equal(target.codexOriginator, "codex-tui");
   assert.ok((await history.page(target)).messages.some(m => m.text === "first reply"));
-  if (process.env.COMPANION_CHAT_JOURNEY === "1") {
-    const run = spawn("pwsh.exe", ["-NoProfile", "-File", path.join(__dirname, "lan-journey.ps1")], {
-      env: { ...process.env, CLAWD_TEST_CODEX: executable, CLAWD_TEST_THREAD: JSON.stringify(target) },
-      windowsHide: true, stdio: "inherit",
-    });
-    assert.equal((await once(run, "close"))[0], 0);
+  if (testJourney) {
+    await runJourney(target);
   } else {
     const { thread: sibling } = await rpc("thread/start", { cwd, modelProvider: "fixture", model: "gpt-5.4",
       approvalPolicy: "never", sandbox: "read-only", ephemeral: false });
