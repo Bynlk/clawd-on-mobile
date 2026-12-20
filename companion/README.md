@@ -98,3 +98,7 @@ node --test companion/tests/codex-live.test.js
 $env:COMPANION_CLAUDE_SMOKE = '1'
 node --test companion/tests/claude-delivery.test.js
 ```
+
+本地预检说明
+
+在已取得候选提交对象后运行 `node companion/build/preflight.js <完整提交 ID>`。输出当前固定提交、候选提交、相关变更路径与锚点结果。结构检查无法替代完整构建与回归。该入口不更新固定提交，也不操作远端。
