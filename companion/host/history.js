@@ -9,6 +9,7 @@ const UUID = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}";
 const MAX_LINE = 8 * 1024 * 1024;
 const TOOL_LOOKBACK = 1024 * 1024;
 const TOOL_LIMIT = 12;
+const CURSOR_ANCHOR_BYTES = 512;
 const toolKinds = new Map([
   ["exec_command", "command"], ["shell_command", "command"], ["Bash", "command"],
   ["Read", "read"], ["read_file", "read"], ["Write", "edit"], ["Edit", "edit"], ["apply_patch", "edit"],
@@ -236,15 +237,19 @@ function createHistory({
     return access(target, async (handle, info, size) => {
       const key = JSON.stringify([info.file, info.stat.ino.toString(), info.stat.birthtimeNs.toString(),
         target.id, target.sourcePid, info.cwd]);
-      const cursor = n => {
+      const cursor = async n => {
         const hex = n.toString(16).padStart(16, "0");
-        return hex + createHmac("sha256", secret).update(key + hex).digest("hex").slice(0, 32);
+        // The bytes immediately before the boundary survive ordinary appends.
+        // In-place rewrites can keep the inode, birth time and total size unchanged.
+        const length = Math.min(n, CURSOR_ANCHOR_BYTES);
+        const anchor = await read(handle, n - length, length);
+        return hex + createHmac("sha256", secret).update(key + hex).update(anchor).digest("hex").slice(0, 32);
       };
       let end = size;
       if (before != null) {
         check(typeof before === "string" && /^[a-f0-9]{48}$/.test(before));
         end = parseInt(before.slice(0, 16), 16);
-        check(end <= size && cursor(end) === before);
+        check(Number.isSafeInteger(end) && end <= size && await cursor(end) === before);
       }
       const high = end;
       const result = { messages: [], before: null };
@@ -255,7 +260,7 @@ function createHistory({
         const item = { id, ...message };
         bytes += Buffer.byteLength(JSON.stringify(item)) + 1;
         if (result.messages.length === 50 || bytes > 40000) {
-          result.before = cursor(end);
+          result.before = await cursor(end);
           break;
         }
         result.messages.unshift(item);
@@ -265,6 +270,7 @@ function createHistory({
       // Keep pagination anchored to byte offsets, independent of display order.
       if (!info.codex) result.messages.sort((a, b) => a.at - b.at);
       if (includeActivity) result.activity = await recentTools(handle, info, key, high, result.before === null ? 0 : end);
+      if (before != null) check(await cursor(high) === before);
       return result;
     });
   }

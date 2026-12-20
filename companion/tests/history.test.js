@@ -67,6 +67,21 @@ test("signed backward pages remain stable through appends and reject replacement
   await assert.rejects(page(target, { before }));
 });
 
+test("backward cursor rejects a rewritten boundary with the same file identity and size", async t => {
+  const { target, file, header, page } = fixture(t);
+  const data = value => header + Array.from({ length: 100 }, (_, index) => user(value + String(index))).join("");
+  fs.writeFileSync(file, data("A"));
+  const original = fs.statSync(file, { bigint: true });
+  const { before } = await page(target);
+  assert.ok(before);
+  fs.writeFileSync(file, data("B"));
+  const changed = fs.statSync(file, { bigint: true });
+  assert.equal(changed.ino, original.ino);
+  assert.equal(changed.size, original.size);
+  await assert.rejects(page(target, { before }), /history_unavailable/);
+  assert.ok((await page(target)).messages.every(item => item.text.startsWith("B")));
+});
+
 test("refuses ambiguous discovery, escaped paths, mismatched metadata, remote and ephemeral targets", async t => {
   const { target, root, header, file, page } = fixture(t);
   const outside = path.join(root, path.basename(file));
