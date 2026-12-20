@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 
 internal enum class ThemeMode { System, Light, Dark, Oled }
 internal enum class Language { System, Chinese, English }
+internal enum class SessionDensity { Standard, Compact }
 internal enum class BrowseMode(val label: Int) {
     Recent(R.string.browser_recent), Projects(R.string.browser_projects), Both(R.string.browser_both)
 }
@@ -34,6 +35,8 @@ internal class Preferences(context: Context) {
         private set
     var language by mutableStateOf(load("language", Language.System))
         private set
+    var sessionDensity by mutableStateOf(load("sessionDensity", SessionDensity.Standard))
+        private set
     var mode by mutableStateOf(load("mode", BrowseMode.Projects))
         private set
     var groupOrder by mutableStateOf(load("groupOrder", GroupOrder.DeviceAgentProject))
@@ -49,6 +52,11 @@ internal class Preferences(context: Context) {
     fun chooseLanguage(value: Language) {
         language = value
         store.edit().putString("language", value.name).apply()
+    }
+
+    fun chooseSessionDensity(value: SessionDensity) {
+        sessionDensity = value
+        store.edit().putString("sessionDensity", value.name).apply()
     }
 
     fun resetAppearance() {

@@ -1,0 +1,7 @@
+<resources>
+    <string name="session_density">Session list spacing</string>
+    <string-array name="session_densities">
+        <item>Standard</item>
+        <item>Compact</item>
+    </string-array>
+</resources>

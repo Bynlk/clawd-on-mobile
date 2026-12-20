@@ -70,6 +70,10 @@ internal fun PreferencesPage(
                 Choice("theme", R.string.branch_theme, R.array.branch_modes, prefs.theme.ordinal) { prefs.chooseTheme(ThemeMode.entries[it]) }
                 HorizontalDivider(Modifier.padding(horizontal = 18.dp))
                 Choice("language", R.string.branch_lang, R.array.branch_languages, prefs.language.ordinal) { prefs.chooseLanguage(Language.entries[it]) }
+                HorizontalDivider(Modifier.padding(horizontal = 18.dp))
+                Choice("session-density", R.string.session_density, R.array.session_densities, prefs.sessionDensity.ordinal) {
+                    prefs.chooseSessionDensity(SessionDensity.entries[it])
+                }
                 TextButton(
                     onClick = prefs::resetAppearance,
                     enabled = prefs.theme != ThemeMode.System || prefs.language != Language.System,

@@ -44,6 +44,7 @@ class GroupOrderSmoke {
             chooseGroupOrder(GroupOrder.AgentDeviceProject)
             chooseSteps(true)
             chooseForegroundNotices(true)
+            chooseSessionDensity(SessionDensity.Compact)
         }
         val activity = compose.activity
         val pets = PetLibrary(activity.application, activity.lifecycleScope)
@@ -64,6 +65,25 @@ class GroupOrderSmoke {
             assertEquals(GroupOrder.AgentDeviceProject, reloaded.groupOrder)
             assertEquals(true, reloaded.steps)
             assertEquals(true, reloaded.foregroundNotices)
+            assertEquals(SessionDensity.Compact, reloaded.sessionDensity)
+        }
+    }
+
+    @Test fun choosingCompactSpacingPersistsTheExplicitSelection() {
+        val activity = compose.activity
+        val prefs = Preferences(activity)
+        val pets = PetLibrary(activity.application, activity.lifecycleScope)
+        compose.setContent {
+            CompositionLocalProvider(LocalPetLibrary provides pets) {
+                MaterialTheme { PreferencesPage(prefs) }
+            }
+        }
+        val picker = compose.onNodeWithTag("choice-session-density")
+        picker.performScrollTo().assertTextContains("标准").performClick()
+        compose.onNodeWithText("紧凑").performClick()
+        picker.assertTextContains("紧凑")
+        compose.runOnIdle {
+            assertEquals(SessionDensity.Compact, Preferences(activity).sessionDensity)
         }
     }
 

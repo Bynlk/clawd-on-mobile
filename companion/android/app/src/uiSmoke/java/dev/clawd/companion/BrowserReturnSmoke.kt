@@ -2,13 +2,17 @@ package dev.clawd.companion
 
 import android.os.Looper
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -59,6 +63,31 @@ class BrowserReturnSmoke {
     private fun leave(destination: String) {
         compose.runOnIdle { tab.value = destination }
         compose.onNodeWithTag("session-browser-list").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h844dp-port-mdpi")
+    fun compactRowsKeepTextAndTheSameClickTarget() {
+        val prefs = Preferences(compose.activity).apply { chooseMode(BrowseMode.Recent) }
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                MaterialTheme {
+                    SessionBrowser(SessionFeed(visibleSessions(listOf(a.copy(sessions = a.sessions.take(1))))) {
+                        opened.add(it.deviceId to it.id)
+                    }, prefs) {}
+                }
+            }
+        }
+        val row = compose.onNodeWithTag("recent-session-row")
+        compose.onNodeWithTag("session-browser-list").performScrollToNode(hasTestTag("recent-session-row"))
+        row.assertTextContains("Review 0").assertTextContains("Studio · Codex · Group 0").assertHasClickAction()
+        val standard = row.getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        compose.runOnIdle { prefs.chooseSessionDensity(SessionDensity.Compact) }
+        val compact = row.getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        assertTrue(compact < standard)
+        assertTrue(compact >= 48.dp)
+        row.assertTextContains("Review 0").assertTextContains("Studio · Codex · Group 0").performClick()
+        compose.runOnIdle { assertEquals(listOf("a" to "s0"), opened) }
     }
 
     private fun returnToSessions() { compose.runOnIdle { tab.value = "Sessions" } }

@@ -79,6 +79,7 @@ internal class BrowserView {
     var expanded by mutableStateOf<Set<List<String>>?>(null)
     var previousPaths = emptySet<List<String>>()
     var anchor: BrowserAnchor? = null
+    var anchorDensity: SessionDensity? = null
     var anchorParents = emptyList<String>()
 }
 
@@ -99,6 +100,7 @@ internal fun SessionBrowser(
 ) {
     val sessions = feed?.sessions.orEmpty()
     val mode = preferences.mode
+    val density = preferences.sessionDensity
     val steps = preferences.steps
     val order = preferences.groupOrder
     val search = filters.search
@@ -340,7 +342,7 @@ internal fun SessionBrowser(
         } else {
             if (mode != BrowseMode.Projects) {
                 for (row in if (mode == BrowseMode.Both) rows.take(3) else rows) {
-                    item(BrowserKeys.recent(row)) { SessionEntry(row, true, onOpen, marks, ::changeMark) }
+                    item(BrowserKeys.recent(row)) { SessionEntry(row, true, density, onOpen, marks, ::changeMark) }
                 }
             }
             if (mode == BrowseMode.Both) {
@@ -381,7 +383,7 @@ internal fun SessionBrowser(
                 }
                 fun leaf(row: SessionRow, parent: List<String>, depth: Int) {
                     item(BrowserKeys.leaf(order, parent, row), parentKeys(parent)) {
-                        BrowserIndent(depth) { SessionEntry(row, false, onOpen, marks, ::changeMark) }
+                        BrowserIndent(depth) { SessionEntry(row, false, density, onOpen, marks, ::changeMark) }
                     }
                 }
                 fun tree(group: BrowserGroup, depth: Int) {
@@ -412,13 +414,14 @@ internal fun SessionBrowser(
     val keys = entries.map { it.key }
     fun restoredPosition(): BrowserPosition {
         val anchor = view.anchor?.takeIf { it.key in keys }
+            ?.let { if (view.anchorDensity == density) it else it.copy(offset = 0) }
             ?: view.anchorParents.firstOrNull { it in keys }?.let { BrowserAnchor(it, 0) }
         return resolveBrowserAnchor(anchor, keys)
     }
 
     // The first measure must use the saved position. Effects can run after a frame
     // has already drawn, which would briefly show the top on tab return.
-    val scroll = remember(view, path) {
+    val scroll = remember(view, path, density) {
         val initial = restoredPosition()
         LazyListState(initial.index, initial.offset)
     }
@@ -439,6 +442,7 @@ internal fun SessionBrowser(
             val entry = entries.firstOrNull { it.key == visible?.key }
             if (visible != null && entry != null) {
                 view.anchor = visible
+                view.anchorDensity = density
                 view.anchorParents = entry.parents
             }
         }
@@ -522,14 +526,14 @@ private fun SessionSource(row: SessionRow) {
 
 @Composable
 private fun SessionEntry(
-    row: SessionRow, recent: Boolean, onOpen: (SessionRow) -> Unit,
+    row: SessionRow, recent: Boolean, density: SessionDensity, onOpen: (SessionRow) -> Unit,
     marks: SessionMarks?, onMark: (SessionRow, SessionMarks, Boolean) -> Unit,
 ) {
     key(row.stableKey, row.chatEpoch, row.chat, row.hasSharedReply) {
         val colors = MaterialTheme.colorScheme
         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(15.dp))
             .background(if (recent) colors.surface else colors.primary.copy(alpha = .10f))) {
-            SessionEntryContent(row, recent, onOpen)
+            SessionEntryContent(row, recent, density, onOpen)
             if (marks != null) {
                 HorizontalDivider(Modifier.padding(horizontal = 14.dp))
                 Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
@@ -546,11 +550,12 @@ private fun SessionEntry(
 }
 
 @Composable
-private fun SessionEntryContent(row: SessionRow, recent: Boolean, onOpen: (SessionRow) -> Unit) {
+private fun SessionEntryContent(row: SessionRow, recent: Boolean, density: SessionDensity, onOpen: (SessionRow) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()
         .testTag(if (recent) "recent-session-row" else "grouped-session-row")
-        .clickable { onOpen(row) }.heightIn(min = 48.dp).padding(14.dp)) {
+        .clickable { onOpen(row) }.heightIn(min = 48.dp)
+        .padding(horizontal = 14.dp, vertical = if (density == SessionDensity.Compact) 6.dp else 14.dp)) {
         Text(row.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         SessionSource(row)
 

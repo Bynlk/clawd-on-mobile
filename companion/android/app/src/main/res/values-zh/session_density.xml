@@ -1,0 +1,7 @@
+<resources>
+    <string name="session_density">会话列表间距</string>
+    <string-array name="session_densities">
+        <item>标准</item>
+        <item>紧凑</item>
+    </string-array>
+</resources>
