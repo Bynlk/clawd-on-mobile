@@ -16,7 +16,9 @@ const { createHistory } = require("../host/history");
 // Explicit opt-in. The executable is the only path inherited from the caller.
 // Both the server and queue CLI run with a fresh profile and allowlisted env.
 const executable = process.env.COMPANION_CODEX_SMOKE;
-test("live Codex app-server consumes an upstream queue entry and persists the second turn", {
+const testTui = process.env.COMPANION_CODEX_TUI === "1";
+test(testTui ? "live Codex terminal consumes an upstream queue entry in the original thread"
+  : "live Codex app-server consumes an upstream queue entry and persists the second turn", {
   skip: process.platform !== "win32" || !executable, timeout: process.env.COMPANION_CHAT_JOURNEY ? 200000 : 60000
 }, async t => {
   assert.ok(path.isAbsolute(executable));
@@ -79,6 +81,99 @@ base_url = "${base}/v1"
 wire_api = "responses"
 requires_openai_auth = false
 `);
+  if (testTui) {
+    assert.notEqual(process.env.COMPANION_CHAT_JOURNEY, "1");
+    const python = process.env.COMPANION_TEST_PYTHON;
+    const winpty = process.env.COMPANION_TEST_WINPTY;
+    assert.ok(python && path.isAbsolute(python));
+    assert.ok(winpty && path.isAbsolute(winpty));
+    fs.appendFileSync(path.join(home, "config.toml"), `
+[projects.${JSON.stringify(cwd)}]
+trust_level = "trusted"
+[windows]
+sandbox = "unelevated"
+`);
+    const script = [
+      "import sys,threading",
+      "sys.path.insert(0,sys.argv[1])",
+      "from winpty import PtyProcess",
+      "p=PtyProcess.spawn(sys.argv[2:])",
+      "def drain():",
+      " try:",
+      "  while p.isalive(): sys.stderr.write(p.read()); sys.stderr.flush()",
+      " except (EOFError,OSError): pass",
+      "threading.Thread(target=drain,daemon=True).start()",
+      "try:",
+      " print(p.pid,flush=True)",
+      " sys.stdin.readline()",
+      "finally:",
+      " p.close(force=True)",
+    ].join("\n");
+    const cli = spawn(python, ["-X", "utf8", "-I", "-c", script, winpty, executable, "--no-daemon", "--sandbox", "read-only",
+      "--ask-for-approval", "never", "--no-alt-screen", "isolated first turn"], {
+      cwd, env, windowsHide: true,
+    });
+    const stopped = once(cli, "close");
+    let terminalOutput = "";
+    cli.stderr.setEncoding("utf8").on("data", value => { terminalOutput = (terminalOutput + value).slice(-4096); });
+    stop = async () => { cli.stdin.end(); await stopped; };
+    const [rawPid] = await Promise.race([once(cli.stdout, "data"), stopped]);
+    const pid = Number(String(rawPid).trim());
+    assert.ok(Number.isSafeInteger(pid) && pid > 0 && cli.exitCode === null);
+    const history = createHistory({ codexHome: home });
+    let target;
+    async function until(check, label) {
+      for (let i = 0; i < 150; i++) {
+        assert.equal(cli.exitCode, null);
+        try { process.kill(pid, 0); }
+        catch {
+          const diagnostic = terminalOutput.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim();
+          assert.fail("Isolated terminal stopped: " + diagnostic);
+        }
+        const result = await check();
+        if (result) return result;
+        await sleep(200);
+      }
+      assert.fail(label);
+    }
+    await until(async () => {
+      const root = path.join(home, "sessions");
+      if (!fs.existsSync(root)) return false;
+      const transcripts = fs.readdirSync(root, { recursive: true }).filter(name => /rollout-.*\.jsonl$/.test(name));
+      if (transcripts.length !== 1) return false;
+      const file = path.join(root, transcripts[0]);
+      let header;
+      try { header = JSON.parse(fs.readFileSync(file, "utf8").split("\n", 1)[0]); }
+      catch { return false; }
+      assert.equal(header.type, "session_meta");
+      const { id, originator } = header.payload;
+      target = { id: "codex:" + id, rawSessionId: id, agentId: "codex", cwd, transcriptPath: file,
+        codexOriginator: originator, agentPid: pid };
+      return (await history.page(target)).messages.some(m => m.text === "first reply");
+    }, "initial interactive turn was not logged");
+    const delivery = createDelivery({ upstream: path.join(__dirname, "../.work/base/src"),
+      queueOptions: { executableCandidates: [executable], env, homeDir: root,
+        execFile(command, args, options, callback) {
+          assert.equal(command, executable);
+          assert.deepEqual(args, ["queue", "--thread=" + target.rawSessionId, "--message=" + prompt]);
+          return execFile(command, args, { ...options, cwd, env }, callback);
+        } } });
+    const proof = await delivery.bind(target, [target]);
+    assert.ok(proof);
+    assert.equal(await delivery.send(target, [target], proof, prompt, async () => {
+      process.kill(pid, 0);
+      return true;
+    }), "queued");
+    const messages = await until(async () => {
+      const page = await history.page(target);
+      return page.messages.some(m => m.text === answer) && page.messages;
+    }, "original interactive thread did not consume the queued entry");
+    assert.equal(received, 1);
+    assert.equal(messages.filter(m => m.role === "user" && m.text === prompt).length, 1);
+    assert.equal(messages.filter(m => m.role === "assistant" && m.text === answer).length, 1);
+    t.diagnostic("ordinary isolated Codex terminal kept its original PID and accepted one queued follow-up");
+    return;
+  }
   const child = spawn(executable, ["app-server", "--stdio"], { cwd, env, windowsHide: true });
   const closed = once(child, "close");
   stop = async () => { child.kill(); await closed; };
