@@ -68,6 +68,7 @@ function fixture(t, claude = false) {
   }
   return { options, file, session, runtime, sessions, devices, approvals, confirmations, deliveries,
     pages, proof, authorize, request, restart() { chat = createChat(options); }, reconcile() { chat.reconcile(lan); },
+    projectScope(deviceId = devices[0].id) { return chat.projectScope(deviceId, sessionId); },
     get relayEpoch() { return relayEpoch; },
     relay(active, lease, interactive = false) {
       lan.relayReads = active;
@@ -76,6 +77,21 @@ function fixture(t, claude = false) {
       chat.reconcile(lan);
     } };
 }
+
+test("project references require the current direct write grant", async t => {
+  const f = fixture(t);
+  await f.authorize("read");
+  assert.equal(f.projectScope(), null);
+  await f.authorize("write");
+  const scope = f.projectScope();
+  assert.equal(scope.cwd, f.session.cwd);
+  assert.equal(scope.valid(), true);
+  assert.equal(f.projectScope(f.devices[1].id), null);
+  await f.authorize(null);
+  await f.authorize("write");
+  assert.equal(scope.valid(), false);
+  assert.equal(f.projectScope()?.valid(), true);
+});
 
 test("host rejects stale relay generations and the original operation can only deliver once", async t => {
   const f = fixture(t);

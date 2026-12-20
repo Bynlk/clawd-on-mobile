@@ -203,7 +203,16 @@ function createChat({ profile, readSessions, readRuntime, pending, getLan, dispa
       return { ok: true, status };
     } catch { return unavailable; }
   }
-  return { listed, reconcile, authorize, request, invalidate, invalidateRelay: () => invalidate(undefined, undefined, true) };
+  function projectScope(deviceId, sessionId) {
+    const grant = grants.get(key(deviceId, sessionId, false));
+    if (grant?.mode !== "write") return null;
+    const target = access(grant);
+    if (!target) return null;
+    return { cwd: target.cwd, valid: () => access(grant)?.cwd === target.cwd };
+  }
+
+  return { listed, reconcile, authorize, request, projectScope, invalidate,
+    invalidateRelay: () => invalidate(undefined, undefined, true) };
 }
 
 module.exports = { createChat };

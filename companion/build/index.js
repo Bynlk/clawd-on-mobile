@@ -14,6 +14,7 @@ const hostFiles = ["host/runtime.js", "host/chat.js", "host/history.js", "host/c
 hostFiles.push("host/read-approval.js");
 hostFiles.push("host/codex-managed.js");
 hostFiles.push("host/plugin-preview.js");
+hostFiles.push("host/project-file.js");
 hostFiles.push("plugins/android/relay-history.js");
 hostFiles.push("relay/server.js", "relay/client.js", "relay/files.js", "relay/desktop-config.js", "relay/desktop.js");
 

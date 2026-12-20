@@ -14,6 +14,7 @@ const { createDelivery } = require("./host/delivery");
 const { createMobileQuestions, combinedNotice } = require("./host/mobile-questions");
 const { createManagedCodex } = require("./host/codex-managed");
 const { previewPlugin } = require("./host/plugin-preview");
+const { chooseProjectReference } = require("./host/project-file");
 const READ = "companion-plugins:snapshot";
 const WRITE = "companion-plugins:set-enabled";
 const CHANGE = "companion-plugins:changed";
@@ -506,6 +507,7 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
       return runtime.snapshot();
     });
     let previewingManifest = false;
+    let choosingProjectFile = false;
     handle("companion-plugins:preview-manifest", async args => {
       if (args.length || previewingManifest) throw Error("Manifest preview unavailable");
       const owner = target();
@@ -647,6 +649,14 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
         return chat.authorize(command, current)
           .then(() => runtime.snapshot())
           .catch(() => ({ ...runtime.snapshot(), chatError: true }));
+      }
+      if (command.op === "projectFile") {
+        if (choosingProjectFile || !current()) throw Error("Project file unavailable");
+        const scope = chat?.projectScope(command.id, command.sessionId);
+        if (!scope) throw Error("Project unavailable");
+        choosingProjectFile = true;
+        return chooseProjectReference(getSettingsWindow(), scope, () => current() && scope.valid())
+          .then(() => runtime.snapshot()).finally(() => { choosingProjectFile = false; });
       }
       if (command.op === "relayHistory") {
         const mode = command.allowed ? (command.mode === "write" ? "write" : "read") : null;

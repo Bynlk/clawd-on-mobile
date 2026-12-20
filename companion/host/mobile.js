@@ -48,7 +48,7 @@ function control(input) {
         typeof input.sessionId === "string" && /^[a-f0-9]{64}$/.test(input.sessionId)) {
       return { op, id, sessionId: input.sessionId, allowed, ...(input.mode === "write" ? { mode: "write" } : {}) };
     }
-    if (op === "reviewReply" && typeof input.sessionId === "string" && /^[a-f0-9]{64}$/.test(input.sessionId)) {
+    if (["reviewReply", "projectFile"].includes(op) && typeof input.sessionId === "string" && /^[a-f0-9]{64}$/.test(input.sessionId)) {
       return { op, id, sessionId: input.sessionId };
     }
     if ((op === "grant" || op === "activity") && typeof allowed === "boolean") return { op, id, allowed };

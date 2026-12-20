@@ -324,6 +324,8 @@
           const line = row(target.project, target.title + (mode ? " · " + (mode === "write" ? write : read) : ""));
           if (mode !== "read") button(line, read, "read-" + id + "-" + target.id, () => grant("read"));
           if (mode !== "write") button(line, write, "write-" + id + "-" + target.id, () => grant("write"));
+          if (mode === "write") button(line, core.state.snapshot?.lang === "zh" ? "核对项目文件" : "Verify project file",
+            "project-file-" + id + "-" + target.id, () => act({ op: "projectFile", id, sessionId: target.id }));
           if (mode) button(line, disconnect, "end-" + id + "-" + target.id, () => grant(null));
         }
       }
