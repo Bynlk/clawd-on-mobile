@@ -22,7 +22,9 @@ internal class LanRecovery {
     // A cancelled poll may still be reading a blocking TLS socket. Count waiters too,
     // so a second refresh cannot create a fresh lock while the first read drains.
     private suspend fun serialRead(id: String, sync: suspend () -> LanDevice): LanDevice {
-        val slot = synchronized(slots) { slots.getOrPut(id) { Slot() }.also { it.users++ } }
+        val slot = synchronized(slots) {
+            slots.getOrPut(id) { Slot() }.also { it.users++ }
+        }
         try {
             return slot.lock.withLock {
                 currentCoroutineContext().ensureActive()
