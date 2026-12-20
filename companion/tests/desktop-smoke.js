@@ -124,6 +124,32 @@ async function smoke() {
   assert.equal(await run("typeof require"), "undefined");
   await click("#settings-navigation-companion-plugins-tab");
   assert.equal((await read()).status, "disabled");
+  const oldOpen = dialog.showOpenDialog;
+  const oldMessage = dialog.showMessageBox;
+  const localManifest = path.join(profile, "manifest-preview.json");
+  const literal = "<b>local sample</b>";
+  fs.writeFileSync(localManifest, JSON.stringify({ api: 1, id: "local-example", version: "1.0.0",
+    name: "Local example", description: "Read-only fixture", permissions: [],
+    settings: [{ label: "Literal", text: literal }] }));
+  let previewed = false;
+  try {
+    dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+    dialog.showMessageBox = async () => { throw Error("Cancelled preview displayed a dialog"); };
+    await run("window.companionPlugins.previewManifest()");
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [localManifest] });
+    dialog.showMessageBox = async (_window, options) => {
+      assert.ok(options.detail.includes(literal));
+      previewed = true;
+      return { response: 0 };
+    };
+    await click("[data-settings-focus-key=companion-preview-manifest]");
+    await waitFor("local manifest preview", () => previewed);
+    assert.equal((await read()).status, "disabled");
+  } finally {
+    dialog.showOpenDialog = oldOpen;
+    dialog.showMessageBox = oldMessage;
+    fs.rmSync(localManifest, { force: true });
+  }
   const toggle = "#content [data-settings-focus-key=companion-toggle]";
   await click(toggle);
   await click("#settings-navigation-companion-android-tab");

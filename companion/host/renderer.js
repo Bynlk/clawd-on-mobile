@@ -152,6 +152,25 @@
         }));
       }
       panel.appendChild(buildSection(detail ? text.android : text.plugins, [row.element, info.element]));
+      if (!detail && typeof bridge.previewManifest === "function") {
+        const zh = core.state.snapshot?.lang === "zh";
+        const preview = buildSettingRow({
+          label: zh ? "本地插件清单预览" : "Local plugin manifest preview",
+          description: zh ? "查看声明的文本设置项。" : "Inspect declared text settings.",
+        });
+        const previewButton = button(zh ? "选择 JSON" : "Choose JSON", async () => {
+          if (previewButton.disabled || disposed) return;
+          previewButton.disabled = true;
+          try { await bridge.previewManifest(); }
+          catch {
+            preview.descriptionElement.setAttribute("role", "alert");
+            preview.descriptionElement.textContent = zh ? "无法打开预览。" : "Unable to open the preview.";
+          } finally { previewButton.disabled = false; }
+        });
+        previewButton.setAttribute("data-settings-focus-key", "companion-preview-manifest");
+        preview.controlElement.appendChild(previewButton);
+        panel.appendChild(buildSection(zh ? "插件预览" : "Plugin preview", [preview.element]));
+      }
       if (detail && running() && bridge.android) {
         globalThis.renderCompanionLan(panel, core, current, async command => {
           try { accept(await bridge.android(command)); }

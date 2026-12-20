@@ -13,6 +13,7 @@ const { createChat } = require("./host/chat");
 const { createDelivery } = require("./host/delivery");
 const { createMobileQuestions, combinedNotice } = require("./host/mobile-questions");
 const { createManagedCodex } = require("./host/codex-managed");
+const { previewPlugin } = require("./host/plugin-preview");
 const READ = "companion-plugins:snapshot";
 const WRITE = "companion-plugins:set-enabled";
 const CHANGE = "companion-plugins:changed";
@@ -502,6 +503,17 @@ function attach({ ipcMain, getSettingsWindow, profile, secureStorage, readSessio
   try {
     handle(READ, args => {
       if (args.length) throw new Error("Unexpected arguments");
+      return runtime.snapshot();
+    });
+    let previewingManifest = false;
+    handle("companion-plugins:preview-manifest", async args => {
+      if (args.length || previewingManifest) throw Error("Manifest preview unavailable");
+      const owner = target();
+      const frame = owner.mainFrame;
+      const current = () => !closed && target() === owner && owner.mainFrame === frame;
+      previewingManifest = true;
+      try { await previewPlugin(getSettingsWindow(), current); }
+      finally { previewingManifest = false; }
       return runtime.snapshot();
     });
     handle("companion-plugins:android", args => {
