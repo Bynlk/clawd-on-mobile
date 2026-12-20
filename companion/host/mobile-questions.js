@@ -34,7 +34,7 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
     const [row] = summaries({ sessions: rows });
     if (!row) return null;
     let identity = runtime;
-    if (approval && processIdentity) {
+    if (processIdentity) {
       if (snapshot.sessions.some(other => other.id !== entry.sessionId && other.agentId === "claude-code" &&
           (other.rawSessionId === entry.rawSessionId || other.agentPid === runtime.agentPid))) return null;
       const start = processIdentity(runtime);
@@ -42,7 +42,7 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
       identity = JSON.stringify([entry.sessionId, runtime.rawSessionId, runtime.cwd, runtime.platform,
         runtime.claudeConfigDir, runtime.transcriptPath, start]);
     }
-    const generationKey = approval && processIdentity ? entry : runtime;
+    const generationKey = processIdentity ? entry : runtime;
     let generation = generations.get(generationKey);
     if (!generation) {
       generation = { identity, pid: runtime.agentPid, token: randomBytes(16).toString("hex") };

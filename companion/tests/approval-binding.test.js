@@ -798,7 +798,7 @@ test("two remote clients on one entry bind only their own signals and only the f
   assert.equal(b.live(), false);
 });
 
-test("a Windows approval survives a status refresh only for the original verified Claude process", async t => {
+for (const approval of [true, false]) test(`a Windows ${approval ? "approval" : "question"} survives a status refresh only for the original verified Claude process`, async t => {
   for (const change of ["reuse", "exit", "project", "ambiguous", "stable"]) {
     const h = harness();
     const phone = "a".repeat(32);
@@ -816,15 +816,15 @@ test("a Windows approval survives a status refresh only for the original verifie
     let rows = [row];
     const direct = { lease: Symbol() };
     const mobile = createMobileQuestions({ ...h.deps, readSessions: () => ({ sessions: rows }),
-      readRuntime: () => runtime, processIdentity: () => birth, recipient: () => direct, approval: true });
+      readRuntime: () => runtime, processIdentity: () => birth, recipient: () => direct, approval });
     t.after(() => mobile.enable(false));
     mobile.enable(true);
     h.others.push(...mobile.clients());
-    const original = h.start(id, false, { file_path: source });
+    const original = h.start(id, !approval, { file_path: source });
     await turn();
     const [item] = mobile.local();
     assert.equal(await mobile.share(item.id, phone, async () => true, () => true), true);
-    const answer = () => mobile.request({ op: "answerReadApproval", requestId: item.id, deviceId: phone, choice: 1 });
+    const answer = () => mobile.request({ op: approval ? "answerReadApproval" : "answerQuestion", requestId: item.id, deviceId: phone, choice: 1 });
     const saved = runtime;
     runtime = { ...runtime, state: "notification" };
     if (change === "reuse") birth = "134123456789012346";

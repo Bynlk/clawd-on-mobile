@@ -12,7 +12,7 @@ const mode = process.argv[3] ?? "allow";
 const external = process.argv[4] === "--phone";
 assert.equal(process.platform, "win32");
 assert.ok(require("../host/mobile").interfaces().includes(host));
-assert.ok(["allow", "deny"].includes(mode));
+assert.ok(["allow", "deny", "question"].includes(mode));
 const work = path.resolve(__dirname, "../.work");
 const runtime = path.join(work, "runtime-" + SHA);
 const electron = require(path.join(runtime, "node_modules/electron"));

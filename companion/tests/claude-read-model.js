@@ -1,7 +1,11 @@
 "use strict";
 
-function reply(res, body, first, sample, apiCalls) {
-  const block = first ? { type: "tool_use", id: "toolu_isolated_read", name: "Read", input: { file_path: sample } }
+function reply(res, body, first, sample, apiCalls, question = false) {
+  const tool = question ? { type: "tool_use", id: "toolu_isolated_question", name: "AskUserQuestion",
+    input: { questions: [{ header: "Fixture", question: "Which sample?", multiSelect: false,
+      options: [{ label: "Alpha", description: "First sample" }, { label: "Bravo", description: "Second sample" }] }] } }
+    : { type: "tool_use", id: "toolu_isolated_read", name: "Read", input: { file_path: sample } };
+  const block = first ? tool
     : { type: "text", text: "Isolated done" };
   const end = first ? "tool_use" : "end_turn";
   const base = { id: "msg_isolated_" + apiCalls, type: "message", model: "claude-opus-4-6", role: "assistant",

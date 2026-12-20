@@ -32,7 +32,7 @@ function testPhone(file, pin) {
   };
 }
 
-function claude(project, id, url) {
+function claude(project, id, url, tool, prompt) {
   const env = process.env;
   const script = [
     "import subprocess,sys",
@@ -49,7 +49,7 @@ function claude(project, id, url) {
   ].join("\n");
   return spawn(env.CLAWD_TEST_PYTHON, ["-I", "-c", script, env.CLAWD_TEST_CLAUDE, "--session-id", id,
     "--debug-file", path.join(env.HOME, "test-claude.log"),
-    "--tools", "Read", "--strict-mcp-config", "--setting-sources", "user", "Read the synthetic file."], {
+    "--tools", tool, "--strict-mcp-config", "--setting-sources", "user", prompt], {
     windowsHide: true, cwd: project,
     env: { HOME: env.HOME, USERPROFILE: env.HOME, APPDATA: env.HOME, LOCALAPPDATA: env.HOME,
       TEMP: env.HOME, TMP: env.HOME, CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR, SystemRoot: env.SystemRoot,
@@ -63,6 +63,10 @@ function claude(project, id, url) {
 
 module.exports = async function verify({ click, read, profile, root, state, waitFor, mode, external, context }) {
   const file = name => path.join(profile, name);
+  const question = mode === "question";
+  const tool = question ? "AskUserQuestion" : "Read";
+  const prompt = question ? "Ask which sample to use." : "Read the synthetic file.";
+  const rowsKey = question ? "questionRows" : "approvalRows";
   const config = file(".claude");
   assert.equal(config, process.env.CLAUDE_CONFIG_DIR);
   const server = require(path.join(root, "hooks/server-config"));
@@ -92,8 +96,8 @@ module.exports = async function verify({ click, read, profile, root, state, wait
   await waitFor("grant", async () => (await paired()).allowed);
   await press("activity-" + phone.id);
   await waitFor("activity", async () => (await paired()).activity);
-  await press("approvals-enabled");
-  await waitFor("approval authorization", async () => (await read()).approvalsEnabled);
+  await press(question ? "questions-enabled" : "approvals-enabled");
+  await waitFor("authorization", async () => (await read())[question ? "questionsEnabled" : "approvalsEnabled"]);
   if (external) {
     fs.writeFileSync(file("enabled"), "yes");
     await waitFor("anonymous background registration", async () => {
@@ -101,7 +105,7 @@ module.exports = async function verify({ click, read, profile, root, state, wait
       return peer.claudeAlerts && !peer.online;
     });
   } else assert.equal((await request("sync")).ok, true);
-  console.log("Paired, granted and enabled direct approval");
+  console.log("Paired, granted and enabled", tool);
   const project = file("workspace");
   fs.mkdirSync(project);
   const id = randomUUID();
@@ -119,12 +123,17 @@ module.exports = async function verify({ click, read, profile, root, state, wait
     for await (const chunk of req) chunks.push(chunk);
     const raw = Buffer.concat(chunks).toString("utf8");
     const body = JSON.parse(raw);
-    if (!raw.includes("Read the synthetic file.") || !body.tools?.some(tool => tool.name === "Read") ||
+    if (!raw.includes(prompt) || !body.tools?.some(item => item.name === tool) ||
         body.stream !== true) return reply(res, body, false, sample, 0);
     calls++;
-    if (raw.includes("toolu_isolated_read") && raw.includes("tool_result")) { results++; permitted = raw.includes(marker); }
+    const matches = body.messages.flatMap(message => message.content).filter(block =>
+      block?.type === "tool_result" && block.tool_use_id === (question ? "toolu_isolated_question" : "toolu_isolated_read"));
+    for (const result of matches) {
+      results++;
+      permitted = JSON.stringify(result.content).includes(question ? "Bravo" : marker);
+    }
     if (calls === 1) await delay(2500);
-    reply(res, body, calls === 1, sample, calls);
+    reply(res, body, calls === 1, sample, calls, question);
   });
   model.listen(0, "127.0.0.1");
   await once(model, "listening");
@@ -133,7 +142,7 @@ module.exports = async function verify({ click, read, profile, root, state, wait
   require("node:diagnostics_channel").channel("http.server.request.start").subscribe(({ request }) => {
     if (request.method === "POST" && /^\/(state|permission)/.test(request.url)) requests.push(request.url.split("/")[1]);
   });
-  const child = claude(project, id, "http://127.0.0.1:" + model.address().port);
+  const child = claude(project, id, "http://127.0.0.1:" + model.address().port, tool, prompt);
   const closed = once(child, "close");
   child.stderr.resume();
   try {
@@ -159,43 +168,45 @@ module.exports = async function verify({ click, read, profile, root, state, wait
         registered: require(path.join(root, "src/companion/main.js")).approvalClients().length });
       if (trace !== lastState) console.log(trace);
       lastState = trace;
-      if (snapshot.approvalRows?.length) {
-        assert.equal(snapshot.approvalRows.length, 1);
-        item = snapshot.approvalRows[0];
+      if (snapshot[rowsKey]?.length) {
+        assert.equal(snapshot[rowsKey].length, 1);
+        item = snapshot[rowsKey][0];
         break;
       }
       await delay(600);
     }
     if (!item) {
       console.error("No mobile card", { calls, results, targets: (await read()).targets?.length });
-      throw Error("Expected a live desktop approval");
+      throw Error("Expected a live desktop " + tool + " request");
     }
-    assert.equal(item.question, "sample.txt");
+    assert.equal(item.question, question ? "Which sample?" : "sample.txt");
     dialog.showMessageBox = async (_win, options) => {
       assert.equal(options.defaultId, 0);
       assert.equal(options.cancelId, 0);
-      assert.ok(options.detail.includes(phone.code) && options.detail.includes("Read · sample.txt"));
+      assert.ok(options.detail.includes(phone.code) && options.detail.includes(question ? "Which sample?" : "Read · sample.txt"));
       reviewed++;
       return { response: 1 };
     };
-    await press("approval-" + phone.id + "-" + item.id);
-    await waitFor("share", async () => reviewed === 1 && !(await read()).approvalRows.length);
-    console.log("Full desktop confirmed the intended phone and file");
+    await press((question ? "question-" : "approval-") + phone.id + "-" + item.id);
+    await waitFor("share", async () => reviewed === 1 && !(await read())[rowsKey].length);
+    console.log("Full desktop confirmed the intended phone and", tool);
     fs.writeFileSync(file("shared"), "yes");
     assert.equal(results, 0);
     if (request) {
-      const list = await request("readApprovals");
+      const list = await request(question ? "questions" : "readApprovals");
       assert.equal(list.items?.length, 1);
-      assert.equal(list.items[0].path, "sample.txt");
+      if (question) assert.equal(list.items[0].options[1].label, "Bravo");
+      else assert.equal(list.items[0].path, "sample.txt");
       const answer = { requestId: list.items[0].id, choice: mode === "allow" ? 0 : 1 };
-      assert.equal((await request("answerReadApproval", answer)).status, "accepted");
-      assert.equal((await request("answerReadApproval", answer)).ok, false);
+      const operation = question ? "answerQuestion" : "answerReadApproval";
+      assert.equal((await request(operation, answer)).status, "accepted");
+      assert.equal((await request(operation, answer)).ok, false);
     }
     await waitFor("original terminal result", () => results > 0);
     await delay(1200);
     process.kill(pid, 0);
     assert.equal(results, 1);
-    assert.equal(permitted, mode === "allow");
+    assert.equal(permitted, mode !== "deny");
     assert.equal(reviewed, 1);
     fs.writeFileSync(file("decision-ok"), mode);
     console.log("Verified one result in original live Claude process");
