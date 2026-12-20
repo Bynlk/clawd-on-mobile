@@ -314,8 +314,10 @@ test("renew and activate preserve current account state while each owner refresh
     await check(load(name));
   }
   await assert.rejects(cert("renew"));
+  await assert.rejects(cert("renew-if-due"));
   assert.deepEqual((await cert("status")).current, old);
   await f.service.close();
+  assert.deepEqual(await cert("renew-if-due"), { renewed: false, current: old });
   const next = await cert("renew");
   assert.equal(next.previous, old.fingerprint);
   assert.notEqual(next.current.fingerprint, old.fingerprint);
@@ -358,6 +360,58 @@ test("renew and activate preserve current account state while each owner refresh
   assert.deepEqual((await cert("activate", next.current.fingerprint)).current, next.current);
 });
 
+test("scheduled maintenance rejects clock skew, renews a due certificate once and keeps owner access", async t => {
+  const { forge } = require("../plugins/android/lan-deps");
+  const f = await fixture(t);
+  const owner = await f.enroll(f.bootstrap(), "Owner");
+  await f.service.close();
+  const run = (...args) => promisify(execFile)(process.execPath,
+    [require.resolve("../relay/manager"), args[0], f.dir, ...args.slice(1)], { timeout: 10000 });
+  const file = path.join(f.dir, "relay.pem");
+  const cert = forge.pki.certificateFromPem(fs.readFileSync(file, "utf8"));
+  const secret = forge.pki.privateKeyFromPem(fs.readFileSync(path.join(f.dir, "relay.key"), "utf8"));
+  const write = days => {
+    cert.validity.notBefore = new Date(Date.now() + days * 86400000);
+    cert.validity.notAfter = new Date(Date.now() + 13 * 86400000);
+    cert.sign(secret, forge.md.sha256.create());
+    fs.writeFileSync(file, forge.pki.certificateToPem(cert));
+  };
+  write(1);
+  await assert.rejects(run("renew-if-due"));
+  write(-1);
+  await assert.rejects(run("serve-renew", "65536"));
+  const old = JSON.parse((await run("status")).stdout).current;
+  assert.equal(old.status, "due");
+  const probe = net.createServer().listen(0, host);
+  await once(probe, "listening");
+  const port = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  const child = require("node:child_process").spawn(process.execPath,
+    [require.resolve("../relay/manager"), "serve-renew", f.dir, String(port)], { windowsHide: true });
+  const exited = once(child, "exit");
+  let output = "";
+  try {
+    const signal = AbortSignal.timeout(10000);
+    while (!output.includes("Management on")) {
+      const data = await Promise.race([once(child.stdout, "data", { signal }), exited]);
+      assert.ok(Buffer.isBuffer(data[0]), "manager exited before listening");
+      output += data[0];
+    }
+    const active = await request(port, owner, { op: "list" });
+    assert.equal(active.fingerprint, JSON.parse(output.split("\n")[0]).current.fingerprint);
+  } finally {
+    child.kill();
+    await exited;
+  }
+  const next = JSON.parse(output.split("\n")[0]);
+  assert.equal(next.renewed, true);
+  assert.equal(next.previous, old.fingerprint);
+  assert.equal(next.current.status, "valid");
+  assert.deepEqual(JSON.parse((await run("renew-if-due")).stdout), { renewed: false, current: next.current });
+  await f.start();
+  assert.equal((await f.call(owner, "list")).fingerprint, next.current.fingerprint);
+});
+
 test("managed renewal recovers from expiry and refuses wrong keys, mismatched identity or expired rollback", async t => {
   const { rotateCertificate, certificateStatus } = require("../relay/managed-cert");
   const { forge } = require("../plugins/android/lan-deps");
@@ -380,7 +434,8 @@ test("managed renewal recovers from expiry and refuses wrong keys, mismatched id
   await assert.rejects(rotateCertificate(f.dir));
   assert.deepEqual(fs.readFileSync(file("manager.json")), original);
   fs.writeFileSync(file("revocations/identity"), identity);
-  const next = await rotateCertificate(f.dir);
+  const next = await rotateCertificate(f.dir, undefined, { ifDue: true });
+  assert.equal(next.renewed, true);
   assert.equal(next.current.status, "valid");
   await assert.rejects(rotateCertificate(f.dir, old.fingerprint), /Inactive/);
   await f.start();

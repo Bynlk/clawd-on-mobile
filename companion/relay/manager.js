@@ -132,6 +132,11 @@ async function startManager(directory, port = 8444, { now = Date.now } = {}) {
 }
 
 async function main(args) {
+  const maintain = () => rotateCertificate(args[1], undefined, { ifDue: true });
+  if (args.length === 2 && args[0] === "renew-if-due") {
+    console.log(JSON.stringify(await maintain(), null, 2));
+    return;
+  }
   if (args.length === 2 && args[0] === "status") {
     console.log(JSON.stringify(certificateStatus(args[1]), null, 2));
     return;
@@ -145,13 +150,20 @@ async function main(args) {
     console.log("Managed relay initialized");
     return;
   }
-  if (args[0] !== "serve" || ![2, 3].includes(args.length) || !/^[1-9][0-9]{0,4}$/.test(args[2] ?? "8444")) {
+  const port = Number(args[2] ?? 8444);
+  if (!["serve", "serve-renew"].includes(args[0]) || ![2, 3].includes(args.length) ||
+      !/^[1-9][0-9]{0,4}$/.test(args[2] ?? "8444") || !validPort(port)) {
     console.error("Usage: node companion/relay/manager.js init <new-directory> <private-ip> <relay-port> | " +
-      "serve <directory> [management-port] | status <directory> | renew <directory> | activate <directory> <fingerprint>");
+      "serve|serve-renew <directory> [management-port] | status <directory> | renew|renew-if-due <directory> | activate <directory> <fingerprint>");
     process.exitCode = 2;
     return;
   }
-  const service = await startManager(args[1], Number(args[2] ?? 8444));
+  if (args[0] === "serve-renew") {
+    const result = await maintain();
+    console.log(JSON.stringify(result));
+    if (result.renewed) console.log("Certificate changed. Verify the fingerprint and refresh both endpoint profiles.");
+  }
+  const service = await startManager(args[1], port);
   process.once("SIGINT", service.close);
   process.once("SIGTERM", service.close);
   console.log("Management on http://127.0.0.1:" + service.port);

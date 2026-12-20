@@ -81,7 +81,7 @@ function write(dir, name, data) {
   fs.writeFileSync(path.join(dir, name), data, { flag: "wx", mode: 0o600, flush: true });
 }
 
-async function rotateCertificate(directory, target) {
+async function rotateCertificate(directory, target, { ifDue = false } = {}) {
   const dir = path.resolve(directory);
   const config = managedConfig(dir);
   // Keep the account-store lock until the single configuration switch is complete.
@@ -93,6 +93,11 @@ async function rotateCertificate(directory, target) {
     };
     checkCurrent();
     const previous = material(dir, config);
+    if (ifDue) {
+      const current = describe(previous);
+      if (target !== undefined || current.status === "not yet valid") throw Error("Check certificate and clock");
+      if (current.status === "valid") return { renewed: false, current };
+    }
     let tls;
     if (target === undefined) {
       const { key, cert } = require("./private-start").certificate(config.listen.host);
@@ -113,7 +118,7 @@ async function rotateCertificate(directory, target) {
     const tmp = ".manager-" + randomBytes(16).toString("hex") + ".tmp";
     write(dir, tmp, JSON.stringify(next, null, 2) + "\n");
     fs.renameSync(path.join(dir, tmp), path.join(dir, "manager.json"));
-    return { previous: previous.id, current: describe(candidate) };
+    return { ...(ifDue ? { renewed: true } : {}), previous: previous.id, current: describe(candidate) };
   } finally { db.close(); }
 }
 
