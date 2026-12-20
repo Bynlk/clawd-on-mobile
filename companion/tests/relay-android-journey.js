@@ -59,6 +59,22 @@ async function startNative(dir, resources) {
     LOCALAPPDATA: root, TEMP: tmp, TMP: tmp, HTTP_PROXY: "http://127.0.0.1:1",
     HTTPS_PROXY: "http://127.0.0.1:1", ALL_PROXY: "http://127.0.0.1:1",
     NO_PROXY: "127.0.0.1", OPENAI_BASE_URL: base + "/v1" };
+  const delivery = createDelivery({
+    upstream: path.join(__dirname, "../.work/base/src"),
+    queueOptions: { executableCandidates: [executable], env, homeDir: root,
+      execFile(command, args, options, callback) { return execFile(command, args, { ...options, cwd, env }, callback); } },
+  });
+  if (process.argv.includes("--terminal")) {
+    const terminal = await require("./codex-terminal-fixture").startCodexTerminal({
+      executable, cwd, home, env, initialReply: "native first reply", control: resources,
+    });
+    const { target, history, alive, until } = terminal;
+    const proof = await delivery.bind(target, [target]);
+    if (!proof) throw Error("Native terminal could not be bound");
+    return { target, history, delivery, proof, answer, alive,
+      second: () => until(async () => (await history.page(target)).messages.some(m => m.text === answer),
+        "Terminal did not record the mobile reply") };
+  }
   const child = resources.child = spawn(executable, ["app-server", "--stdio"], { cwd, env, windowsHide: true });
   await once(child, "spawn");
   child.stderr.resume();
@@ -97,15 +113,13 @@ async function startNative(dir, resources) {
   target.transcriptPath = await history.resolve(target);
   const metadata = JSON.parse(fs.readFileSync(target.transcriptPath, "utf8").split("\n")[0]).payload;
   target.codexOriginator = metadata.originator;
-  const delivery = createDelivery({
-    upstream: path.join(__dirname, "../.work/base/src"),
-    queueOptions: { executableCandidates: [executable], env, homeDir: root,
-      execFile(command, args, options, callback) { return execFile(command, args, { ...options, cwd, env }, callback); } },
-  });
   const proof = await delivery.bind(target, [target]);
   if (!proof) throw Error("Native thread could not be bound");
-  return { target, history, delivery, proof, answer, child, waitFor,
-    completed: item => completed(item) && item.params.turn.id !== first.params.turn.id };
+  return { target, history, delivery, proof, answer, alive: () => child.exitCode === null,
+    async second() {
+      const result = await waitFor(item => completed(item) && item.params.turn.id !== first.params.turn.id, "mobile turn");
+      if (result.params.turn.status !== "completed") throw Error("Native second turn failed");
+    } };
 }
 
 function cleanProfiles(dir) {
@@ -182,7 +196,7 @@ async function main(address) {
         counts.sends++;
         if (native) {
           sending = nativeFixture.delivery.send(nativeFixture.target, [nativeFixture.target], nativeFixture.proof,
-            input.text, async () => nativeFixture.child.exitCode === null);
+            input.text, async () => nativeFixture.alive());
         }
         return { ok: true, status: "unknown" };
       }
@@ -190,8 +204,7 @@ async function main(address) {
         counts.checks++;
         const status = native ? await sending : "queued";
         if (native && status === "queued") {
-          const second = await nativeFixture.waitFor(nativeFixture.completed, "mobile turn");
-          if (second.params.turn.status !== "completed") throw Error("Native second turn failed");
+          await nativeFixture.second();
           const page = await nativeFixture.history.page(nativeFixture.target);
           const replies = page.messages.filter(message => message.role === "assistant" && message.text === nativeFixture.answer);
           const requests = page.messages.filter(message => message.role === "user" && message.text === "TestMobile");
@@ -282,6 +295,7 @@ async function main(address) {
     stop?.();
     await Promise.allSettled([relay?.close(), lan.stop()]);
     resources.child?.kill();
+    await resources.stop?.();
     resources.api?.close();
     resources.api?.closeAllConnections();
     for (const name of ["pair.gif", "route.json", "lan.json"]) fs.rmSync(file(name), { force: true });
