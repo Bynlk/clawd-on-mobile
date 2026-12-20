@@ -102,3 +102,7 @@ node --test companion/tests/claude-delivery.test.js
 本地预检说明
 
 在已取得候选提交对象后运行 `node companion/build/preflight.js <完整提交 ID>`。输出当前固定提交、候选提交、相关变更路径与锚点结果。结构检查无法替代完整构建与回归。该入口不更新固定提交，也不操作远端。
+
+本地体验包核对
+
+先用 Android build-tools 的 apksigner 校验签名，确认完整桌面入口已通过隔离启动。运行 `node companion/preview-artifact.js record <apk>`，将 JSON 输出保存为 UTF-8 文件。运行 `node companion/preview-artifact.js verify <apk> <record.json>` 可复查 APK 内容、项目提交、固定上游和桌面源码键。该记录用于检查文件和当前工作区是否相符，不能证明 APK 的构建来源或替代签名验证。
