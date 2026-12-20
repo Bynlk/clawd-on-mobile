@@ -19,4 +19,8 @@
     <string name="background_alert_blocked">Allow Clawd notifications and its background alert categories in system settings.</string>
     <string name="background_alert_pair_first">Pair a computer and allow sharing of its work status first.</string>
     <string name="background_alert_failed">Background alerts could not start. Open Clawd and try again.</string>
+    <string name="alert_status_blocked">Turn on “Background alerts status” in Android settings to run background checks.</string>
+    <string name="alert_events_blocked">Turn on background session alerts in Android settings to receive reminders.</string>
+    <string name="alert_channels_unknown">Unable to check notification categories. Check Clawd Mobile in Android notification settings.</string>
+    <string name="alert_settings_failed">Open Android Settings → Apps → Clawd Mobile → Notifications to check access.</string>
 </resources>

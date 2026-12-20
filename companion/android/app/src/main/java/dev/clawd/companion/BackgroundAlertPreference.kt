@@ -43,13 +43,13 @@ internal fun BackgroundAlertPreference(hasPeers: Boolean) {
     val decisions by BackgroundAlertsRuntime.decisions.collectAsState()
     val claude by BackgroundAlertsRuntime.claudeAlerts.collectAsState()
     var permission by remember(context) { mutableStateOf(backgroundAlertPermission(context)) }
-    var channels by remember(context) { mutableStateOf(backgroundAlertChannels(context)) }
+    var channel by remember(context) { mutableStateOf(alertChannelAccess(context)) }
     var askable by remember(context) { mutableStateOf(permissionMissing(context)) }
     var requesting by remember { mutableStateOf(false) }
     var actionFailed by remember { mutableStateOf(false) }
     fun refresh() {
         permission = backgroundAlertPermission(context)
-        channels = backgroundAlertChannels(context)
+        channel = alertChannelAccess(context)
         askable = permissionMissing(context)
     }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -64,8 +64,12 @@ internal fun BackgroundAlertPreference(hasPeers: Boolean) {
     val active = run == BackgroundAlertRun.On || run == BackgroundAlertRun.Starting
     val heading = if (active) R.string.background_alert_running else R.string.background_alert_title
     val status = when {
-        actionFailed || run == BackgroundAlertRun.Failed -> R.string.background_alert_failed
-        !permission || !channels -> R.string.background_alert_blocked
+        actionFailed -> R.string.alert_settings_failed
+        !permission -> R.string.background_alert_blocked
+        channel == AlertChannelAccess.StatusBlocked -> R.string.alert_status_blocked
+        channel == AlertChannelAccess.AlertsBlocked -> R.string.alert_events_blocked
+        channel == AlertChannelAccess.Unknown -> R.string.alert_channels_unknown
+        run == BackgroundAlertRun.Failed -> R.string.background_alert_failed
         !hasPeers -> R.string.background_alert_pair_first
         else -> null
     }
@@ -97,7 +101,8 @@ internal fun BackgroundAlertPreference(hasPeers: Boolean) {
                             try { request.launch(Manifest.permission.POST_NOTIFICATIONS) }
                             catch (_: RuntimeException) { requesting = false; actionFailed = true }
                         }
-                        !permission || !channels -> actionFailed = !openNotificationSettings(context, channel = false)
+                        !permission || channel != AlertChannelAccess.Ready ->
+                            actionFailed = !openNotificationCategory(context, if (permission) channel.blockedId else null)
                         hasPeers -> startBackgroundAlerts(context)
                     }
                 },
@@ -107,7 +112,7 @@ internal fun BackgroundAlertPreference(hasPeers: Boolean) {
                 val label = when {
                     active -> R.string.background_alert_stop
                     askable -> R.string.background_alert_grant
-                    !permission || !channels -> R.string.background_alert_settings
+                    !permission || channel != AlertChannelAccess.Ready -> R.string.background_alert_settings
                     else -> R.string.background_alert_start
                 }
                 Text(stringResource(label))

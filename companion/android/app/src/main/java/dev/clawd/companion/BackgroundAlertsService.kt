@@ -79,14 +79,26 @@ internal fun backgroundAlertPermission(context: Context): Boolean = runCatching 
         NotificationManagerCompat.from(context).areNotificationsEnabled()
 }.getOrDefault(false)
 
-internal fun backgroundAlertChannels(context: Context): Boolean = runCatching {
-    Build.VERSION.SDK_INT < 26 || run {
+internal enum class AlertChannelAccess(val blockedId: String? = null) {
+    Ready, StatusBlocked(BACKGROUND_STATUS_CHANNEL), AlertsBlocked(BACKGROUND_ALERT_CHANNEL), Unknown
+}
+
+internal fun alertChannelAccess(context: Context): AlertChannelAccess {
+    if (Build.VERSION.SDK_INT < 26) return AlertChannelAccess.Ready
+    return try {
         val manager = checkNotNull(context.getSystemService(NotificationManager::class.java))
-        listOf(BACKGROUND_STATUS_CHANNEL, BACKGROUND_ALERT_CHANNEL).all {
-            manager.getNotificationChannel(it)?.importance != NotificationManager.IMPORTANCE_NONE
+        fun blocked(id: String) = manager.getNotificationChannel(id)?.importance == NotificationManager.IMPORTANCE_NONE
+        when {
+            blocked(BACKGROUND_STATUS_CHANNEL) -> AlertChannelAccess.StatusBlocked
+            blocked(BACKGROUND_ALERT_CHANNEL) -> AlertChannelAccess.AlertsBlocked
+            else -> AlertChannelAccess.Ready
         }
+    } catch (_: RuntimeException) {
+        AlertChannelAccess.Unknown
     }
-}.getOrDefault(false)
+}
+
+private fun backgroundAlertChannels(context: Context) = alertChannelAccess(context) == AlertChannelAccess.Ready
 
 internal fun startBackgroundAlerts(context: Context) {
     if (!BackgroundAlertsRuntime.visibility.value.open || BackgroundAlertsRuntime.run.value in

@@ -88,6 +88,22 @@ class NotificationProbeSmoke {
         assertEquals(setOf(Settings.EXTRA_APP_PACKAGE, Settings.EXTRA_CHANNEL_ID), intent.extras!!.keySet())
     }
 
+    @Test fun backgroundChannelsAreInspectedIndependentlyAndOpenTheirOwnSettings() {
+        val context = ProbeContext(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        assertEquals(AlertChannelAccess.Ready, alertChannelAccess(context))
+        assertNull(manager.getNotificationChannel(BACKGROUND_STATUS_CHANNEL))
+        for (state in listOf(AlertChannelAccess.AlertsBlocked, AlertChannelAccess.StatusBlocked)) {
+            val id = requireNotNull(state.blockedId)
+            manager.createNotificationChannel(android.app.NotificationChannel(id, id, NotificationManager.IMPORTANCE_NONE))
+            val observed = alertChannelAccess(context)
+            assertEquals(state, observed)
+            assertTrue(openNotificationCategory(context, observed.blockedId))
+            assertEquals(id, context.attempts.last().getStringExtra(Settings.EXTRA_CHANNEL_ID))
+        }
+        assertTrue(manager.activeNotifications.isEmpty())
+    }
+
     @Test fun missingDestinationsFallBackInOrderAndReportFailure() {
         val context = ProbeContext(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
         assertTrue(openNotificationSettings(context, true))

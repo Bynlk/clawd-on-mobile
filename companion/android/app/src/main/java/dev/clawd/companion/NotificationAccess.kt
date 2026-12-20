@@ -45,7 +45,10 @@ internal fun channelAccessFor(importance: Int?) = when (importance) {
     else -> NotificationAccess.Unknown
 }
 
-internal fun openNotificationSettings(context: Context, channel: Boolean): Boolean {
+internal fun openNotificationSettings(context: Context, channel: Boolean): Boolean =
+    openNotificationCategory(context, if (channel) PET_NOTIFICATION_CHANNEL else null)
+
+internal fun openNotificationCategory(context: Context, channelId: String?): Boolean {
     val app = context.packageName
     fun launch(intent: Intent): Boolean = try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -55,9 +58,9 @@ internal fun openNotificationSettings(context: Context, channel: Boolean): Boole
     }
 
     if (Build.VERSION.SDK_INT >= 26) {
-        if (channel && launch(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+        if (channelId != null && launch(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, app)
-                .putExtra(Settings.EXTRA_CHANNEL_ID, PET_NOTIFICATION_CHANNEL))) return true
+                .putExtra(Settings.EXTRA_CHANNEL_ID, channelId))) return true
         if (launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, app))) return true
     }

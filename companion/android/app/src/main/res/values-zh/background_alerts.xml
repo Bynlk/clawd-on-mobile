@@ -19,4 +19,8 @@
     <string name="background_alert_blocked">请在系统设置中允许 Clawd 通知，并开启后台提醒相关类别。</string>
     <string name="background_alert_pair_first">请先配对电脑并允许共享工作状态。</string>
     <string name="background_alert_failed">后台提醒启动失败。请打开 Clawd 后重试。</string>
+    <string name="alert_status_blocked">请在系统设置中开启“后台提醒运行状态”，以便运行后台检查。</string>
+    <string name="alert_events_blocked">请在系统设置中开启“后台会话提醒”，以便收到新提醒。</string>
+    <string name="alert_channels_unknown">无法确认通知类别，请在系统通知设置中检查 Clawd Mobile。</string>
+    <string name="alert_settings_failed">请前往系统设置 → 应用 → Clawd Mobile → 通知，检查通知权限和类别。</string>
 </resources>
