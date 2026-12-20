@@ -66,8 +66,11 @@ function createMobileQuestions({ pending, isPermissionEntryLive, readSessions, r
       grants.clear();
       return;
     }
-    if (!inbox) inbox = createApprovalInbox({ pending, isPermissionEntryLive, targetOf, grantOf, onChange,
-      describeApproval: approval ? entry => explainRead(entry, readRuntime(entry.sessionId)) : undefined });
+    if (!inbox) {
+      const versions = new WeakMap();
+      inbox = createApprovalInbox({ pending, isPermissionEntryLive, targetOf, grantOf, onChange,
+        describeApproval: approval ? entry => explainRead(entry, readRuntime(entry.sessionId), versions) : undefined });
+    }
   }
 
   function clients() {

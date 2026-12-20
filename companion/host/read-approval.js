@@ -7,7 +7,7 @@ const segment = /^[\p{L}\p{N}][\p{L}\p{N} _.-]*$/u;
 const sensitive = /^(?:id_rsa|credentials?|secrets?)(?:[._ -]|$)|\.(?:pem|key|p12|pfx|jks)$/i;
 const samePath = (a, b) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 
-function explainRead(entry, runtime) {
+function explainRead(entry, runtime, versions) {
   const input = entry.toolInput;
   const file = input?.file_path;
   const cwd = runtime?.cwd;
@@ -26,8 +26,16 @@ function explainRead(entry, runtime) {
   if (!relative || relative.length > 240 || path.isAbsolute(relative) ||
     parts.some(part => !segment.test(part) || sensitive.test(part))) return null;
   try {
-    if (!samePath(fs.realpathSync.native(root), root) || !samePath(fs.realpathSync.native(target), target) ||
-      !fs.lstatSync(target).isFile()) return null;
+    if (!samePath(fs.realpathSync.native(root), root) || !samePath(fs.realpathSync.native(target), target)) return null;
+    const stat = fs.lstatSync(target, { bigint: true });
+    if (!stat.isFile()) return null;
+    if (versions) {
+      // A display path alone cannot distinguish a save or replacement while
+      // the desktop confirmation or mobile card is open. Keep metadata local.
+      const version = [target, stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join("\0");
+      if (versions.has(entry) && versions.get(entry) !== version) return null;
+      versions.set(entry, version);
+    }
   } catch { return null; }
   return { tool: "Read", detail: parts.join("/") };
 }

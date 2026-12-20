@@ -392,6 +392,48 @@ test("a form requires all answers and preserves the original questions in a sing
   assert.deepEqual(upstreamDecision(original).updatedInput.answers, { "same question": "B", "Second question": "Red, Green, 追加" });
 });
 
+test("a changed file requires a fresh read request even when the relative path stays the same", async t => {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "clawd-read-version-")));
+  const file = path.join(dir, "source.txt");
+  const other = path.join(dir, "prior.txt");
+  fs.writeFileSync(file, "initial");
+  t.after(() => {
+    for (const name of [file, other]) fs.rmSync(name, { force: true });
+    fs.rmdirSync(dir);
+  });
+  const h = harness();
+  const id = "00000000-0000-0000-0000-000000000012";
+  const row = { id, rawSessionId: id, agentId: "claude-code", cwd: dir, agentPid: 12, pidReachable: true };
+  const phone = "b".repeat(32);
+  const device = { lease: Symbol() };
+  const approvals = createMobileQuestions({ ...h.deps, approval: true,
+    readSessions: () => ({ sessions: [row] }), readRuntime: () => row, recipient: () => device });
+  t.after(() => approvals.enable(false));
+  approvals.enable(true);
+  h.others.push(...approvals.clients());
+  const start = async () => {
+    const pending = h.start(id, false, { file_path: file });
+    await turn();
+    const [card] = approvals.local();
+    return { pending, share: confirm => approvals.share(card.id, phone, confirm, () => true),
+      answer: () => approvals.request({ op: "answerReadApproval", requestId: card.id, deviceId: phone, choice: 0 }) };
+  };
+  const first = await start();
+  assert.equal(await first.share(async () => { fs.appendFileSync(file, " edited"); return true; }), false);
+  assert.equal(first.pending.replies.length, 0);
+  const second = await start();
+  assert.equal(await second.share(async () => true), true);
+  fs.renameSync(file, other);
+  fs.writeFileSync(file, "initial edited");
+  assert.equal(second.answer().ok, false);
+  assert.equal(second.pending.replies.length, 0);
+  const third = await start();
+  assert.equal(await third.share(async () => true), true);
+  assert.equal(third.answer().status, "accepted");
+  await turn();
+  assert.equal(upstreamDecision(third.pending).behavior, "allow");
+});
+
 test("independent file-read approval binds to the desktop, file and one explicitly selected phone", async t => {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "clawd-local-read-")));
   const source = path.join(dir, "source.txt");
