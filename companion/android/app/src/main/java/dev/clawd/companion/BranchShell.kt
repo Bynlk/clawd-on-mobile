@@ -7,6 +7,8 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -309,7 +311,18 @@ internal fun SessionWorkspace(
         }
         val snapshot = devices()
         val sessions = visibleSessions(snapshot)
-        val coverage = remember(snapshot) { sessionCoverage(snapshot) }
+        val coverageClock = produceState(System.currentTimeMillis(), lifecycle, snapshot) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                if (snapshot.none { it.status == LanStatus.Online && it.allowed && it.summaryReadAtMillis != null }) {
+                    return@repeatOnLifecycle
+                }
+                while (true) {
+                    value = System.currentTimeMillis()
+                    delay(5_000L)
+                }
+            }
+        }.value
+        val coverage = remember(snapshot, coverageClock) { sessionCoverage(snapshot, System.currentTimeMillis()) }
         val attentionCount = globalAttentionCount ?: remember(snapshot) { navigationAttentionCount(snapshot) }
         val opened = selection.detail
         SideEffect { reportProtected(opened != null) }

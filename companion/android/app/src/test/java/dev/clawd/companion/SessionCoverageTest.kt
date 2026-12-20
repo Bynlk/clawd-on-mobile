@@ -13,6 +13,17 @@ class SessionCoverageTest {
     private val joining = LanDevice("b", "Studio", "same")
     private val lost = joining.copy(id = "c", status = LanStatus.Offline, transportLost = true)
 
+    @Test fun delayedSummaryRequiresAnAuthorizedUniqueOnlineSource() {
+        val old = online.copy(summaryReadAtMillis = 3000)
+        assertNull(sessionCoverage(listOf(old), 62_999))
+        assertEquals(SessionCoverage(0, 0, 1), sessionCoverage(listOf(old), 63_000))
+        assertEquals(SessionCoverage(1, 1, 1), sessionCoverage(listOf(old, joining, lost), 63_000))
+        assertNull(sessionCoverage(listOf(old), 2999))
+        assertNull(sessionCoverage(listOf(old, old), 63_000))
+        assertNull(sessionCoverage(listOf(old.copy(allowed = false)), 63_000))
+        assertNull(sessionCoverage(listOf(old.copy(summaryReadAtMillis = 62_999)), 63_000))
+    }
+
     @Test fun rescanConsumesDenialBeforeAddressWriteAndPreservesItAcrossEitherOutcome() = runBlocking {
         val old = LanCredentials("old", 1, "b", "Studio", "test")
         val next = LanCredentials("new", 1, "b", "Studio", "test")

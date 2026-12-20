@@ -205,7 +205,7 @@ internal fun SessionBrowser(
             BrowserBanner(
                 count = rows.size,
                 filtering = filtering,
-                partialEmpty = feed?.coverage != null && sessions.isEmpty(),
+                partialEmpty = feed?.coverage?.let { it.connecting + it.offline > 0 } == true && sessions.isEmpty(),
                 onDevices = onDevices,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -37,6 +37,44 @@ class SessionCoverageSmoke {
     private val hint = hasTestTag("session-coverage")
     private val coverageDevices = hasTestTag("session-coverage-devices")
 
+    @Test fun delayedSummaryShowsOnSessionsAndClearsAfterRefresh() {
+        val activity = compose.activity
+        val peer = peers.first()
+        val originalTime = System.currentTimeMillis()
+        android.os.SystemClock.setCurrentTimeMillis(100_000L)
+        val staleAt = System.currentTimeMillis() - 61_000L
+        assertTrue("The fixture needs a positive stale timestamp", staleAt > 0L)
+        val readTime = java.util.concurrent.atomic.AtomicLong(staleAt)
+        val lan = LanController(activity.application, activity.lifecycleScope,
+            loadPeers = { listOf(peer) }, receiptLedger = ReceiptLedger(TestReceipts()),
+            syncPeer = { it.device(LanStatus.Online).copy(allowed = true) },
+            summaryClock = readTime::get)
+        try {
+            awaitMain { lan.pairingLoad == PairingLoad.Ready }
+            val prefs = Preferences(activity)
+            val pets = PetLibrary(activity.application, activity.lifecycleScope)
+            compose.setContent {
+                CompositionLocalProvider(LocalPetLibrary provides pets) {
+                    MaterialTheme { BranchApp(prefs, lan) }
+                }
+            }
+            compose.runOnIdle { lan.start() }
+            awaitMain { lan.devices.singleOrNull()?.summaryReadAtMillis == staleAt }
+            compose.runOnIdle {
+                assertEquals(SessionCoverage(0, 0, 1), sessionCoverage(lan.devices, System.currentTimeMillis()))
+            }
+            scroll(hint).assertIsDisplayed()
+            val refreshedAt = System.currentTimeMillis()
+            readTime.set(refreshedAt)
+            compose.runOnIdle { lan.refresh() }
+            awaitMain { lan.devices.singleOrNull()?.summaryReadAtMillis == refreshedAt }
+            compose.onNode(hint).assertDoesNotExist()
+        } finally {
+            compose.runOnIdle { lan.stop() }
+            android.os.SystemClock.setCurrentTimeMillis(originalTime)
+        }
+    }
+
     @Test fun emptyAuthorizationPartialRecoveryAndFilteredAnchorStayIndependent() {
         val (a, b, c) = peers.map { it.pin }
         val roster = List(32) { index ->

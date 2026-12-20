@@ -2,6 +2,11 @@
     <string name="session_coverage_title">Some sessions may be missing</string>
     <string name="session_coverage_empty">Some computers aren’t connected</string>
     <string name="session_coverage_devices">View devices</string>
+    <string name="session_coverage_delayed_title">Session summaries may be out of date</string>
+    <plurals name="session_coverage_delayed">
+        <item quantity="one">Updates delayed from %1$d computer</item>
+        <item quantity="other">Updates delayed from %1$d computers</item>
+    </plurals>
     <plurals name="session_coverage_connecting">
         <item quantity="one">%1$d computer connecting</item>
         <item quantity="other">%1$d computers connecting</item>

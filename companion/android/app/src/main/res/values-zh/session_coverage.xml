@@ -2,6 +2,10 @@
     <string name="session_coverage_title">会话列表可能不完整</string>
     <string name="session_coverage_empty">部分电脑未连通</string>
     <string name="session_coverage_devices">查看设备</string>
+    <string name="session_coverage_delayed_title">会话摘要可能已过时</string>
+    <plurals name="session_coverage_delayed">
+        <item quantity="other">%1$d 台电脑的摘要更新延迟</item>
+    </plurals>
     <plurals name="session_coverage_connecting">
         <item quantity="other">%1$d 台电脑正在连接</item>
     </plurals>
