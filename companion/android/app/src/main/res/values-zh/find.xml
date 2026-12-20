@@ -1,0 +1,8 @@
+<resources>
+    <string name="clear_query">清空搜索文字</string>
+    <string name="find_loaded">搜索已加载消息</string>
+    <string name="find_match">匹配消息</string>
+    <string name="find_count">%1$d / %2$d</string>
+    <string name="find_older">更早的匹配消息</string>
+    <string name="find_newer">更新的匹配消息</string>
+</resources>

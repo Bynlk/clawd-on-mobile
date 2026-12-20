@@ -25,7 +25,12 @@ private fun activityLabel(value: ActivityFilter): Int = when (value) {
 }
 
 @Composable
-internal fun ActivityFilterPicker(selected: ActivityFilter, onSelect: (ActivityFilter) -> Unit) {
+internal fun ActivityFilterPicker(
+    selected: ActivityFilter,
+    candidates: List<SessionRow>,
+    attentionOnly: Boolean,
+    onSelect: (ActivityFilter) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     OutlinedButton(
         onClick = { open = true },
@@ -58,6 +63,8 @@ internal fun ActivityFilterPicker(selected: ActivityFilter, onSelect: (ActivityF
                             ) {
                                 RadioButton(selected = value == selected, onClick = null)
                                 Text(stringResource(activityLabel(value)), modifier = Modifier.weight(1f))
+                                val count = candidates.count { value.matches(it.activity) && (!attentionOnly || it.needsAttention) }
+                                Text(count.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }

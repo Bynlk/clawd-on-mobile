@@ -1,0 +1,8 @@
+<resources>
+    <string name="clear_query">Clear search text</string>
+    <string name="find_loaded">Search loaded messages</string>
+    <string name="find_match">Matching message</string>
+    <string name="find_count">%1$d of %2$d</string>
+    <string name="find_older">Older match</string>
+    <string name="find_newer">Newer match</string>
+</resources>

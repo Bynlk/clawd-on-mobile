@@ -129,10 +129,11 @@ internal fun SessionBrowser(
     val view = views.modes.getValue(mode)
     val showProjects = view.showProjects
     var focusSearch by remember { mutableStateOf(false) }
-    val matches = remember(sessions, query, activityFilter) {
-        matchingSessions(sessions, query, activityFilter = activityFilter)
+    val matches = remember(sessions, query) {
+        matchingSessions(sessions, query)
     }
-    val ordered = marks?.ordered(matches, favoritesOnly) ?: matches
+    val candidates = marks?.ordered(matches, favoritesOnly) ?: matches
+    val ordered = candidates.filter { activityFilter.matches(it.activity) }
     val flagged = ordered.filter { it.needsAttention }
     val rows = if (attentionOnly) flagged else ordered
     // A callback belongs to this mount, even if the same filters and rows return later.
@@ -191,6 +192,13 @@ internal fun SessionBrowser(
     fun closeSearch() {
         filters.query = ""
         filters.search = false
+    }
+    fun clearFilters() {
+        if (!mount.active) return
+        closeSearch()
+        filters.attentionOnly = false
+        filters.favoritesOnly = false
+        filters.activityFilter = ActivityFilter.All
     }
     BackHandler(!detailOpen && (search || attentionOnly || (browsing && steps && current != null))) {
         if (browsing && steps && current != null) navigate(path.dropLast(1))
@@ -271,6 +279,11 @@ internal fun SessionBrowser(
                 val focus = remember { FocusRequester() }
                 OutlinedTextField(filters.searchValue, { filters.searchValue = it }, Modifier.fillMaxWidth().focusRequester(focus),
                     singleLine = true, shape = RoundedCornerShape(16.dp),
+                    trailingIcon = {
+                        if (query.isNotEmpty()) IconButton(onClick = { filters.query = "" }) {
+                            Icon(Icons.Default.Clear, stringResource(R.string.clear_query))
+                        }
+                    },
                     placeholder = { Text(stringResource(R.string.browser_search)) })
                 LaunchedEffect(focusSearch) {
                     if (focusSearch) {
@@ -281,7 +294,14 @@ internal fun SessionBrowser(
             }
         }
         item(key = "activityFilter") {
-            ActivityFilterPicker(activityFilter) { if (mount.active) filters.activityFilter = it }
+            ActivityFilterPicker(activityFilter, candidates, attentionOnly) {
+                if (mount.active) filters.activityFilter = it
+            }
+            if (filtering && rows.isNotEmpty()) {
+                TextButton(onClick = ::clearFilters, modifier = Modifier.testTag("clear-active-filters")) {
+                    Text(stringResource(R.string.browser_clear))
+                }
+            }
         }
         if (marks != null) {
             item(key = "marks") {
@@ -328,12 +348,7 @@ internal fun SessionBrowser(
                         FilledTonalButton(onClick = onDevices) { Text(stringResource(R.string.browser_devices)) }
                     }
                     if (sessions.isNotEmpty() || filtering) {
-                        TextButton(onClick = {
-                            closeSearch()
-                            filters.attentionOnly = false
-                            filters.favoritesOnly = false
-                            filters.activityFilter = ActivityFilter.All
-                        }) {
+                        TextButton(onClick = ::clearFilters) {
                             Text(stringResource(R.string.browser_clear))
                         }
                     }

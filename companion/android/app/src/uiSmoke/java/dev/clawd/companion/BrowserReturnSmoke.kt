@@ -221,5 +221,14 @@ class BrowserReturnSmoke {
         returnToSessions()
         search.assertTextContains("Revew").assertIsNotFocused()
         assertEquals(selection, search.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+        compose.onNodeWithContentDescription("清空搜索文字").performClick()
+        search.assertExists()
+        compose.onNodeWithContentDescription("清空搜索文字").assertDoesNotExist()
+        search.performTextInput("Review 24")
+        compose.onNodeWithTag("activity-filter").performClick()
+        compose.onNodeWithTag("activity-filter-All").assertTextContains("2")
+        compose.onNodeWithTag("activity-filter-Unavailable").performScrollTo().performClick()
+        compose.onNodeWithTag("clear-active-filters").performClick()
+        search.assertDoesNotExist()
     }
 }

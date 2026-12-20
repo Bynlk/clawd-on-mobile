@@ -92,6 +92,27 @@ class ChatReadingSmoke {
         }
     }
 
+    @Test fun searchLoadedMessagesMovesBothWaysAndClearsOnAccessLoss() {
+        show(embedded = false)
+        waitFor("Sample message 40")
+        compose.onNodeWithTag("chat-find").performClick()
+        val query = compose.onNodeWithTag("chat-find-query")
+        query.performTextInput("MESSAGE 3")
+        compose.onNodeWithTag("chat-find-count").assertTextEquals("1 / 10")
+        compose.onNodeWithText("Sample message 39").assertIsDisplayed()
+        compose.onNodeWithTag("chat-find-older").performClick()
+        compose.onNodeWithTag("chat-find-count").assertTextEquals("2 / 10")
+        compose.onNodeWithText("Sample message 38").assertIsDisplayed()
+        compose.onNodeWithContentDescription(label(R.string.find_newer)).performClick()
+        compose.onNodeWithTag("chat-find-count").assertTextEquals("1 / 10")
+        query.performTextReplacement("absent")
+        compose.onNodeWithTag("chat-find-count").assertTextEquals("0 / 0")
+        compose.onNodeWithTag("chat-find-older").assertIsNotEnabled()
+        allowed = false
+        compose.mainClock.advanceTimeBy(2000)
+        compose.waitUntil(6000) { compose.onAllNodesWithTag("chat-find-query").fetchSemanticsNodes().isEmpty() }
+    }
+
     @Test fun olderPagePreservesAnAnchorAndLatestWaitsUntilRequested() {
         show(embedded = false)
         waitFor("Sample message 40")

@@ -14,6 +14,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -81,6 +85,8 @@ internal fun ChatDialog(
         val colors = MaterialTheme.colorScheme
         val list = remember { LazyListState() }
         var reading by remember { mutableStateOf(ChatReading()) }
+        var finding by remember { mutableStateOf(false) }
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { finding = false }
         var sync by remember { mutableStateOf(ChatSync()) }
         val reportSync by rememberUpdatedState(onSyncChanged)
         val clock by rememberUpdatedState(nowMillis)
@@ -98,7 +104,7 @@ internal fun ChatDialog(
         val writable = hasWriteAccess && row.activity != "attention"
         val atEnd by remember { derivedStateOf { !list.canScrollBackward && !list.isScrollInProgress } }
 
-        val canInsert = writable && messageId.matches(row.chatEpoch.orEmpty()) &&
+        val canInsert = !finding && writable && messageId.matches(row.chatEpoch.orEmpty()) &&
             !sending && operation == null && !unavailable && reading.history != null
         val insertSession = remember(canInsert, view, lifecycle) { QuoteWindow() }
         DisposableEffect(insertSession) { onDispose { insertSession.open = false } }
@@ -121,6 +127,7 @@ internal fun ChatDialog(
         }
 
         fun clear(error: Throwable? = null) {
+            finding = false
             quoteResult = null
             draftEditor = null
             resetVersion++
@@ -132,7 +139,7 @@ internal fun ChatDialog(
         }
 
         fun deliver(checkOnly: Boolean, abandon: Boolean = false) {
-            if (sending || draftEditor != null) return
+            if (sending || finding || draftEditor != null) return
             quoteResult = null
             sending = true
             checking = checkOnly
@@ -169,8 +176,8 @@ internal fun ChatDialog(
             list.requestScrollToItem(0)
         }
 
-        LaunchedEffect(atEnd, reading.pending) {
-            if (atEnd && reading.pending != null) showLatest()
+        LaunchedEffect(atEnd, reading.pending, finding) {
+            if (!finding && atEnd && reading.pending != null) showLatest()
         }
 
         LaunchedEffect(Unit) {
@@ -181,7 +188,7 @@ internal fun ChatDialog(
                     val page = chat.history(row, before)
                     if (version == resetVersion && (before == null || before == reading.history?.before)) {
                         val previous = reading.history
-                        val follow = before == null && (previous == null || previous.messages.isEmpty() || atEnd)
+                        val follow = before == null && (previous == null || previous.messages.isEmpty() || (!finding && atEnd))
                         reading = reading.receive(page, older = before != null, follow = follow)
                         if (before == null) {
                             val now = clock()
@@ -207,6 +214,12 @@ internal fun ChatDialog(
             }
         }
 
+        val messages = reading.history?.messages.orEmpty()
+        val newestFirst = remember(messages, row.agent) {
+            // The two halves of a Claude turn may straddle a page boundary.
+            (if (row.agent == "claude-code") messages.sortedBy { it.at } else messages).asReversed()
+        }
+        var selectedHit by remember(finding) { mutableStateOf<String?>(null) }
         Column(Modifier.fillMaxSize().background(colors.background).imePadding()) {
             Row(Modifier.fillMaxWidth().background(colors.surface).padding(vertical = 10.dp, horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -229,6 +242,12 @@ internal fun ChatDialog(
                     }
                     if (!sync.offline && sync.lastSuccess != null) ChatSyncLabel(sync)
                 }
+                if (messages.isNotEmpty() && !sending && operation == null && draftEditor == null) {
+                    IconButton(onClick = { finding = !finding }, modifier = Modifier.testTag("chat-find")) {
+                        Icon(if (finding) Icons.Default.Close else Icons.Default.Search,
+                            stringResource(if (finding) R.string.browser_close else R.string.find_loaded))
+                    }
+                }
             }
             Column(Modifier.weight(1f).fillMaxWidth()) {
                 val activity = reading.history?.activity.orEmpty()
@@ -247,9 +266,11 @@ internal fun ChatDialog(
                             LazyColumn(Modifier.fillMaxSize().testTag("chat-message-list"), state = list, reverseLayout = true,
                                 verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
                                 contentPadding = PaddingValues(16.dp)) {
-                                // The two halves of a Claude turn may straddle a page boundary.
-                                val ordered = if (row.agent == "claude-code") page.messages.sortedBy { it.at } else page.messages
-                                items(ordered.asReversed(), key = { it.id }) { message ->
+                                items(newestFirst, key = { it.id }) { message ->
+                                    if (message.id == selectedHit) {
+                                        Text(stringResource(R.string.find_match), color = colors.primary,
+                                            style = MaterialTheme.typography.labelMedium)
+                                    }
                                     MessageBubble(message, row.agent,
                                         onQuote = if (canInsert && draftEditor == null && message.role == "assistant" &&
                                             !message.truncated && !reading.replaced(message)) {
@@ -270,7 +291,7 @@ internal fun ChatDialog(
                         }
                     }
                 }
-                if (!unavailable && reading.history?.messages?.isNotEmpty() == true) {
+                if (!finding && !unavailable && reading.history?.messages?.isNotEmpty() == true) {
                     ChatLatestRow(
                         visible = list.canScrollBackward,
                         hasUpdates = reading.pending != null,
@@ -278,7 +299,12 @@ internal fun ChatDialog(
                     )
                 }
             }
-            Column(Modifier.background(colors.surface).fillMaxWidth().padding(14.dp)) {
+            if (finding) {
+                ChatFindBar(newestFirst) { index ->
+                    selectedHit = index?.let { newestFirst[it].id }
+                    if (index != null) list.requestScrollToItem(index)
+                }
+            } else Column(Modifier.background(colors.surface).fillMaxWidth().padding(14.dp)) {
                 if (sending || receipt.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(when {
@@ -399,6 +425,31 @@ internal fun ChatDialog(
         else Dialog(onDismissRequest = ::dismiss, properties = DialogProperties(
             usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn
         ), content = content)
+    }
+}
+
+@Composable
+private fun ChatFindBar(messages: List<LanMessage>, locate: (Int?) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val hits = remember(query, messages) {
+        if (query.isBlank()) emptyList() else messages.indices.filter { messages[it].text.contains(query, ignoreCase = true) }
+    }
+    var position by remember(query, hits) { mutableIntStateOf(0) }
+    LaunchedEffect(query, hits, position) { locate(hits.getOrNull(position)) }
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp)) {
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().testTag("chat-find-query"),
+            singleLine = true, label = { Text(stringResource(R.string.find_loaded)) })
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.find_count, if (hits.isEmpty()) 0 else position + 1, hits.size),
+                Modifier.weight(1f).testTag("chat-find-count"))
+            IconButton(onClick = { position++ }, enabled = position < hits.lastIndex,
+                modifier = Modifier.testTag("chat-find-older")) {
+                Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.find_older))
+            }
+            IconButton(onClick = { position-- }, enabled = position > 0) {
+                Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.find_newer))
+            }
+        }
     }
 }
 
