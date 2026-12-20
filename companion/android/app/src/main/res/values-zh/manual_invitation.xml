@@ -1,0 +1,5 @@
+<resources>
+    <string name="manual_invitation">手动输入邀请</string>
+    <string name="manual_invitation_text">电脑上的完整邀请文本</string>
+    <string name="manual_invitation_continue">核对电脑</string>
+</resources>

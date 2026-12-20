@@ -135,6 +135,15 @@ async function smoke() {
   if (!phoneHost || !pass) {
     await click("[data-settings-focus-key=lan-invite]");
     await waitFor("new pairing image", () => run("document.querySelector('#content img[src^=\"data:image/gif\"]')?.naturalWidth > 0"));
+    const manual = "document.querySelector('#content details[data-manual-invitation]')";
+    assert.equal(await run(`Boolean(${manual}?.querySelector('pre'))`), false);
+    await run(`${manual}.open = true`);
+    await waitFor("manual invitation disclosure", async () => {
+      const text = await run(`${manual}?.querySelector('pre')?.textContent ?? null`);
+      return text !== null && text === (await read()).lan.invite?.text && JSON.parse(text).pin === state.lan.pin;
+    });
+    await run(`${manual}.open = false`);
+    await waitFor("manual invitation cleared", () => run(`!${manual}?.querySelector('pre')`));
   }
   const claudeMode = app.commandLine.getSwitchValue("clawd-check-claude");
   if (phoneHost && claudeMode) {

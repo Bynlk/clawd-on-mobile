@@ -238,6 +238,23 @@
         code.style.cssText = "font:12px/1.6 monospace;overflow-wrap:anywhere;text-align:center;padding:0 14px 14px";
         const box = document.createElement("div");
         box.append(image, code);
+        if (typeof lan.invite.text === "string") {
+          const disclosure = document.createElement("details");
+          disclosure.dataset.manualInvitation = "";
+          const summary = document.createElement("summary");
+          const zh = core.state.snapshot?.lang === "zh";
+          summary.textContent = zh ? "手动配对用的邀请文本" : "Invitation text for manual pairing";
+          disclosure.append(summary);
+          disclosure.ontoggle = () => {
+            disclosure.querySelector("pre")?.remove();
+            if (!disclosure.open || Date.now() >= lan.invite.expires) return;
+            const value = document.createElement("pre");
+            value.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;user-select:text";
+            value.textContent = lan.invite.text;
+            disclosure.append(value);
+          };
+          box.append(disclosure);
+        }
         rows.push(box);
       }
       if (state.questionsAvailable) button(row(question, questionHint),

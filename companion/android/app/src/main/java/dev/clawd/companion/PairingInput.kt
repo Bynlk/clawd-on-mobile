@@ -15,6 +15,7 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,7 +23,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -106,8 +110,16 @@ internal fun PairingInput(
     }
     var scanning by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
+    var manual by remember { mutableStateOf<Any?>(null) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) manual = null
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     var issue by remember { mutableIntStateOf(0) }
-    fun ready() = mounted && pageActive() && canAccept && request == null && !reading && !scanning
+    fun ready() = mounted && pageActive() && canAccept && request == null && !reading && !scanning && manual == null
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (request == ExternalRequest.Permission) {
             request = null
@@ -166,6 +178,41 @@ internal fun PairingInput(
         onClick = { scan() }) { Text(stringResource(R.string.link_scan)) }
     OutlinedButton(enabled = ready(), modifier = Modifier.fillMaxWidth().testTag("pairing-input-image"),
         onClick = { pickImage() }) { Text(stringResource(R.string.link_image)) }
+    OutlinedButton(enabled = ready(), modifier = Modifier.fillMaxWidth().testTag("pairing-input-manual"),
+        onClick = { if (ready() && lifecycle.currentState == Lifecycle.State.RESUMED) manual = Any() }) {
+        Text(stringResource(R.string.manual_invitation))
+    }
+    val manualRequest = manual
+    if (manualRequest != null) {
+        var inviteText by remember(manualRequest) { mutableStateOf("") }
+        fun closeManual() {
+            inviteText = ""
+            if (manual === manualRequest) manual = null
+        }
+        SuppressForegroundNotices()
+        AlertDialog(
+            onDismissRequest = ::closeManual,
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            title = { Text(stringResource(R.string.manual_invitation)) },
+            text = {
+                OutlinedTextField(inviteText, { if (it.length <= 2048) inviteText = it },
+                    label = { Text(stringResource(R.string.manual_invitation_text)) },
+                    modifier = Modifier.fillMaxWidth().testTag("pairing-manual-text"),
+                    maxLines = 4, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            },
+            confirmButton = {
+                TextButton(enabled = inviteText.isNotBlank(), onClick = {
+                    if (manual === manualRequest && mounted && pageActive() && canAccept &&
+                        lifecycle.currentState == Lifecycle.State.RESUMED && inviteText.isNotBlank()) {
+                        val value = inviteText.trim()
+                        closeManual()
+                        deliver(value)
+                    }
+                }) { Text(stringResource(R.string.manual_invitation_continue)) }
+            },
+            dismissButton = { TextButton(onClick = ::closeManual) { Text(stringResource(android.R.string.cancel)) } },
+        )
+    }
     retry(ready(), ::scan, ::pickImage)
     if (reading) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (issue != 0) Text(stringResource(issue), color = MaterialTheme.colorScheme.error)

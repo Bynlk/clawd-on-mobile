@@ -1,0 +1,5 @@
+<resources>
+    <string name="manual_invitation">Enter invitation manually</string>
+    <string name="manual_invitation_text">Complete invitation text from the computer</string>
+    <string name="manual_invitation_continue">Review computer</string>
+</resources>

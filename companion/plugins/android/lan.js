@@ -403,8 +403,7 @@ function createLan({ dir, onChange = () => {}, allowLoopback = false, now = Date
     const code = qr(0, "M");
     code.addData(Buffer.from(text).toString("latin1"), "Byte");
     code.make();
-    const display = { qr: code.createDataURL(5, 20), expires };
-    if (allowLoopback && address.address === "127.0.0.1") display.text = text;
+    const display = { qr: code.createDataURL(5, 20), expires, text };
     clearInvite();
     invitation = { hash: digest(token), expires, display, attempts: 5 };
     timer = setTimeout(() => { clearInvite(); publish(); }, 120000);
