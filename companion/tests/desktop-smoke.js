@@ -111,6 +111,9 @@ async function smoke() {
   await app.whenReady();
   const settings = await waitFor("complete settings window", () => BrowserWindow.getAllWindows()
     .map(win => win.webContents).find(wc => wc.getURL() === settingsURL && !wc.isLoadingMainFrame()));
+  settings.on("render-process-gone", (_event, details) => {
+    console.error("Isolated settings renderer exited:", details.reason, details.exitCode);
+  });
   const run = code => settings.executeJavaScript(code);
   const click = async selector => {
     const target = "document.querySelector(" + JSON.stringify(selector) + ")";
@@ -179,6 +182,20 @@ async function smoke() {
       console.log("Same paired device reconnected after full exit. Remove this computer on the phone.");
       await waitFor("emulator to remove pairing", async () => !(await paired()));
     }
+  } else {
+    const { connectTestPhone } = require("./desktop-claude-check");
+    const invitation = JSON.parse((await read()).lan.invite.text);
+    assert.equal(invitation.pin, state.lan.pin);
+    const request = connectTestPhone(invitation);
+    assert.equal((await request("pair")).ok, true);
+    const paired = await waitFor("fixture device appeared", async () => (await read()).lan.devices[0]);
+    await click('[data-settings-focus-key="lan-grant-' + paired.id + '"]');
+    await waitFor("fixture summary grant", async () => (await read()).lan.devices[0]?.allowed);
+    assert.equal((await request("sync")).allowed, true);
+    assert.equal((await request("forget")).ok, true);
+    await waitFor("fixture removed with settings responsive", async () => (await read()).lan.devices.length === 0);
+    assert.equal((await request("sync")).ok, false);
+    console.log("Settings remained responsive after fixture pairing removal");
   }
   await click("[data-settings-focus-key=lan-stop]");
   await waitFor("LAN stopped", async () => !(await read()).lan?.running);

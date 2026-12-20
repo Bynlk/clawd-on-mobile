@@ -16,6 +16,10 @@ function testPhone(file, pin) {
     path.join(__dirname, "ReadPairing.java"), file], { windowsHide: true, encoding: "utf8", timeout: 12000 });
   const { host, port, pin: expected, token } = JSON.parse(data);
   assert.equal(expected, pin);
+  return connectTestPhone({ host, port, pin, token });
+}
+
+function connectTestPhone({ host, port, pin, token }) {
   const key = randomBytes(32).toString("hex");
   return async (op, args = {}) => {
     const socket = require("node:tls").connect({ host, port, rejectUnauthorized: false });
@@ -220,3 +224,5 @@ module.exports = async function verify({ click, read, profile, root, state, wait
   if (request) assert.equal((await request("forget")).ok, true);
   await waitFor("remove test pairing", async () => !(await paired()));
 };
+
+module.exports.connectTestPhone = connectTestPhone;
