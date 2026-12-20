@@ -128,9 +128,25 @@ requires_openai_auth = false
     });
     assert.equal((await once(run, "close"))[0], 0);
   } else {
-    await queueDirect();
+    const { thread: sibling } = await rpc("thread/start", { cwd, modelProvider: "fixture", model: "gpt-5.4",
+      approvalPolicy: "never", sandbox: "read-only", ephemeral: false });
+    assert.notEqual(sibling.id, threadId);
+    await rpc("turn/start", { threadId: sibling.id, input: [{ type: "text", text: "isolated first turn" }] });
+    const siblingCompleted = x => x.method === "turn/completed" && x.params.threadId === sibling.id;
+    const siblingFirst = await waitFor(siblingCompleted, "sibling initial turn");
+    assert.equal(siblingFirst.params.turn.status, "completed");
+    const siblingTarget = { ...target, id: "codex:" + sibling.id, rawSessionId: sibling.id, transcriptPath: undefined };
+    siblingTarget.transcriptPath = await history.resolve(siblingTarget);
+    assert.notEqual(siblingTarget.transcriptPath, target.transcriptPath);
+    const siblingBefore = (await history.page(siblingTarget)).messages;
+    assert.ok(siblingBefore.some(m => m.text === "first reply"));
+    await queueDirect(siblingTarget);
+    await waitFor(x => completed(x) && x.params.turn.id !== first.params.turn.id, "queued turn");
+    assert.deepEqual((await history.page(siblingTarget)).messages, siblingBefore);
+    assert.equal(inbox.filter(siblingCompleted).length, 1);
+    t.diagnostic("same-project sibling thread remained unchanged");
   }
-  async function queueDirect() {
+  async function queueDirect(siblingTarget) {
     const delivery = createDelivery({ upstream: path.join(__dirname, "../.work/base/src"),
       queueOptions: { executableCandidates: [executable], env, homeDir: root,
         execFile(command, args, options, callback) {
@@ -141,9 +157,11 @@ requires_openai_auth = false
           // merged environment here, keeping its executable and arguments intact.
           return execFile(command, args, { ...options, cwd, env }, callback);
         } } });
-    const proof = await delivery.bind(target, [target]);
+    const peers = [target, siblingTarget];
+    const proof = await delivery.bind(target, peers);
     assert.ok(proof);
-    assert.equal(await delivery.send(target, [target], proof, prompt, async () => child.exitCode === null), "queued");
+    assert.equal(await delivery.send(siblingTarget, peers, proof, prompt, async () => true), "failed");
+    assert.equal(await delivery.send(target, peers, proof, prompt, async () => child.exitCode === null), "queued");
   }
   t.diagnostic("queue accepted the isolated thread");
   const second = await waitFor(x => completed(x) && x.params.turn.id !== first.params.turn.id, "queued turn");
