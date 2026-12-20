@@ -20,7 +20,7 @@ const inspect = (id, template) => docker("inspect", "--format", template, id);
 const random = size => randomBytes(size).toString("hex");
 
 async function waitForHealth(id) {
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 225; i++) {
     const status = inspect(id, "{{.State.Health.Status}}");
     if (status === "healthy") return;
     if (status === "unhealthy" || inspect(id, "{{.State.Running}}") !== "true") break;
@@ -37,10 +37,24 @@ async function run() {
   assert.ok(process.env.DOCKER_HOST?.startsWith("unix:///"));
   assert.ok(!process.env.DOCKER_CONTEXT);
   assert.equal(process.getuid(), 1000);
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "relay-container-"));
-  const file = name => path.join(temp, name);
+  const useCompose = process.argv[3] === "--compose";
+  const project = "relay-smoke";
+  if (useCompose) {
+    assert.equal(docker("ps", "--all", "--quiet", "--filter", "label=com.docker.compose.project=" + project), "");
+    assert.equal(docker("network", "ls", "--quiet", "--filter", "label=com.docker.compose.project=" + project), "");
+  }
   const offer = random(32), dial = random(32), route = random(16);
   const { key, cert } = relayCertificate();
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "relay-container-"));
+  const file = name => path.join(temp, name);
+  const compose = (...args) => execFileSync("docker", [
+    "compose", "--project-name", project, "--file",
+    path.resolve(__dirname, "../relay/compose.yaml"), ...args,
+  ], {
+    encoding: "utf8", timeout: 30000,
+    env: { ...process.env, RELAY_BIND: host, RELAY_PORT: "0",
+      RELAY_CONFIG: file("export"), RELAY_REVOCATIONS: file("protected/revocations") },
+  }).trim();
   let id;
   try {
     fs.writeFileSync(file("tls.key"), key, { mode: 0o600 });
@@ -51,10 +65,15 @@ async function run() {
     const server = file("protected/server.json");
     const ledger = file("protected/revocations");
     exportServer(server, file("export"));
-    id = docker("run", "--detach", "--pull=never", "--read-only", "--cap-drop=ALL", "--pids-limit=64",
-      "--security-opt=no-new-privileges:true", "--health-interval=1s", "-p", host + "::8443",
-      "--mount", "type=bind,source=" + file("export") + ",target=/config,readonly",
-      "--mount", "type=bind,source=" + ledger + ",target=/revocations,readonly", "isolated-relay");
+    if (useCompose) {
+      compose("up", "--detach", "--no-build", "--pull", "never");
+      id = compose("ps", "--quiet", "relay");
+    } else {
+      id = docker("run", "--detach", "--pull=never", "--read-only", "--cap-drop=ALL", "--pids-limit=64",
+        "--security-opt=no-new-privileges:true", "--health-interval=1s", "-p", host + "::8443",
+        "--mount", "type=bind,source=" + file("export") + ",target=/config,readonly",
+        "--mount", "type=bind,source=" + ledger + ",target=/revocations,readonly", "isolated-relay");
+    }
     assert.match(id, /^[a-f0-9]{64}$/);
     const endpoint = () => {
       const published = docker("port", id, "8443/tcp");
@@ -64,7 +83,12 @@ async function run() {
     await waitForHealth(id);
     assert.equal(inspect(id, "{{.Config.User}}"), "1000:1000");
     assert.equal(inspect(id, "{{.HostConfig.ReadonlyRootfs}}"), "true");
-    assert.ok(JSON.parse(inspect(id, "{{json .Mounts}}")).every(mount => !mount.RW));
+    assert.deepEqual(JSON.parse(inspect(id, "{{json .Mounts}}"))
+      .map(({ Destination, RW }) => [Destination, RW]).sort(), [["/config", false], ["/revocations", false]]);
+    assert.deepEqual(JSON.parse(inspect(id, "{{json .HostConfig.CapDrop}}")), ["ALL"]);
+    assert.equal(inspect(id, "{{.HostConfig.PidsLimit}}"), "64");
+    assert.ok(JSON.parse(inspect(id, "{{json .HostConfig.SecurityOpt}}"))
+      .some(option => /^no-new-privileges[:=]true$/.test(option)));
     const [a, b] = await Promise.all([connectRelay({ ...endpoint(), role: "offer", secret: offer }),
       connectRelay({ ...endpoint(), role: "dial", secret: dial })]);
     for (const [from, to] of [[a,b],[b,a]]) {
@@ -97,10 +121,17 @@ async function run() {
     }
     assert.equal(logs.stdout.trim().split("\n").filter(line => line === "Relay listening").length, 3);
     assert.equal(logs.stderr.trim(), "Relay error: revocation state");
-    console.log("Docker relay passed: health, read-only mounts, TLS, revocation, restart, fault and recovery");
+    console.log(`Docker ${useCompose ? "Compose " : ""}relay passed: health, read-only mounts, TLS, revocation, restart, fault and recovery`);
   } finally {
-    if (id && /^[a-f0-9]{64}$/.test(id)) docker("rm", "--force", id);
-    fs.rmSync(temp, { recursive: true, force: true });
+    try {
+      if (useCompose) {
+        compose("down");
+        assert.equal(compose("ps", "--all", "--quiet"), "");
+      }
+      else if (id && /^[a-f0-9]{64}$/.test(id)) docker("rm", "--force", id);
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
   }
 }
 
