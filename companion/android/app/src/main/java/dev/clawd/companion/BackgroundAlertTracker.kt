@@ -4,28 +4,24 @@ internal enum class BackgroundAlertChange { None, Show, Clear }
 
 /** The notification publisher receives a change only. Source data stays in memory here. */
 internal class BackgroundAlertTracker {
-    private data class Visible(val source: String, val epoch: String, val items: Map<String, NoticeActivity>)
     private val baselines = mutableMapOf<String, BackgroundNoticeState>()
-    private var visible: Visible? = null
+    private val active = mutableMapOf<String, Map<String, NoticeActivity>>()
 
     fun update(source: String, state: BackgroundNoticeState?): BackgroundAlertChange {
+        val hadActive = active.isNotEmpty()
         val previous = if (state == null) baselines.remove(source) else baselines.put(source, state)
-        val changes = if (state != null && previous?.epoch == state.epoch) {
-            state.items.filter { (id, kind) ->
+        if (state != null && previous?.epoch == state.epoch) {
+            val retained = active[source].orEmpty().filter { (id, kind) -> state.items[id] == kind }
+            val changes = state.items.filter { (id, kind) ->
                 (kind == NoticeActivity.Attention || kind == NoticeActivity.Interrupted) &&
                     previous.items[id]?.let { it != kind } == true
             }
-        } else emptyMap()
-        if (state != null && changes.isNotEmpty()) {
-            visible = Visible(source, state.epoch, changes)
-            return BackgroundAlertChange.Show
+            if (retained.isEmpty() && changes.isEmpty()) active.remove(source)
+            else active[source] = retained + changes
+            if (changes.isNotEmpty()) return BackgroundAlertChange.Show
+        } else {
+            active.remove(source)
         }
-        val current = visible
-        if (current?.source == source && (current.epoch != state?.epoch ||
-                current.items.none { (id, kind) -> state?.items?.get(id) == kind })) {
-            visible = null
-            return BackgroundAlertChange.Clear
-        }
-        return BackgroundAlertChange.None
+        return if (hadActive && active.isEmpty()) BackgroundAlertChange.Clear else BackgroundAlertChange.None
     }
 }

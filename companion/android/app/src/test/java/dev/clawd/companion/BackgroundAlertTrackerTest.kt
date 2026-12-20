@@ -45,6 +45,30 @@ class BackgroundAlertTrackerTest {
         assertEquals(none, tracker.update("A", state(attention)))
     }
 
+    @Test fun revokingTheLatestComputerKeepsTheEarlierAlertUntilItResolves() {
+        val tracker = BackgroundAlertTracker()
+        assertEquals(none, tracker.update("A", state(idle)))
+        assertEquals(none, tracker.update("B", state(idle)))
+        assertEquals(show, tracker.update("A", state(attention)))
+        assertEquals(show, tracker.update("B", state(interrupted)))
+        assertEquals(none, tracker.update("B", null))
+        assertEquals(none, tracker.update("B", state(interrupted)))
+        assertEquals(clear, tracker.update("A", state(idle)))
+    }
+
+    @Test fun separateTransitionsOnOneComputerStayActiveUntilRecoveryOrReauthorization() {
+        val tracker = BackgroundAlertTracker()
+        fun poll(first: NoticeActivity, second: NoticeActivity, epoch: String = "original") =
+            tracker.update("A", BackgroundNoticeState(epoch, mapOf("first" to first, "second" to second)))
+
+        assertEquals(none, poll(idle, idle))
+        assertEquals(show, poll(attention, idle))
+        assertEquals(show, poll(attention, interrupted))
+        assertEquals(none, poll(attention, idle))
+        assertEquals(clear, poll(attention, interrupted, epoch = "new"))
+        assertEquals(none, poll(attention, interrupted, epoch = "new"))
+    }
+
     @Test fun rapidReturnAndLeaveChangesTheBackgroundGeneration() {
         val token = Any()
         val start = BackgroundAlertsRuntime.visibility.value
