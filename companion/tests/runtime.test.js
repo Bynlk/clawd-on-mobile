@@ -194,8 +194,8 @@ test("real Node child responds to heartbeat, reports crash and exits after recov
   assert.equal(runtime.snapshot().status, "disabled");
 });
 
-function runningLan(t) {
-  const f = fixture(t);
+function runningLan(t, options) {
+  const f = fixture(t, options);
   f.runtime.setEnabled(true);
   const [child] = f.children;
   child.pid = 123;
@@ -206,6 +206,44 @@ function runningLan(t) {
   child.emit("message", stale);
   return { ...f, child, stale };
 }
+
+test("queued requests cannot run after disable, exit or a LAN stop/start boundary", async t => {
+  for (const action of ["disable", "exit", "stop", "restart"]) {
+    const seen = [];
+    const { runtime, child } = runningLan(t, { onRequest: value => seen.push(value) });
+    const ask = request => child.emit("message", { type: "android:request", requestId: "a".repeat(32), request });
+    ask("before");
+    if (action === "disable") runtime.setEnabled(false);
+    else if (action === "exit") child.emit("exit");
+    else {
+      runtime.android({ op: "stop" });
+      ask("stopped");
+      if (action === "restart") {
+        runtime.android({ op: "start" });
+        ask("fresh");
+      }
+    }
+    await new Promise(setImmediate);
+    assert.deepEqual(seen, action === "restart" ? ["fresh"] : [], action);
+    assert.equal(child.sent.filter(m => m.op === "response").length, seen.length);
+  }
+});
+
+test("an in-flight host result never crosses into a restarted LAN on the same child", async t => {
+  const pending = Promise.withResolvers();
+  let calls = 0;
+  const { runtime, child } = runningLan(t, { onRequest: () => ++calls === 1 ? pending.promise : "fresh" });
+  const ask = () => child.emit("message", { type: "android:request", requestId: "b".repeat(32), request: {} });
+  ask();
+  await new Promise(setImmediate);
+  assert.equal(calls, 1);
+  runtime.android({ op: "stop" });
+  runtime.android({ op: "start" });
+  pending.resolve("old");
+  ask();
+  await new Promise(setImmediate);
+  assert.deepEqual(child.sent.filter(m => m.op === "response").map(m => m.response), ["fresh"]);
+});
 
 for (const command of [
   { op: "stop" }, { op: "revoke" }, { op: "clearReply" }, { op: "grant", allowed: false },

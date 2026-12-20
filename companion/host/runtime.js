@@ -103,10 +103,14 @@ function createRuntime({ onChange = () => {}, profile, onRequest, fork = launch,
         if (run !== current) return;
         if (value?.type === "android:request" && state.status === "running" && run.authorized &&
             typeof value.requestId === "string" && /^[a-f0-9]{32}$/.test(value.requestId) && onRequest) {
-          Promise.resolve().then(() => onRequest(value.request))
+          // The utility process can serve several LAN lifetimes. Check ownership
+          // both before entering the host and after an asynchronous operation.
+          const session = run.session;
+          const live = () => current === run && session && run.session === session;
+          Promise.resolve().then(() => live() ? onRequest(value.request) : undefined)
             .catch(() => ({ ok: false, error: "unavailable" }))
             .then(response => {
-              if (current === run) android({ op: "response", requestId: value.requestId, response });
+              if (live()) android({ op: "response", requestId: value.requestId, response });
             }).catch(() => retire(run, "PROCESS_EXIT"));
           return;
         }
@@ -135,6 +139,7 @@ function createRuntime({ onChange = () => {}, profile, onRequest, fork = launch,
     const child = run.child;
     const value = { ...command, type: "android:control" };
     const { op, allowed, mode } = command;
+    if (op === "stop" || op === "start") run.session = null;
     const withdrawal = op === "stop" || op === "relayStop" || op === "cancelRelayProfile" || op === "revoke" || op === "clearReply" ||
       ((op === "grant" || op === "activity" || op === "relayHistory") && allowed === false) ||
       (op === "chat" && (mode === null || mode === "read")) ||
@@ -150,6 +155,7 @@ function createRuntime({ onChange = () => {}, profile, onRequest, fork = launch,
           if (error) retire(run, "REVOCATION_IPC_FAILED");
         });
       } else child.send(value);
+      if (op === "start" && current === run) run.session = Symbol();
     } catch (error) {
       if (!withdrawal) throw error;
       return retire(run, "REVOCATION_IPC_FAILED");
