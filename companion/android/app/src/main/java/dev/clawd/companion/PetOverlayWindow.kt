@@ -19,7 +19,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
-import java.io.File
 import kotlin.math.roundToInt
 
 internal data class PetFrame(
@@ -58,15 +57,22 @@ private fun Bitmap.argb(): IntArray = IntArray(width * height).also {
 }
 
 internal fun loadPetFrame(context: Context, name: String?, sizeDp: Int, legacy: Boolean): PetFrame {
-    val source = requireNotNull(when (name) {
-        "Calico" -> BitmapFactory.decodeResource(context.resources, R.drawable.pet_calico)
-        "Cloudling" -> BitmapFactory.decodeResource(context.resources, R.drawable.pet_cloudling)
-        "Clawd" -> BitmapFactory.decodeResource(context.resources, R.drawable.pet_clawd)
-        else -> if (name != null && Regex("[0-9a-f-]{36}\\.png").matches(name)) {
-            BitmapFactory.decodeFile(File(context.noBackupFilesDir, "pets/$name").path)
-        } else null
-    })
-    return renderPetFrame(source, petPixels(context, sizeDp), legacy)
+    val size = petPixels(context, sizeDp)
+    val resource = when (name) {
+        "Calico" -> R.drawable.pet_calico
+        "Cloudling" -> R.drawable.pet_cloudling
+        else -> R.drawable.pet_clawd
+    }
+    val cached = readCachedPet(context, name)
+    if (cached != null) {
+        try {
+            return renderPetFrame(cached, size, legacy)
+        } catch (_: IllegalArgumentException) {
+            // A damaged or transparent cache cannot supply a touch mask.
+        }
+    }
+    val fallback = requireNotNull(BitmapFactory.decodeResource(context.resources, resource))
+    return renderPetFrame(fallback, size, legacy)
 }
 
 internal fun petPixels(context: Context, dp: Int) =

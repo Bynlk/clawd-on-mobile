@@ -17,6 +17,38 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34])
 class PetLibrarySmoke {
+    @Test fun unusableCacheFallsBackToClawdWithoutChangingSelection() {
+        val app = RuntimeEnvironment.getApplication()
+        val folder = java.io.File(app.noBackupFilesDir, "pets").apply { mkdirs() }
+        val file = java.io.File(folder, "${java.util.UUID.randomUUID()}.png")
+        val prefs = app.getSharedPreferences("pets", 0)
+        val old = prefs.getString("selected", null)
+        prefs.edit().putString("selected", file.name).apply()
+        try {
+            for (legacy in listOf(false, true)) {
+                val expected = loadPetFrame(app, "Clawd", 56, legacy)
+                assertTrue(expected.image.sameAs(loadPetFrame(app, file.name, 56, legacy).image))
+                file.writeText("corrupt fixture")
+                assertNull(readCachedPet(app, file.name))
+                val fallback = loadPetFrame(app, file.name, 56, legacy)
+                assertTrue(expected.image.sameAs(fallback.image))
+                assertEquals(expected.tiles, fallback.tiles)
+                assertTrue(file.delete())
+            }
+            val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+            file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            assertNull(readCachedPet(app, file.name))
+            bitmap.eraseColor(0xFFFF0000.toInt())
+            file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            val custom = requireNotNull(readCachedPet(app, file.name))
+            assertTrue(bitmap.sameAs(custom))
+            assertEquals(file.name, prefs.getString("selected", null))
+        } finally {
+            file.delete()
+            prefs.edit().putString("selected", old).apply()
+        }
+    }
+
     @Test fun sizeAndSelectionAreVisibleImmediatelyToTheService() = runBlocking {
         val app = RuntimeEnvironment.getApplication()
         val prefs = app.getSharedPreferences("pets", 0)

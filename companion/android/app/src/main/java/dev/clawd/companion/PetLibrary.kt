@@ -19,6 +19,25 @@ private const val MAX_CUSTOM = 8
 private val builtins = listOf("Clawd", "Calico", "Cloudling")
 private val imageName = Regex("[0-9a-f-]{36}\\.png")
 
+internal fun readCachedPet(context: Context, name: String?): Bitmap? {
+    if (name == null || !imageName.matches(name)) return null
+    val directory = File(context.noBackupFilesDir, "pets")
+    val file = File(directory, name)
+    if (!file.isFile || file.length() !in 1L..MAX_BYTES.toLong()) return null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    if (bounds.outMimeType != "image/png" || bounds.outWidth !in 1..1024 || bounds.outHeight !in 1..1024) return null
+    val bitmap = BitmapFactory.decodeFile(file.path) ?: return null
+    if (!bitmap.hasAlpha()) return bitmap
+    val row = IntArray(bitmap.width)
+    for (y in 0 until bitmap.height) {
+        bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+        if (row.any { it ushr 24 != 0 }) return bitmap
+    }
+    bitmap.recycle()
+    return null
+}
+
 internal class PetLibrary(
     private val context: Context,
     private val imports: CoroutineScope,
@@ -69,7 +88,7 @@ internal class PetLibrary(
     }
 
     suspend fun read(name: String): Bitmap? = withContext(Dispatchers.IO) {
-        if (imageName.matches(name)) BitmapFactory.decodeFile(File(folder, name).path) else null
+        readCachedPet(context, name)
     }
 
     fun importImage(uri: Uri, errorText: String) {

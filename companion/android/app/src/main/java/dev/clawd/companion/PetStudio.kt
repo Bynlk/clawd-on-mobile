@@ -51,7 +51,9 @@ private fun PetThumbnail(modifier: Modifier) {
         val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
             value = pets.read(name)?.asImageBitmap()
         }
-        bitmap?.let { Image(it, pets.title(), modifier) } ?: Spacer(modifier)
+        val preview = bitmap
+        if (preview == null) Image(painterResource(R.drawable.pet_clawd), stringResource(R.string.pet_fallback_preview), modifier)
+        else Image(preview, pets.title(), modifier)
     }
 }
 
