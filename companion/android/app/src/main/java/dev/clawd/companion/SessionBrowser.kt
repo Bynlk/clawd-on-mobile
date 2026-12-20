@@ -89,6 +89,7 @@ private class BrowserMount {
     var active = false
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SessionBrowser(
     feed: SessionFeed?,
@@ -294,12 +295,14 @@ internal fun SessionBrowser(
             }
         }
         item(key = "activityFilter") {
-            ActivityFilterPicker(activityFilter, candidates, attentionOnly) {
-                if (mount.active) filters.activityFilter = it
-            }
-            if (filtering && rows.isNotEmpty()) {
-                TextButton(onClick = ::clearFilters, modifier = Modifier.testTag("clear-active-filters")) {
-                    Text(stringResource(R.string.browser_clear))
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActivityFilterPicker(activityFilter, candidates, attentionOnly) {
+                    if (mount.active) filters.activityFilter = it
+                }
+                if (filtering && rows.isNotEmpty()) {
+                    TextButton(onClick = ::clearFilters, modifier = Modifier.testTag("clear-active-filters")) {
+                        Text(stringResource(R.string.browser_clear))
+                    }
                 }
             }
         }
