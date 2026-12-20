@@ -1,5 +1,10 @@
 # 更新日志
 
+## 2026-12-20 · 115 · Android 模拟器接通 Claude 单选提问
+
+- API 35 Android Studio 模拟器通过局域网与隔离 Windows Electron 完成配对。原生 Claude Code CLI 在本地模型替身触发 AskUserQuestion。Android 在共享提问选择 Bravo 并手动确认，界面显示电脑已接收回答，原进程收到一次对应 tool_result，随后移除配对，桌面夹具正常退出。
+- 本项模拟器验收 100%。MuMu 1 启动返回 740，本轮改用独立只读 AVD。未操作物理手机、日常账户或公网。详情见 PLAN-android-claude-question.md。
+
 ## 2026-12-20 · 114 · 逐轮复核中转会话及 22 次提交
 
 - 审计记录见 AUDIT-companion-090-111.md。5 轮历史和 22 次提交核对完成度 100%，保留既有成果及两项未跟踪文件。0.112 修复提问身份，0.113 修复管理页绑定回包丢失。
