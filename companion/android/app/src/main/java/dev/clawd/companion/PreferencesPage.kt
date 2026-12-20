@@ -70,10 +70,6 @@ internal fun PreferencesPage(
                 Choice("theme", R.string.branch_theme, R.array.branch_modes, prefs.theme.ordinal) { prefs.chooseTheme(ThemeMode.entries[it]) }
                 HorizontalDivider(Modifier.padding(horizontal = 18.dp))
                 Choice("language", R.string.branch_lang, R.array.branch_languages, prefs.language.ordinal) { prefs.chooseLanguage(Language.entries[it]) }
-                HorizontalDivider(Modifier.padding(horizontal = 18.dp))
-                Choice("session-density", R.string.session_density, R.array.session_densities, prefs.sessionDensity.ordinal) {
-                    prefs.chooseSessionDensity(SessionDensity.entries[it])
-                }
                 TextButton(
                     onClick = prefs::resetAppearance,
                     enabled = prefs.theme != ThemeMode.System || prefs.language != Language.System,
@@ -81,7 +77,25 @@ internal fun PreferencesPage(
                 ) { Text(stringResource(R.string.reset_appearance)) }
             }
         }
-        GroupOrderPicker(prefs)
+        Text(stringResource(R.string.browse_preferences), style = MaterialTheme.typography.titleMedium)
+        Surface(shape = RoundedCornerShape(22.dp)) {
+            Column {
+                Choice("browse-mode", R.string.browse_view, R.array.browse_views, prefs.mode.ordinal) {
+                    prefs.chooseMode(BrowseMode.entries[it])
+                }
+                Choice("browse-tree", R.string.browse_navigation, R.array.browse_navigation_modes, if (prefs.steps) 1 else 0) {
+                    prefs.chooseSteps(it == 1)
+                }
+                GroupOrderPicker(prefs)
+                Choice("session-density", R.string.session_density, R.array.session_densities, prefs.sessionDensity.ordinal) {
+                    prefs.chooseSessionDensity(SessionDensity.entries[it])
+                }
+                TextButton(onClick = prefs::resetBrowsing, enabled = prefs.hasCustomBrowsing,
+                    modifier = Modifier.padding(horizontal = 12.dp).testTag("reset-browsing")) {
+                    Text(stringResource(R.string.reset_browsing))
+                }
+            }
+        }
         if (diagnosticsSnapshot != null) ConnectionDiagnosticsPreferences(diagnosticsSnapshot, onDevices)
         InstalledVersionCard(version)
         Spacer(Modifier.height(8.dp))

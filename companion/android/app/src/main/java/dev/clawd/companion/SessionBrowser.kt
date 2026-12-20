@@ -372,6 +372,11 @@ internal fun SessionBrowser(
                     item(key = "scope") {
                         Text(scopeLabels.joinToString(" → "), Modifier.fillMaxWidth().padding(horizontal = 6.dp),
                             style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        if (path.size > 1) {
+                            TextButton(onClick = { navigate(emptyList()) }, modifier = Modifier.testTag("browse-root")) {
+                                Text(stringResource(R.string.browse_root))
+                            }
+                        }
                     }
                 }
                 item(key = "controls") {

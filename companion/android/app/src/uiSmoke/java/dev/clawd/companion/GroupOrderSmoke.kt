@@ -85,6 +85,34 @@ class GroupOrderSmoke {
         compose.runOnIdle {
             assertEquals(SessionDensity.Compact, Preferences(activity).sessionDensity)
         }
+        compose.onNodeWithTag("choice-browse-tree").performScrollTo().performClick()
+        compose.onNodeWithText("逐级").performClick()
+        compose.onNodeWithTag("choice-browse-mode").performScrollTo().performClick()
+        compose.onNodeWithText(activity.getString(R.string.browser_both)).performClick()
+        compose.runOnIdle {
+            prefs.chooseTheme(ThemeMode.Oled)
+            prefs.chooseForegroundNotices(true)
+            prefs.chooseGroupOrder(GroupOrder.AgentProjectDevice)
+            assertEquals(BrowseMode.Both, Preferences(activity).mode)
+            assertEquals(true, Preferences(activity).steps)
+        }
+        compose.onNodeWithTag("reset-browsing").performScrollTo().performClick().assertIsNotEnabled()
+        compose.runOnIdle {
+            val restored = Preferences(activity)
+            assertEquals(false, restored.hasCustomBrowsing)
+            assertEquals(ThemeMode.Oled, restored.theme)
+            assertEquals(true, restored.foregroundNotices)
+        }
+    }
+
+    @Test fun deepNavigationCanJumpStraightToTheFirstLevel() {
+        show(GroupOrder.ProjectAgentDevice, steps = true)
+        group("Atlas", 2).performClick()
+        group("Codex", 2).performClick()
+        compose.onNodeWithTag("browse-root").performClick()
+        group("Atlas", 2).assertIsDisplayed()
+        compose.onNodeWithTag("browse-root").assertDoesNotExist()
+        assertEquals(0, opened.size)
     }
 
     private fun show(order: GroupOrder, steps: Boolean = false) {

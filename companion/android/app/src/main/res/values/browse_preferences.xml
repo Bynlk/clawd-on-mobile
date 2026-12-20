@@ -1,0 +1,16 @@
+<resources>
+    <string name="browse_preferences">Session browsing</string>
+    <string name="browse_view">View</string>
+    <string name="browse_navigation">Project navigation</string>
+    <string-array name="browse_views">
+        <item>@string/browser_recent</item>
+        <item>@string/browser_projects</item>
+        <item>@string/browser_both</item>
+    </string-array>
+    <string-array name="browse_navigation_modes">
+        <item>Tree</item>
+        <item>Step by step</item>
+    </string-array>
+    <string name="reset_browsing">Reset browsing preferences</string>
+    <string name="browse_root">Back to top level</string>
+</resources>

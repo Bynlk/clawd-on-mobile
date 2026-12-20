@@ -79,6 +79,18 @@ internal class Preferences(context: Context) {
         steps = value
         store.edit().putBoolean("steps", value).apply()
     }
+
+    val hasCustomBrowsing: Boolean
+        get() = mode != BrowseMode.Projects || steps || groupOrder != GroupOrder.DeviceAgentProject ||
+            sessionDensity != SessionDensity.Standard
+
+    fun resetBrowsing() {
+        store.edit().remove("mode").remove("steps").remove("groupOrder").remove("sessionDensity").apply()
+        mode = BrowseMode.Projects
+        steps = false
+        groupOrder = GroupOrder.DeviceAgentProject
+        sessionDensity = SessionDensity.Standard
+    }
 }
 
 /** No Activity references. Imports survive configuration changes and stop with the owner. */

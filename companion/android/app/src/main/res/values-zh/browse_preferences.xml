@@ -1,0 +1,16 @@
+<resources>
+    <string name="browse_preferences">会话浏览</string>
+    <string name="browse_view">浏览视图</string>
+    <string name="browse_navigation">项目导航</string>
+    <string-array name="browse_views">
+        <item>@string/browser_recent</item>
+        <item>@string/browser_projects</item>
+        <item>@string/browser_both</item>
+    </string-array>
+    <string-array name="browse_navigation_modes">
+        <item>树形</item>
+        <item>逐级</item>
+    </string-array>
+    <string name="reset_browsing">恢复浏览默认设置</string>
+    <string name="browse_root">返回首层</string>
+</resources>
