@@ -117,8 +117,8 @@ internal fun stopBackgroundAlerts(context: Context) {
     }
 }
 
-private fun noticeTextContext(context: Context): Context {
-    val locale = when (Preferences(context).language) {
+private fun noticeTextContext(context: Context, prefs: Preferences = Preferences(context)): Context {
+    val locale = when (prefs.language) {
         Language.System -> return context
         Language.Chinese -> Locale.SIMPLIFIED_CHINESE
         Language.English -> Locale.ENGLISH
@@ -129,7 +129,9 @@ private fun noticeTextContext(context: Context): Context {
 internal const val OPEN_SHARED_REQUESTS = "dev.clawd.companion.OPEN_SHARED_REQUESTS"
 
 internal fun backgroundAlertNotification(context: Context, running: Boolean, decision: Boolean = false): Notification {
-    val words = noticeTextContext(context)
+    val prefs = Preferences(context)
+    val words = noticeTextContext(context, prefs)
+    val hideKind = !running && prefs.hideAlertKind
     val requests = decision && !running
     val open = PendingIntent.getActivity(context, if (requests) 2 else 0, Intent(context, MainActivity::class.java)
         .apply { if (requests) action = OPEN_SHARED_REQUESTS }
@@ -139,11 +141,13 @@ internal fun backgroundAlertNotification(context: Context, running: Boolean, dec
         .setSmallIcon(android.R.drawable.ic_dialog_info)
         .setContentTitle(words.getString(when {
             running -> R.string.background_alert_running
+            hideKind -> R.string.alert_private_title
             decision -> R.string.background_decision_event
             else -> R.string.background_alert_event
         }))
         .setContentText(words.getString(when {
             running -> R.string.background_alert_running_body
+            hideKind -> R.string.alert_private_body
             decision -> R.string.background_decision_event_body
             else -> R.string.background_alert_event_body
         }))

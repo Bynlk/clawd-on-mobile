@@ -36,7 +36,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable
-internal fun BackgroundAlertPreference(hasPeers: Boolean) {
+internal fun BackgroundAlertPreference(prefs: Preferences, hasPeers: Boolean) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val run by BackgroundAlertsRuntime.run.collectAsState()
@@ -88,6 +88,12 @@ internal fun BackgroundAlertPreference(hasPeers: Boolean) {
             Switch(checked = claude, onCheckedChange = { enabled ->
                 if (lifecycle.currentState == Lifecycle.State.RESUMED) BackgroundAlertsRuntime.setClaudeAlerts(enabled)
             }, modifier = Modifier.testTag("background-claude-toggle").semantics { contentDescription = claudeLabel })
+            val privacyLabel = stringResource(R.string.alert_hide_kind)
+            Text(privacyLabel, style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.alert_hide_explanation), style = MaterialTheme.typography.bodySmall)
+            Switch(checked = prefs.hideAlertKind, onCheckedChange = { enabled ->
+                if (lifecycle.currentState == Lifecycle.State.RESUMED) prefs.chooseHideAlertKind(enabled)
+            }, modifier = Modifier.testTag("alert-hide-kind").semantics { contentDescription = privacyLabel })
             if (status != null) Text(stringResource(status), style = MaterialTheme.typography.bodySmall)
             OutlinedButton(
                 onClick = {

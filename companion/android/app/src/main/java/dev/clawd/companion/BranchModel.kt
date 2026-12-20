@@ -23,6 +23,14 @@ internal class Preferences(context: Context) {
         return enumValues<T>().firstOrNull { it.name == name } ?: fallback
     }
 
+    var hideAlertKind by mutableStateOf(store.all["hideAlertKind"]?.let { it != false } ?: false)
+        private set
+
+    fun chooseHideAlertKind(enabled: Boolean) {
+        hideAlertKind = enabled
+        store.edit().putBoolean("hideAlertKind", enabled).apply()
+    }
+
     var foregroundNotices by mutableStateOf(store.all["foregroundNotices"] as? Boolean ?: false)
         private set
 

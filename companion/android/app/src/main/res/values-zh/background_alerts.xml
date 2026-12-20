@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="alert_hide_kind">隐藏提醒类型</string>
+    <string name="alert_hide_explanation">新通知统一显示“有新提醒”，不区分会话状态和共享请求。点按后仍打开对应页面。</string>
+    <string name="alert_private_title">有新提醒</string>
+    <string name="alert_private_body">打开 Clawd 查看。</string>
     <string name="background_decision_preference">Codex 共享请求提醒</string>
     <string name="background_claude_preference">Claude Code 提问与读取审批提醒（仅直连）</string>
     <string name="background_decision_explanation">后台提醒开启时，通过直连或已授权的中继接收匿名提醒。仅在打开应用后查看电脑分享的请求。</string>

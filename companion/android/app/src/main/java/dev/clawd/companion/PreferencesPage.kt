@@ -63,7 +63,7 @@ internal fun PreferencesPage(
         }
         NotificationPreferences()
         val connected = diagnosticsSnapshot?.invoke()
-        BackgroundAlertPreference(connected?.let { it.first == PairingLoad.Ready && it.second.isNotEmpty() } == true)
+        BackgroundAlertPreference(prefs, connected?.let { it.first == PairingLoad.Ready && it.second.isNotEmpty() } == true)
         Text(stringResource(R.string.branch_appearance), style = MaterialTheme.typography.titleMedium)
         Surface(shape = RoundedCornerShape(22.dp)) {
             Column {

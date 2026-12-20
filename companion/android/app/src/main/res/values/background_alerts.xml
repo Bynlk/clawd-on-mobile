@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="alert_hide_kind">Hide alert type</string>
+    <string name="alert_hide_explanation">New session alerts and shared requests both say “New alert”. Tapping still opens the relevant screen.</string>
+    <string name="alert_private_title">New alert</string>
+    <string name="alert_private_body">Open Clawd to view.</string>
     <string name="background_decision_preference">Shared Codex requests</string>
     <string name="background_claude_preference">Claude Code questions and read approvals (direct only)</string>
     <string name="background_decision_explanation">Receive anonymous alerts directly or through an authorized relay when background alerts are on. Shared requests are visible only in the app.</string>
