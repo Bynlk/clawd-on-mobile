@@ -51,6 +51,12 @@ internal class Preferences(context: Context) {
         store.edit().putString("language", value.name).apply()
     }
 
+    fun resetAppearance() {
+        store.edit().remove("theme").remove("language").apply()
+        theme = ThemeMode.System
+        language = Language.System
+    }
+
     fun chooseMode(value: BrowseMode) {
         mode = value
         store.edit().putString("mode", value.name).apply()

@@ -3,12 +3,14 @@ package dev.clawd.companion
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.lifecycleScope
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -32,6 +34,37 @@ class GroupOrderSmoke {
 
     @After fun clearPreferences() {
         compose.activity.getSharedPreferences("appearance", 0).edit().clear().commit()
+    }
+
+    @Test fun systemAppearanceResetPreservesOtherPreferences() {
+        val prefs = Preferences(compose.activity).apply {
+            chooseTheme(ThemeMode.Oled)
+            chooseLanguage(Language.English)
+            chooseMode(BrowseMode.Both)
+            chooseGroupOrder(GroupOrder.AgentDeviceProject)
+            chooseSteps(true)
+            chooseForegroundNotices(true)
+        }
+        val activity = compose.activity
+        val pets = PetLibrary(activity.application, activity.lifecycleScope)
+        compose.setContent {
+            CompositionLocalProvider(LocalPetLibrary provides pets) {
+                MaterialTheme { PreferencesPage(prefs) }
+            }
+        }
+        val reset = compose.onNodeWithTag("reset-appearance")
+        reset.performScrollTo().assertIsEnabled().performClick().assertIsNotEnabled()
+        compose.runOnIdle {
+            assertEquals(ThemeMode.System, prefs.theme)
+            assertEquals(Language.System, prefs.language)
+            val reloaded = Preferences(compose.activity)
+            assertEquals(ThemeMode.System, reloaded.theme)
+            assertEquals(Language.System, reloaded.language)
+            assertEquals(BrowseMode.Both, reloaded.mode)
+            assertEquals(GroupOrder.AgentDeviceProject, reloaded.groupOrder)
+            assertEquals(true, reloaded.steps)
+            assertEquals(true, reloaded.foregroundNotices)
+        }
     }
 
     private fun show(order: GroupOrder, steps: Boolean = false) {

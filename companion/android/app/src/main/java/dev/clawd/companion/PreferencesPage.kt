@@ -70,6 +70,11 @@ internal fun PreferencesPage(
                 Choice("theme", R.string.branch_theme, R.array.branch_modes, prefs.theme.ordinal) { prefs.chooseTheme(ThemeMode.entries[it]) }
                 HorizontalDivider(Modifier.padding(horizontal = 18.dp))
                 Choice("language", R.string.branch_lang, R.array.branch_languages, prefs.language.ordinal) { prefs.chooseLanguage(Language.entries[it]) }
+                TextButton(
+                    onClick = prefs::resetAppearance,
+                    enabled = prefs.theme != ThemeMode.System || prefs.language != Language.System,
+                    modifier = Modifier.padding(horizontal = 12.dp).testTag("reset-appearance"),
+                ) { Text(stringResource(R.string.reset_appearance)) }
             }
         }
         GroupOrderPicker(prefs)
