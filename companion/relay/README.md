@@ -139,7 +139,7 @@ node companion/relay/private-start.js 192.168.1.10 8443 $pin "$HOME/clawd-privat
 1. 服务器保管 `server.json`、`relay.key` 和 `relay.pem`。私钥不可外发。
 2. 将 `desktop.json` 和 `desktop-ca.pem` 安全交给电脑，放在同一目录。电脑选择「导入配置并启用」，核对中继地址和指纹，选定共享范围。
 3. 手机可以在局域网内从电脑领取配置，步骤见下节。也可将 `android.json` 单独安全交给手机，在设备页给原电脑导入。不要分享整个目录。导入成功后清理传输副本。只在需要时选择记住中继。
-4. 用 Ctrl+C 停止。后续用 `node companion/relay/self-host.js serve "$HOME/clawd-private/server.json"` 启动原配置。地址变更或证书到期前，使用新目录重新生成配置，停用旧路由后在两端核对并重新导入。私网快速启动尚无自动续证，也没有验证公网可用性。
+4. 用 Ctrl+C 停止。后续用 `node companion/relay/self-host.js serve "$HOME/clawd-private/server.json"` 启动原配置。地址变更或证书到期前，使用新目录重新生成配置，停用旧路由后在两端核对并重新导入。私网快速启动不会自动切换证书，也没有验证公网可用性。
 
 ## 从电脑获取中继配置
 
@@ -182,9 +182,11 @@ node companion/relay/renew.js renew $server "$HOME/clawd-private" "$HOME/clawd-r
 node companion/relay/self-host.js check "$HOME/clawd-renewed/server.json"
 ```
 
+维护脚本可用 `node companion/relay/renew.js renew-if-due $server "$HOME/clawd-private" "$HOME/clawd-renewed"` 代替强制续期。成功时解析 JSON 的 staged。false 表示本次没有生成文件，请勿切换到已有目录。true 表示已为临期或过期证书生成待核对的配置，按下文预检后手动切换。失败时退出码非零，先检查时钟、撤权状态及目标目录，禁止覆盖或自动删除已生成的配置。不会自动安排任务或改动正在运行的服务。
+
 检查会显示指纹、到期时间和剩余完整天数。剩余不超过 14 天、过期或尚未生效时返回退出码 3。续期可在原服务运行时进行，使用新私钥和 90 天自签名证书，先在临时端口验证，再写入新目录。原证书已过期仍可离线续签。原路由、两端凭据、配对指纹和 v2 撤权目录保留，已撤权路由禁止续签。
 
-预检通过后，停止原服务，用新服务器文件运行 `serve`。电脑停用旧中继，手机恢复直连，分别导入新目录里的对应文件，核对新指纹和原电脑身份。遇到故障时可在旧证书仍然有效且撤权记录保持最新的情况下切回旧服务和旧端点文件。若两端原配置丢失或泄露，请撤销并重新生成路由。此工具不适用于外部 CA 证书、多路由或自动续期。
+预检通过后，停止原服务，用新服务器文件运行 `serve`。电脑停用旧中继，手机恢复直连，分别导入新目录里的对应文件，核对新指纹和原电脑身份。遇到故障时可在旧证书仍然有效且撤权记录保持最新的情况下切回旧服务和旧端点文件。若两端原配置丢失或泄露，请撤销并重新生成路由。此工具不适用于外部 CA 证书或多路由。
 
 ## 准备配置
 

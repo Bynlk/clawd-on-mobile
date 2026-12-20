@@ -85,6 +85,51 @@ test("renewal stages separate credentials without stopping the old listener and 
   revoke(server, desktop.route);
   await closed;
   await assert.rejects(renew(nextFile, destination, destination + "-blocked"), /revoked/);
+  await assert.rejects(renew(nextFile, destination, destination + "-blocked", { ifDue: true }), /revoked/);
+});
+
+test("conditional staging verifies profiles on a no-op, rejects clock skew and never overwrites output", async t => {
+  const { original, destination, file, active } = await fixture(t);
+  await active.relay.close();
+  const run = () => spawnSync(process.execPath, [require.resolve("../relay/renew"), "renew-if-due", file, original, destination],
+    { encoding: "utf8", timeout: 10000 });
+  const current = inspectCertificate(file);
+  assert.deepEqual(JSON.parse(run().stdout), { staged: false, expires: current.expires, fingerprint: current.fingerprint });
+  assert.equal(fs.existsSync(destination), false);
+  const phone = path.join(original, "android.json");
+  const before = read(phone);
+  write(phone, { ...before, dialSecret: pin });
+  assert.equal(run().status, 1);
+  write(phone, before);
+  const key = forge.pki.privateKeyFromPem(fs.readFileSync(path.join(original, "relay.key"), "utf8"));
+  const cert = forge.pki.certificateFromPem(fs.readFileSync(path.join(original, "relay.pem"), "utf8"));
+  for (const offset of [1, -1]) {
+    cert.validity.notBefore = new Date(Date.now() + day * offset);
+    cert.validity.notAfter = new Date(Date.now() + day * 12);
+    cert.sign(key, forge.md.sha256.create());
+    const pem = forge.pki.certificateToPem(cert);
+    const fingerprint = new X509Certificate(pem).fingerprint256.replaceAll(":", "").toLowerCase();
+    for (const name of ["relay.pem", "desktop-ca.pem"]) fs.writeFileSync(path.join(original, name), pem);
+    for (const name of ["desktop.json", "android.json"]) {
+      const profile = path.join(original, name);
+      write(profile, { ...read(profile), fingerprint });
+    }
+    const result = run();
+    for (const secret of [before.dialSecret, before.route, pin, original]) assert.ok(!(result.stdout + result.stderr).includes(secret));
+    if (offset > 0) {
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /clock/);
+      assert.equal(fs.existsSync(destination), false);
+    } else {
+      assert.equal(result.status, 0);
+      const fresh = path.join(destination, "server.json");
+      const staged = inspectCertificate(fresh);
+      assert.deepEqual(JSON.parse(result.stdout), { staged: true, expires: staged.expires, fingerprint: staged.fingerprint });
+      assert.equal(run().status, 1);
+      assert.deepEqual(inspectCertificate(fresh), staged);
+      assert.equal(inspectCertificate(file).fingerprint, fingerprint);
+    }
+  }
 });
 
 test("expired private certificate can be renewed offline without enabling the expired service", async t => {

@@ -18,6 +18,10 @@ const encode = value => JSON.stringify(value, null, 2) + "\n";
 function inspectCertificate(file, now = Date.now()) {
   const config = readRelayConfig(file);
   const cert = new X509Certificate(readRegular(path.resolve(path.dirname(file), config.tls.certFile), 131072));
+  return describe(cert, now);
+}
+
+function describe(cert, now) {
   const expires = Date.parse(cert.validTo);
   const days = Math.max(0, Math.floor((expires - now) / day));
   const status = now < Date.parse(cert.validFrom) ? "not yet valid"
@@ -61,13 +65,18 @@ function checkProfiles(config, cert, directory) {
   } catch { throw new ProvisionError("mismatched endpoint profiles"); }
 }
 
-async function renew(file, directory, output) {
+async function renew(file, directory, output, { ifDue = false } = {}) {
   const config = readRelayConfig(file);
   checkRoute(config);
   const { host: address, port } = config.listen;
   if (address !== host && !interfaces().includes(address)) throw new ProvisionError("local private IPv4 required");
   const original = checkSource(file, config, address);
   const { offerSecret, dialSecret, desktopPin } = checkProfiles(config, original, directory);
+  if (ifDue) {
+    const { status, expires, fingerprint } = describe(original, Date.now());
+    if (status === "not yet valid") throw new ProvisionError("check certificate and clock");
+    if (status === "valid") return { staged: false, expires, fingerprint };
+  }
   const tls = certificate(address);
   const leaf = new X509Certificate(tls.cert);
   const relay = createRelay({ ...tls, listenHost: address, listenPort: 0 });
@@ -86,19 +95,24 @@ async function renew(file, directory, output) {
     ["desktop.json", encode({ ...endpoint, offerSecret, caFile: "desktop-ca.pem" })],
     ["desktop-ca.pem", tls.cert], ["android.json", encode({ ...endpoint, dialSecret, desktopPin })],
   ]));
-  return { expires: Date.parse(leaf.validTo), fingerprint: endpoint.fingerprint };
+  return { ...(ifDue ? { staged: true } : {}), expires: Date.parse(leaf.validTo), fingerprint: endpoint.fingerprint };
 }
 
 async function main(args) {
   const [command, file, profiles, output] = args;
-  if (!(command === "status" && args.length === 2 || command === "renew" && args.length === 4) ||
+  const ifDue = command === "renew-if-due";
+  if (!(command === "status" && args.length === 2 || (command === "renew" || ifDue) && args.length === 4) ||
       args.some(arg => !arg || arg !== arg.trim())) {
-    console.error("Usage: node companion/relay/renew.js status <server.json> or renew <server.json> <original-profiles> <new-directory>");
+    console.error("Usage: node companion/relay/renew.js status <server.json> or renew|renew-if-due <server.json> <original-profiles> <new-directory>");
     process.exitCode = 2;
     return;
   }
   try {
-    const info = command === "status" ? inspectCertificate(file) : await renew(file, profiles, output);
+    const info = command === "status" ? inspectCertificate(file) : await renew(file, profiles, output, { ifDue });
+    if (ifDue) {
+      console.log(JSON.stringify(info));
+      return;
+    }
     console.log("SHA-256 " + info.fingerprint + "\nExpires " + new Date(info.expires).toISOString());
     if (command === "status") {
       console.log("Certificate " + info.status + " (" + info.days + " full days left)");
