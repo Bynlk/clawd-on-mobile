@@ -92,7 +92,10 @@ internal class PetMotion(
     private val cache = arrayOfNulls<PetFrame>(timeline.durations.size)
 
     fun frame(index: Int): PetFrame {
-        cache[index]?.let { return it }
+        cache[index]?.let {
+            if (!it.image.isRecycled) return it
+            cache[index] = null
+        }
         val x = (index % timeline.columns) * side
         val y = (index / timeline.columns) * side
         sheet.getPixels(scratch, 0, side, x, y, side, side)
@@ -131,8 +134,13 @@ private fun openMotion(context: Context, path: String, dp: Int, legacy: Boolean,
     val timeline = context.assets.open("$path.json").bufferedReader().use { PetTimeline(it.readText()) }
     val options = BitmapFactory.Options().apply {
         inScaled = false
-        inSampleSize = timeline.sample()
+        inJustDecodeBounds = true
     }
+    context.assets.open("$path.png").use { BitmapFactory.decodeStream(it, null, options) }
+    require(options.outMimeType == "image/png" && options.outWidth == timeline.width &&
+        options.outHeight == timeline.height)
+    options.inJustDecodeBounds = false
+    options.inSampleSize = timeline.sample()
     val sheet = context.assets.open("$path.png").use {
         requireNotNull(BitmapFactory.decodeStream(it, null, options))
     }
@@ -147,33 +155,44 @@ internal suspend fun playPet(
     present: (PetFrame) -> Unit,
 ) {
     val theme = petTheme(name)
-    val motion = if (theme == null) null else withContext(Dispatchers.Default) {
-        val path = "pet-motion/$theme"
-        try {
-            openMotion(context, "$path/${petState(state)}", dp, legacy, available)
-        } catch (_: Exception) {
-            if (state == "idle") null else runCatching { openMotion(context, "$path/idle", dp, legacy, available) }.getOrNull()
+    if (theme != null && playMotionStates(state, { action ->
+            openMotion(context, "pet-motion/$theme/$action", dp, legacy, available)
+        }, present)) return
+    val frame = withContext(Dispatchers.Default) { loadPetFrame(context, name, dp, legacy) }
+    present(frame)
+}
+
+// Only asset and frame decoding may fall back. Window failures belong to the service.
+private suspend fun <T> decodeMotion(read: () -> T): T? = withContext(Dispatchers.Default) {
+    try {
+        read()
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+}
+
+internal suspend fun playMotionStates(
+    state: String, open: (String) -> PetMotion, present: (PetFrame) -> Unit,
+): Boolean {
+    for (action in linkedSetOf(petState(state), "idle")) {
+        val motion = decodeMotion { open(action) } ?: continue
+        val timeline = motion.timeline
+        var frame = decodeMotion { motion.frame(0) } ?: continue
+        val start = SystemClock.uptimeMillis()
+        var deadline = timeline.durations.first().toLong()
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            present(frame)
+            if (timeline.durations.size == 1) return true
+            val elapsed = SystemClock.uptimeMillis() - start
+            val (index, end) = timeline.slot(maxOf(deadline, elapsed))
+            // Decode one frame ahead. Skip missed slots instead of accumulating lag.
+            frame = decodeMotion { motion.frame(index) } ?: break
+            delay((start + deadline - SystemClock.uptimeMillis()).coerceAtLeast(1L))
+            deadline = end
         }
     }
-    if (motion == null) {
-        val frame = withContext(Dispatchers.Default) { loadPetFrame(context, name, dp, legacy) }
-        present(frame)
-        return
-    }
-
-    val timeline = motion.timeline
-    var frame = withContext(Dispatchers.Default) { motion.frame(0) }
-    val start = SystemClock.uptimeMillis()
-    var deadline = timeline.durations.first().toLong()
-    while (true) {
-        currentCoroutineContext().ensureActive()
-        present(frame)
-        if (timeline.durations.size == 1) return
-        val elapsed = SystemClock.uptimeMillis() - start
-        val (index, end) = timeline.slot(maxOf(deadline, elapsed))
-        // Decode one frame ahead. Slow devices skip missed slots instead of accumulating lag.
-        frame = withContext(Dispatchers.Default) { motion.frame(index) }
-        delay((start + deadline - SystemClock.uptimeMillis()).coerceAtLeast(1L))
-        deadline = end
-    }
+    return false
 }

@@ -2,6 +2,7 @@ package dev.clawd.companion
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,6 +14,48 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34])
 class PetMotionSmoke {
+    private fun sample(vararg colors: Int): PetMotion {
+        val times = colors.joinToString { "1000" }
+        val t = PetTimeline("""{"size":4,"columns":${colors.size},"durations":[$times]}""")
+        val sheet = Bitmap.createBitmap(t.width, t.height, Bitmap.Config.ARGB_8888)
+        sheet.eraseColor(Color.TRANSPARENT)
+        colors.forEachIndexed { index, color -> sheet.setPixel(index * 4, 0, color) }
+        return PetMotion(sheet, t, 4, false)
+    }
+
+    @Test(timeout = 10000) fun damagedAnimationFallsBackOnceIncludingAfterFirstFrame() = runBlocking {
+        val seen = mutableListOf<Int>()
+        val opened = mutableListOf<String>()
+        val played = playMotionStates("thinking", {
+            opened.add(it)
+            if (it == "idle") sample(Color.BLUE) else sample(Color.RED, Color.TRANSPARENT)
+        }) { seen.add(pixel(it, 0, 0)) }
+        assertTrue(played)
+        assertEquals(listOf("thinking", "idle"), opened)
+        assertEquals(listOf(Color.RED, Color.BLUE), seen)
+        opened.clear()
+        assertFalse(playMotionStates("working", {
+            opened.add(it)
+            if (it == "working") throw java.io.IOException()
+            sample(Color.TRANSPARENT)
+        }) { fail() })
+        assertEquals(listOf("working", "idle"), opened)
+    }
+
+    @Test fun cancellationAndPresentationFailuresNeverStartAnotherAnimation() {
+        assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+            runBlocking { playMotionStates("working", { throw kotlinx.coroutines.CancellationException() }) { fail() } }
+        }
+        var opens = 0
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking { playMotionStates("working", { opens++; sample(Color.RED) }) { error("window") } }
+        }
+        assertEquals(1, opens)
+        val motion = sample(Color.RED)
+        motion.frame(0).image.recycle()
+        assertEquals(Color.RED, pixel(motion.frame(0), 0, 0))
+    }
+
     private fun pixel(frame: PetFrame, x: Int, y: Int): Int {
         val localX = x - frame.offsetX
         val localY = y - frame.offsetY
