@@ -5,12 +5,17 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.135</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-20　·　第 135 次更新 · Android 界面经私网中继续聊外部 Codex 终端　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.136</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-20　·　第 136 次更新 · Claude 连续对话通过局域网回归　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l136">2026-12-20 · 136 · Claude 连续对话通过局域网回归</h3>
+<ul>
+<li>隔离 Windows 原生 Claude 终端与 Electron 宿主和 Android Kotlin 客户端经局域网续聊。核对逐会话授权、原线程回复、分页、待处理阻断、撤权和关闭。</li>
+<li>可选原生 Claude 测试 4 项通过，Electron 41.10.4 完成两轮宿主回归。模型使用本地替身，Android 侧为 JVM。</li>
+</ul>
 <h3 id="l135">2026-12-20 · 135 · Android 界面经私网中继续聊外部 Codex 终端</h3>
 <ul>
 <li>API 35 模拟器手动发送合成文本，实际 Codex TUI 原线程写入一次并返回唯一回复，手机和终端的回复摘要一致。先见未知回执，再由用户查原操作一次。撤权关闭安全详情。</li>
@@ -731,7 +736,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.135 · 2026-12-20 · Android 界面经私网中继续聊外部 Codex 终端 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.136 · 2026-12-20 · Claude 连续对话通过局域网回归 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -1240,6 +1245,8 @@
 </ul>
 <p>系统桌宠测试记录见 companion/.work/mumu-overlay/pet03/report.md 与 pet04/report.md。最终调试包只调整中英文导入错误提示，复核代码与清单一致，覆盖安装后复测透明图拒绝、原宠保留、圆环首击和停止。66 项 JVM 测试通过，含界面的完整套件共 89 项，87 项通过，跳过两项截图测试。APK 验证包含服务类型、任务移除行为配置和完整权限名称。</p>
 <h2 id="s06">06　自部署中继与通信协议</h2>
+<h3>0.136 · Claude 连续对话通过局域网回归</h3>
+<p><a href="#l136">查看验收记录</a></p>
 <h3>0.135 · Android 界面经私网中继续聊外部 Codex 终端</h3>
 <p><a href="#l135">查看验收记录</a></p>
 <h3>0.134 · 外部 Codex 终端通过伴侣局域网续聊</h3>
@@ -1515,7 +1522,7 @@
 <tr>
 <td data-field="编号与范围">A03 设备连接</td>
 <td data-field="当前证据">联调及 MuMu，LanClient、lan.js 与二维码图片配对，固定证书，电脑逐设备授权和撤销，0.40 补设备页大字号与移除确认隔离，0.41 补各电脑最近摘要读取时间，0.92 API 35 模拟器实测过期码、新码图片配对、指纹核对和移除，0.96 MuMu 1 与完整增强版重启后重新连接并移除，0.101 从直连领取中继配置</td>
-<td data-field="剩余与下一步验收">真机相机、手动配对、重复邀请、设备改址和诊断、双物理电脑并行与互不串权</td>
+<td data-field="剩余与下一步验收">真机相机、实体手机手动配对、异网改址和诊断、双物理电脑并行与互不串权</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A04 自部署中继</td>
@@ -1535,12 +1542,12 @@
 <tr>
 <td data-field="编号与范围">A07 已运行 Codex</td>
 <td data-field="当前证据">隔离 CLI 联调，按已验证线程身份分页读取历史、轮询最新记录并合并、连续投递，见第 04 章，0.93 API 35 模拟器经中继向隔离原生线程发送并读回同一轮回复，0.94 MuMu 直达私网中继并验证唯一回复</td>
-<td data-field="剩余与下一步验收">普通外部启动的 Desktop 和 CLI 分开验收，双同名线程、队列与实际执行状态、历史轮转和缺口补齐，不确定时禁止重发</td>
+<td data-field="剩余与下一步验收">普通外部启动的 Desktop 与实体手机待验，0.123 同项目双线程隔离、0.133 常规隔离 TUI、0.134 Kotlin 局域网和 0.135 模拟器中继已验证；日常会话排队与实际执行状态、历史轮转和缺口补齐，不确定时禁止重发</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A08 已运行 Claude Code</td>
 <td data-field="当前证据">隔离 Windows CLI 条件联调，受支持的会话可读写。0.110 完整桌面真实触发 Claude Read Hook，允许与拒绝各一次，状态刷新后按进程创建时间和交互注册记录继续核对，原始 CLI 保持同一 PID 与会话。0.111 在 MuMu 模拟器完成手机允许与拒绝回包，允许只产生一次合成读取，拒绝不返回文件内容</td>
-<td data-field="剩余与下一步验收">对普通旧终端、Channels、托管会话分列能力，补其他 Claude 工具、历史延迟、实时响应、发送到原会话和终端保持开启。物理手机、日常会话、跨公网或 VPN 和提问路径实机回包仍待验</td>
+<td data-field="剩余与下一步验收">对普通旧终端、Channels、托管会话分列能力，补其他 Claude 工具、历史延迟、实时响应、发送到原会话和终端保持开启。物理手机、日常会话、跨公网或 VPN 和提问路径实体手机回包仍待验，0.115 模拟器真实回包已验，0.136 续聊 Kotlin 局域网通过</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A09 对话交互</td>
@@ -1635,4 +1642,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.135</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.136</footer></main></div></body></html>
