@@ -5,12 +5,16 @@
 @media(max-width:850px){.layout{display:block}aside{position:static;max-height:none;padding:22px 0 0}nav{display:flex;overflow:auto;gap:18px}nav a{white-space:nowrap}main{padding-top:18px}#changes{padding:18px 14px}header>div{padding:22px 0}h2{font-size:22px}body{font-size:15px}header a{margin:12px 15px 0 0;font-size:14px}table,tbody,tr,td{display:block}thead{display:none}td:first-child{width:100%;background:#edf0ef}td{padding:9px 12px}td[data-field]:not(:first-child)::before{content:attr(data-field);color:#865038;font-weight:600;display:block;font-size:12px}}
 @media print{body{background:white;font-size:10pt}.layout{display:block;width:100%}aside,header a,footer a{display:none}header{background:white;color:black}header p,header small{color:black}header>div{padding:10px 0;width:100%}.scroll{overflow:visible}table{font-size:9pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}#changes{border:0;padding:0}a{color:inherit}main{padding:0}}
 </style></head><body id="top">
-<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.139</small>
-<h1>Clawd 伴侣项目手册</h1><p>2026-12-20　·　第 139 次更新 · A09 核验原生 Claude 日志工具摘要　·　未发布</p>
+<header><div><small><svg viewBox="0 0 48 34" aria-hidden="true"><path fill="#df805f" d="M8 5h32v8h6v10h-6v5h-5v5h-5v-5H18v5h-5v-5H8v-5H2V13h6z"/><path fill="#171c24" d="M14 11h4v8h-4zm16 0h4v8h-4z"/></svg>CLAWD　/　COMPANION　　0.140</small>
+<h1>Clawd 伴侣项目手册</h1><p>2026-12-20　·　第 140 次更新 · 同步交付清单中的验收证据　·　未发布</p>
 <p>首版聚焦 Codex 和 Claude Code，目标是保留电脑上的原会话，在手机上接着聊。</p>
 <a href="#changes">本次更新 ↓</a><a href="#s04">会话接入</a><a href="#s07">设计任务</a><a href="#s08">交付进度</a><a href="#s10">决策与待核验项</a></div></header>
 <div class="layout"><aside><b>项目目录 / INDEX</b><nav><a href="#changes">更新日志</a><a href="#s01">01　目标与决策边界</a><a href="#s02">02　仓库与构建接入</a><a href="#s03">03　插件宿主与扩展契约</a><a href="#s04">04　已有会话与双向聊天</a><a href="#s05">05　Android 原生应用</a><a href="#s06">06　自部署中继与通信协议</a><a href="#s07">07　前端设计交接 · Gemini / Opus</a><a href="#s08">08　交付阶段与验收</a><a href="#s09">09　分支、提交与日志维护</a><a href="#s10">10　已定策略与待核验项</a></nav></aside>
 <main><section id="changes"><h2>更新日志</h2>
+<h3 id="l140">2026-12-20 · 140 · 同步交付清单中的验收证据</h3>
+<ul>
+<li>将插件清单预览、Android 6 手动配对、原生 Claude 单选回答与通知审批、项目路径核对、旧系统桌宠实测及同签名覆盖安装归入第 08 章。保留合成数据、模拟器、独立局域网与真实环境的边界。</li>
+</ul>
 <h3 id="l139">2026-12-20 · 139 · A09 核验原生 Claude 日志工具摘要</h3>
 <ul>
 <li>复用 0.138 原生隔离 Claude Code 进程生成的合成项目日志。正式历史读取器只返回一条读取工具活动及时间、不透明标识和类别。旧调用保持同一正文和分页且无活动，换成错误项目后正文和活动均为空。</li>
@@ -751,7 +755,7 @@
 <p><strong>验证边界。</strong> 已调查上游 35 个主进程历史版本，125 项上游相关测试通过。这些数据属于上游基线。新版构建、真实终端收发、APK、自动同步 PR 和中继均未实现或联调。没有改变旧客户端行为。</p>
 <p><strong>下一步。</strong> 确认规格后先在隔离环境验证构建接入及两个同名会话的定向收发。旧版主分支保持原状。</p>
 </section><section id="spec"><h2>Clawd 伴侣项目规格书</h2>
-<p>文档版本 0.139 · 2026-12-20 · A09 核验原生 Claude 日志工具摘要 · 暂用名 Clawd Mobile</p>
+<p>文档版本 0.140 · 2026-12-20 · 同步交付清单中的验收证据 · 暂用名 Clawd Mobile</p>
 <p><strong>构建时可以接入插件宿主，上游源码保持原样。</strong> 用户已授权通过后搭建框架。本地隔离的 Codex 与 Claude Code 已验证连续收发。未操作用户会话、安装集成或发布。</p>
 <h2 id="s01">01　目标与决策边界</h2>
 <p>面向同时维护 4–8 个编码会话的人。电脑保留真实工作环境与最终决策权，手机跨机聚合状态、聊天、审批和桌宠。Android Companion 是通用插件宿主的首个插件。上游源码可复用就复用，新增功能独立维护。</p>
@@ -1260,6 +1264,8 @@
 </ul>
 <p>系统桌宠测试记录见 companion/.work/mumu-overlay/pet03/report.md 与 pet04/report.md。最终调试包只调整中英文导入错误提示，复核代码与清单一致，覆盖安装后复测透明图拒绝、原宠保留、圆环首击和停止。66 项 JVM 测试通过，含界面的完整套件共 89 项，87 项通过，跳过两项截图测试。APK 验证包含服务类型、任务移除行为配置和完整权限名称。</p>
 <h2 id="s06">06　自部署中继与通信协议</h2>
+<h3>0.140 · 同步交付清单中的验收证据</h3>
+<p><a href="#l140">查看验收记录</a></p>
 <h3>0.139 · A09 核验原生 Claude 日志工具摘要</h3>
 <p><a href="#l139">查看验收记录</a></p>
 <h3>0.138 · A10 与 A13 验证通知打开后单次审批</h3>
@@ -1538,11 +1544,11 @@
 <tr>
 <td data-field="编号与范围">A02 插件宿主</td>
 <td data-field="当前证据">联调，host、sdk 与 plugins/android 在隔离 Electron 中启停及加载侧栏，0.96 完整桌面主进程独立启动两轮</td>
-<td data-field="剩余与下一步验收">验证完整桌面长期共存、故障恢复、原生审批和 PWA 不受影响。停用即收权、退订并移除入口，扩权重确认，卸载与清理。第三方插件包与 GitHub 安装、来源校验、权限、升级回滚、声明式扩展页仍待开发</td>
+<td data-field="剩余与下一步验收">验证完整桌面长期共存、故障恢复、原生审批和 PWA 不受影响。停用即收权、退订并移除入口，扩权重确认，卸载与清理。0.130 已完成本地无权限清单预览。第三方插件包与 GitHub 安装、可信来源校验、权限、升级回滚、声明式扩展页仍待开发</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A03 设备连接</td>
-<td data-field="当前证据">联调及 MuMu，LanClient、lan.js 与二维码图片配对，固定证书，电脑逐设备授权和撤销，0.40 补设备页大字号与移除确认隔离，0.41 补各电脑最近摘要读取时间，0.92 API 35 模拟器实测过期码、新码图片配对、指纹核对和移除，0.96 MuMu 1 与完整增强版重启后重新连接并移除，0.101 从直连领取中继配置</td>
+<td data-field="当前证据">联调及 MuMu，LanClient、lan.js 与二维码图片配对，固定证书，电脑逐设备授权和撤销，0.40 补设备页大字号与移除确认隔离，0.41 补各电脑最近摘要读取时间，0.92 API 35 模拟器实测过期码、新码图片配对、指纹核对和移除，0.96 MuMu 1 与完整增强版重启后重新连接并移除，0.101 从直连领取中继配置，0.121 API 35 手动输入邀请并核对指纹，0.127 API 23 分段验证手动配对及重连</td>
 <td data-field="剩余与下一步验收">真机相机、实体手机手动配对、异网改址和诊断、双物理电脑并行与互不串权</td>
 </tr>
 <tr>
@@ -1573,11 +1579,11 @@
 <tr>
 <td data-field="编号与范围">A09 对话交互</td>
 <td data-field="当前证据">实装文本历史、草稿隔离、回执查询与撤权清理。0.30 至 0.32 补上翻锚点、回最新、助手 Markdown 与代码、同步时间及 500 条阅读上限，0.58 可引用已加载助手代码片段，0.87 直连工具活动已通过隔离日志与模拟界面验证，0.88 支持手动填写项目相对路径，0.89 支持有本机识别服务的设备把语音转写加入草稿，0.90 支持获准中继前台文字发送和原操作回执查询，0.92 模拟器实测合成会话发送与原操作查询各一次，0.93 原生隔离 Codex 线程实测手机发送并读回唯一回复</td>
-<td data-field="剩余与下一步验收">区分恢复原会话与复制新会话，禁止双运行时同时写入。真机复查流式回复、弱网阅读与容量，补电脑端可验证的文件选择、图片文件、物理机麦克风和语言模型验证、加密历史与缓存清理和期限，按能力启用。0.94 已在 MuMu 经私网中继验证隔离原生 CLI。实体设备和跨网待验</td>
+<td data-field="剩余与下一步验收">区分恢复原会话与复制新会话，禁止双运行时同时写入。真机复查流式回复、弱网阅读与容量，0.132 已在电脑端限定当前项目核对文件路径，0.139 已从隔离原生 Claude 日志核对工具摘要。图片文件、物理机麦克风和语言模型验证、加密历史与缓存清理和期限，按能力启用。0.94 已在 MuMu 经私网中继验证隔离原生 CLI。实体设备和跨网待验</td>
 </tr>
 <tr>
 <td data-field="编号与范围">A10 提问和审批</td>
-<td data-field="当前证据">0.64 单选、0.72 多选、0.73 自定义回答及 0.74 多题问卷按一次分享及原请求裁决，0.68 项目内读取审批已联调真实 CLI Hook，0.79 本机 Codex 原生决策隔离实测，0.80 实装受管 Codex 单选，0.81 实装受管本地命令单次审批，0.82 MuMu 实测允许与拒绝，0.83 双题问卷实际隔离联调，0.84 实装允许的自定义回答，0.95 MuMu 经中继回答受管提问、允许或拒绝命令和确认前撤权，0.104 点按通知打开设备页后单次答复，0.105 直连 Claude Code 匿名提醒和 MuMu 项目内读取允许与拒绝，0.110 完整桌面 Claude Read 审批允许、拒绝及进程身份复核，0.111 MuMu 模拟器完成 Claude Read 手机允许与拒绝回包，0.112 完整桌面隔离 CLI 与 TLS 测试客户端单选回包通过</td>
+<td data-field="当前证据">0.64 单选、0.72 多选、0.73 自定义回答及 0.74 多题问卷按一次分享及原请求裁决，0.68 项目内读取审批已联调真实 CLI Hook，0.79 本机 Codex 原生决策隔离实测，0.80 实装受管 Codex 单选，0.81 实装受管本地命令单次审批，0.82 MuMu 实测允许与拒绝，0.83 双题问卷实际隔离联调，0.84 实装允许的自定义回答，0.95 MuMu 经中继回答受管提问、允许或拒绝命令和确认前撤权，0.104 点按通知打开设备页后单次答复，0.105 直连 Claude Code 匿名提醒和 MuMu 项目内读取允许与拒绝，0.110 完整桌面 Claude Read 审批允许、拒绝及进程身份复核，0.111 MuMu 模拟器完成 Claude Read 手机允许与拒绝回包，0.112 完整桌面隔离 CLI 与 TLS 测试客户端单选回包通过，0.115 API 35 AVD 单选原请求回包，0.138 API 35 AVD 通知直达并单次允许读取</td>
 <td data-field="剩余与下一步验收">Claude 其他工具、外部会话审批及其他审批通知，补普通真实桌面自动识别、物理手机、日常会话、跨公网或 VPN 和提问路径实机回包</td>
 </tr>
 <tr>
@@ -1597,7 +1603,7 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A14 系统桌宠</td>
-<td data-field="当前证据">MuMu，0.23，原生系统窗、三套角色九种动作、透明点透与拖动。0.20 记录换宠、大小和静态导入，0.25 统一动作变换并离线复核 27 组素材，0.48 支持按配对指定一台电脑或恢复全部</td>
+<td data-field="当前证据">MuMu，0.23，原生系统窗、三套角色九种动作、透明点透与拖动。0.20 记录换宠、大小和静态导入，0.25 统一动作变换并离线复核 27 组素材，0.48 支持按配对指定一台电脑或恢复全部，0.126 API 32 AVD 分块桌宠通过透明首击、拖动及停止清理</td>
 <td data-field="剩余与下一步验收">真机及旧系统分块、复杂透明边缘、长时耗电、多机状态切换。旧系统分块和极限尺寸需在实体设备上核实。补多宠、指定 Agent 或项目、气泡定位和快速回复、手势与休眠、主题资源缓存校验及回退，不能以模拟器替代</td>
 </tr>
 <tr>
@@ -1607,7 +1613,7 @@
 </tr>
 <tr>
 <td data-field="编号与范围">A16 稳定性和交付</td>
-<td data-field="当前证据">Windows 隔离 Electron、Node、JVM 与 MuMu 部分流程，调试签名 APK，0.47 补最终二进制清单校验，0.91 已复验 Android 构建、签名、隔离 Electron 及 API 35 模拟器首次导航，0.92 APK 签名与模拟器实际安装包哈希核对通过，0.94 MuMu 复核安装包和安全窗口，0.96 Windows 完整入口、重复启动保护及重启验证，0.100 Linux 容器重启及故障恢复</td>
+<td data-field="当前证据">Windows 隔离 Electron、Node、JVM 与 MuMu 部分流程，调试签名 APK，0.47 补最终二进制清单校验，0.91 已复验 Android 构建、签名、隔离 Electron 及 API 35 模拟器首次导航，0.92 APK 签名与模拟器实际安装包哈希核对通过，0.94 MuMu 复核安装包和安全窗口，0.96 Windows 完整入口、重复启动保护及重启验证，0.100 Linux 容器重启及故障恢复，0.125 API 35 AVD 同版本签名 APK 覆盖后保留偏好与配对，0.127 API 23 AVD 验签安装与配对分段验证</td>
 <td data-field="剩余与下一步验收">最低系统与真机矩阵、低内存和长时运行、跨平台、升级卸载和回滚、正式身份签名与更新源，发布另行授权</td>
 </tr>
 </tbody>
@@ -1663,4 +1669,4 @@
 </tbody>
 </table></div>
 <p>以上问题不阻塞文档验收。后续需要产品取舍时一次集中询问，技术上能通过隔离验证解决的先查证。已授权自动推送 origin/develop。发布、部署、定时任务及其他远端改动未授权。</p>
-</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.139</footer></main></div></body></html>
+</section><footer><a href="#top">回到顶部 ↑</a>Clawd 伴侣 · 离线手册　/　文档基线 0.140</footer></main></div></body></html>
